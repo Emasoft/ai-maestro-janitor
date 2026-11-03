@@ -76,7 +76,7 @@ approval regardless of size.
 
 ## Tool access: `trddgrep` / `prrdgrep` / `specgrep`
 
-`trddgrep`=TRDD cards · `prrdgrep`=PRRD · `specgrep`=specs. ai-maestro PRRD G12.1, adopted user-wide. No `kanban`
+`trddgrep`=TRDD cards · `prrdgrep`=PRRD · `specgrep`=specs. PRRD G12.1 (GOLDEN). No `kanban`
 CLI, board=`trddgrep`.
 
 **Reading a TRDD card (USER 2026-09-23):** find it with `trddgrep`, then read the WHOLE file with
@@ -153,7 +153,13 @@ act on. Never `cd` to retarget, pass `--design-dir`.
 LOCAL `~/.claude/projects/<slug>/design` · USER `<root>`.
 Unsure? `<tool> env` first.
 
-No PRRD in the project: run `prrdgrep init --scope project` if your prrdgrep has it (`prrdgrep help` lists it), otherwise proceed without one; a missing PRRD never blocks work.
+Write gate — USER 2026-10-21: "limiting it only to ai-maestro project folder is insane"; its removal is
+pending owner confirmation in the ai-maestro session. Until then, outside the ai-maestro checkout every
+trddgrep write verb + `index-verify --repair`, and prrdgrep `edit`/`add`, are refused (specgrep has no gate);
+`AIM_PILLAR_ALLOW_WRITE=1` lifts it. Delete this paragraph once `~/ai-maestro/lib/pillar/write-gate.ts`
+no longer refuses outside the checkout (read its `WRITE_VERBS`/`writeRefusal`; never test with a live write):
+
+`AIM_PILLAR_ALLOW_WRITE=1 trddgrep --design-dir <root> edit <id> --expect X --replace Y`
 
 Exempt: git/wc/checksum/ls · `grep -rl` paths-only (`-rn`=read, forbidden) · PARSE/LINT-error
 card `cat`-able ("not found"=wrong id, "no TRDD corpus at"=wrong `--design-dir`).
