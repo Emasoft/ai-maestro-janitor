@@ -18,25 +18,27 @@
 > authority matrix, `$AID_AUTH` enforcement, and COS-routed proposal
 > queues — it never restates this base.
 
-**Rule:** every project has exactly ONE authoritative rules document — the **PRRD** — at
-`<project-root>/design/requirements/PRRD.md`, git-tracked and never gitignored. Every agent
-that authors a TRDD, writes code, produces an artifact, or proposes a design decision in
-that project MUST read the PRRD (if any) first and adhere to it. The PRRD is the
-project's constitution; it overrides any general convention an agent would otherwise apply.
+**Rule:** a project has at most ONE authoritative rules document — the **PRRD** — at
+`<project-root>/design/requirements/PRRD.md` (`prrdgrep init` creates it when missing),
+git-tracked, never gitignored. Every agent that authors a TRDD, writes code, produces an
+artifact, or proposes a design decision in that project MUST read the PRRD (if any) first and
+adhere to it. The PRRD is the project's constitution; it overrides any general convention an
+agent would otherwise apply. When a PRRD exists, there is no substitute for it.
 
 > **FULL REFERENCE (read on demand — do NOT paste it here):**
 > `~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/rules-reference/prrd-design-rules-full.md`
-> It holds the complete file anatomy, the proposal-queue schema, the `get-prrd.py` /
+> It holds the file anatomy, the proposal-queue schema, the `get-prrd.py` /
 > `prrd-edit.py` / `findprrd.py` command surfaces, the mirror (§0) discipline, the
-> bootstrap + migration procedures, the grep cheat-sheet, and the anti-patterns. Read it
-> when you need one of those. Everything below is normative on its own.
+> bootstrap + migration procedures, the grep cheat-sheet, and the anti-patterns.
+> Everything below is normative on its own.
 
 ## No PRRD.md, or no design folder at all
 
 Run `prrdgrep init --scope project` (or `--scope local` / `--scope user`) if `prrdgrep help`
 lists it: it creates that scope's design folders and an empty PRRD.md. If not, say so once and
-proceed — an explicit exception to "file the missing verb and stop". No PRRD, or an empty one,
-means no project rules: proceed unconstrained, never waiting for the USER's requirements.
+proceed — per USER directive 2026-11-03, an exception to "file the missing verb and stop". No
+PRRD, or an empty one, means no project rules: proceed unconstrained, never waiting for the
+USER's requirements.
 Golden rules come later, only from the USER (`prrdgrep add golden "<text>" --user`); silver
 from the project's own Claude outside the harness (`prrdgrep add silver "<text>"`), the MANAGER
 inside it.
@@ -50,8 +52,8 @@ inside it.
   add/revise/delete/promote silver rules without user approval. In the harness every other
   agent proposes; team-internal agents route it via their CHIEF-OF-STAFF.
 
-Both live as one flat bullet list per section in `PRRD.md`. No sub-sections, no nested
-headings, no tables of rules.
+Both live as one flat bullet list per section in `PRRD.md`. No sub-sections, nested headings,
+or tables of rules.
 
 ## Rule identity — `<letter><number>.<version>`
 
@@ -76,9 +78,9 @@ G/S the caller supplied — the letter is for human readers, the number is for m
 
 ## Citation grammar
 
-`PRRD G64.134` — space mandatory (that's what makes it greppable), letter written for the
+`PRRD G64.134` — space mandatory (for grep), letter written for the
 human reader, version pinned. `PRRD G64` (no version) means "whatever rule 64 says now" —
-a floating claim. Use the pinned form when the claim is about the rule as it exists today.
+a floating claim. Use the pinned form for a claim about the rule as it exists today.
 
 ## Authority
 
@@ -90,9 +92,9 @@ a floating claim. Use the pinned form when the claim is about the rule as it exi
 | own Claude, no harness | no | add/revise/delete |
 
 `prrd-edit.py` enforces this: a non-MANAGER silver edit is refused (`403 — propose via
-COS`); a MANAGER golden edit is refused (`403 — golden rules are user-only`). Outside AI
-Maestro (a solo project with no manager session) the human user IS the manager —
-`prrd-edit.py --user` skips the check.
+COS`); a MANAGER golden edit is refused (`403 — golden rules are user-only`). Outside the
+harness the project's own Claude edits silver rules without `--user`; golden rules always need
+the USER (`--user`).
 
 ## Cross-reference with TRDDs
 
@@ -115,6 +117,6 @@ line text + the janitor#198 incident: the FULL REFERENCE above.
 ## Does NOT apply to
 
 Plugin-level conventions (they live in the plugin's own docs), the general-purpose rules in
-`~/.claude/rules/` (those apply across every project), one-off decisions captured in a TRDD
+`~/.claude/rules/`, one-off decisions captured in a TRDD
 (they constrain only that TRDD's scope), or security frameworks the project merely consumes
 (reference them **inside** a PRRD rule; don't paste the framework in).

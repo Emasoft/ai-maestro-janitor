@@ -26,17 +26,18 @@
 > authority matrix, `$AID_AUTH` enforcement, and COS-routed proposal
 > queues — it never restates this base.
 
-**Rule:** Every project has exactly ONE authoritative rules document — the
+**Rule:** A project has at most ONE authoritative rules document — the
 **PRRD** (Project Requirements & Rules Document) — at
-`<project-root>/design/requirements/PRRD.md`. Every agent that authors a
-TRDD, writes code, produces an artifact, or proposes a design decision in
-that project MUST read the PRRD first and adhere to its rules. The PRRD is
-the project's constitution; it overrides any general convention an agent
-might otherwise apply.
+`<project-root>/design/requirements/PRRD.md`, created by `prrdgrep init`
+when missing. Every agent that authors a TRDD, writes code, produces an
+artifact, or proposes a design decision in that project MUST read the PRRD
+(if any) first and adhere to its rules. The PRRD is the project's
+constitution; it overrides any general convention an agent might otherwise
+apply.
 
-There is NO substitute for the PRRD. Skills, personas, plugin rules, and
-even this file describe **how PRRDs work**; the PRRD itself describes
-**what is required of THIS project**.
+When a PRRD exists, there is NO substitute for it. Skills, personas, plugin
+rules, and even this file describe **how PRRDs work**; the PRRD itself
+describes **what is required of THIS project**.
 
 ## Location and shape
 
@@ -44,7 +45,7 @@ even this file describe **how PRRDs work**; the PRRD itself describes
 
 - `design/requirements/` lives at the project root and is **git-tracked**.
 - It MUST NOT be in the project's `.gitignore` — fix the gitignore if it is.
-- There is exactly **one** PRRD.md per project. No per-team copies, no
+- There is at most **one** PRRD.md per project. No per-team copies, no
   per-feature variants. Sub-project rules belong inside the single PRRD.
 
 If `design/requirements/` (or `design/` itself) does not exist, run
@@ -454,8 +455,8 @@ here is the tool's behaviour when that table is violated:
 
 - a non-MANAGER **silver** edit is refused — `403 — propose via COS`;
 - a MANAGER **golden** edit is refused — `403 — golden rules are user-only`;
-- outside AI Maestro (a solo project, no manager session) the human user IS the manager, so
-  `prrd-edit.py --user` skips the check.
+- outside the harness the project's own Claude edits silver rules without `--user`; golden
+  rules always need the USER (`--user`).
 
 The refusals are the reason an agent that believes a golden rule is wrong files a proposal and
 waits, rather than editing and explaining afterwards: the edit does not land, so there is nothing
