@@ -1,7 +1,8 @@
 # The five 3.0.0 board columns — normative meanings (3P-KAN-18/-19)
 
 On-demand reference for `rules/universal-kanban.md`. Canonical text: ai-maestro
-`design/specs/3-pillars-spec.md` 3.0.0 (`governance-rules` head `c8b0e9cb`); `PRRD G3.1`–`G10.1`.
+`design/specs/3-pillars-spec.md` 3.0.0 (`governance-rules` head `c8b0e9cb`); ai-maestro `PRRD G3.1`–`G10.1`
+(rules of the ai-maestro project's PRRD, not of the project you are in).
 
 - `approval` — the card is with the approver named by its `min-approval-requirement:`
   (chief-of-staff or manager). `backburner` now means only *not yet approved*.
@@ -16,5 +17,5 @@ On-demand reference for `rules/universal-kanban.md`. Canonical text: ai-maestro
   assumption.
 - `plan` — the implementation is planned by Claude Code's plan-mode steps run
   NON-interactively, every choice made autonomously from verified facts. Passes only when a
-  complete plan FILE exists. `dev` gains one obligation (`PRRD G10.1`): the plan's steps are
+  complete plan FILE exists. `dev` gains one obligation (ai-maestro `PRRD G10.1`): the plan's steps are
   ENFORCED — executed and their execution verified — so they persist across sessions.

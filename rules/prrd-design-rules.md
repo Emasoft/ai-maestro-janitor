@@ -21,9 +21,8 @@
 **Rule:** every project has exactly ONE authoritative rules document — the **PRRD** — at
 `<project-root>/design/requirements/PRRD.md`, git-tracked and never gitignored. Every agent
 that authors a TRDD, writes code, produces an artifact, or proposes a design decision in
-that project MUST read the PRRD first and adhere to it. The PRRD is the project's
-constitution; it overrides any general convention an agent would otherwise apply. There is
-no substitute for it.
+that project MUST read the PRRD (if any) first and adhere to it. The PRRD is the
+project's constitution; it overrides any general convention an agent would otherwise apply.
 
 > **FULL REFERENCE (read on demand — do NOT paste it here):**
 > `~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/rules-reference/prrd-design-rules-full.md`
@@ -32,14 +31,24 @@ no substitute for it.
 > bootstrap + migration procedures, the grep cheat-sheet, and the anti-patterns. Read it
 > when you need one of those. Everything below is normative on its own.
 
+## No PRRD.md, or no design folder at all
+
+Run `prrdgrep init --scope project` (or `--scope local` / `--scope user`) if `prrdgrep help`
+lists it: it creates that scope's design folders and an empty PRRD.md. If not, say so once and
+proceed — an explicit exception to "file the missing verb and stop". No PRRD, or an empty one,
+means no project rules: proceed unconstrained, never waiting for the USER's requirements.
+Golden rules come later, only from the USER (`prrdgrep add golden "<text>" --user`); silver
+from the project's own Claude outside the harness (`prrdgrep add silver "<text>"`), the MANAGER
+inside it.
+
 ## The two tiers
 
 - **🥇 GOLDEN — set by the USER, immutable to everyone else.** Not even the MANAGER may
   edit, add, delete, promote, or demote a golden rule. An agent that thinks one is wrong
   files a **proposal** and waits for the user.
-- **🥈 SILVER — MANAGER-mutable.** The MANAGER may add/revise/delete/promote silver rules
-  without user approval. Every other agent proposes; team-internal agents route their
-  proposal through their CHIEF-OF-STAFF.
+- **🥈 SILVER — MANAGER-mutable (no harness: the project's own Claude).** It may
+  add/revise/delete/promote silver rules without user approval. In the harness every other
+  agent proposes; team-internal agents route it via their CHIEF-OF-STAFF.
 
 Both live as one flat bullet list per section in `PRRD.md`. No sub-sections, no nested
 headings, no tables of rules.
@@ -77,7 +86,8 @@ a floating claim. Use the pinned form when the claim is about the rule as it exi
 |---|---|---|
 | **USER** | edit/add/delete/promote/demote | yes |
 | **MANAGER** | **NO** — may only forward the user's intent | add/revise/delete without user approval |
-| every other agent | no | no — **propose** instead |
+| other agents, in the harness | no | no — **propose** |
+| own Claude, no harness | no | add/revise/delete |
 
 `prrd-edit.py` enforces this: a non-MANAGER silver edit is refused (`403 — propose via
 COS`); a MANAGER golden edit is refused (`403 — golden rules are user-only`). Outside AI
@@ -91,7 +101,7 @@ Every TRDD constrained by PRRD rules MUST cite them:
 - **body** — inline as `PRRD G64.134`.
 
 A TRDD with no `relevant-rules:` claims to be unconstrained by any project rule. That is
-possible but uncommon — verify it is genuine and not an oversight.
+possible but uncommon — verify it is genuine (with no PRRD, `[]` needs no check).
 
 ## Recommended baseline golden rule G1.1 — GitHub authorship self-identification
 

@@ -47,8 +47,8 @@ even this file describe **how PRRDs work**; the PRRD itself describes
 - There is exactly **one** PRRD.md per project. No per-team copies, no
   per-feature variants. Sub-project rules belong inside the single PRRD.
 
-If `design/requirements/` does not exist, create it with `mkdir -p`
-and author the initial PRRD on first project bootstrap.
+If `design/requirements/` (or `design/` itself) does not exist, run
+`prrdgrep init --scope project` — see "Bootstrap" below.
 
 ## File anatomy
 
@@ -324,14 +324,21 @@ prrd-edit.py revise 70 "..."
 
 ## Bootstrap — projects without a PRRD
 
-A project without a PRRD is a project without rules. To bootstrap:
+A project without a PRRD (or without a `design/` folder at all) is a project
+without rules. To bootstrap:
 
 ```bash
-mkdir -p design/requirements
-get-prrd.py --init                    # creates a minimal PRRD with frontmatter only
-                                      # the USER (or, for silver rules, the
-                                      # project's Claude) then adds the first rules
+prrdgrep init --scope project         # or --scope local / --scope user: creates
+                                      # that scope's design folders and an empty
+                                      # PRRD.md (no rules)
 ```
+
+The project's Claude adds silver rules as needed; golden rules are added
+only by the USER (`prrdgrep add golden "<text>" --user`); an empty golden
+section is valid. If the installed prrdgrep has no `init` verb yet
+(`prrdgrep help` lists it), proceed without a PRRD and say so once — a
+missing PRRD never blocks work, and never wait for the USER to supply
+requirements first.
 
 The initial PRRD starts with prrd-version `0.1` (no rules yet). First
 rule add bumps to `0.2`; first golden-rule add bumps to `1.0`.
@@ -427,7 +434,8 @@ If a project currently has rules scattered across `CLAUDE.md`,
 
 1. Compile a single proposal listing each found rule and recommending
    Golden or Silver placement.
-2. The USER decides Golden/Silver for each.
+2. The project's Claude adds every found rule as SILVER right away; it
+   proposes the ones it thinks should be GOLDEN, and the USER promotes them.
 3. Run `prrd-edit.py add <kind> "<text>"` once per accepted rule, in
    order. Numbers are assigned automatically; the result is the initial
    PRRD.
