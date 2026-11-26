@@ -171,7 +171,10 @@ def _candidates() -> list[Candidate]:
         first, last = int(counted[0]["ts"]), int(counted[-1]["ts"])
         if not is_open and not (len(counted) >= REPEAT_COUNT or (len(counted) >= 2 and last - first >= REPEAT_SPAN_S)):
             continue
-        group = _group_of(src)
+        # WHY: the src table is coarse (one src, e.g. "daemon", covers findings with different remedies), so the
+        # emitting detector can mark one entry human-only (actor="human", janitor#234). Such a group is the owner's
+        # to clear, whatever its src maps to: routing it to a repair agent dispatches work it cannot do.
+        group = HUMAN if any(e.get("actor") == findings_ledger.HUMAN_ONLY_ACTOR for e in counted) else _group_of(src)
         top = max((_SEV_TO_TICKET.get(str(e.get("sev", "")).strip().upper(), "medium") for e in counted), key=lambda s: tickets.SEVERITY_RANK[s])
         out.append(Candidate(
             code=_CODE_BY_GROUP[group], group=group, ledger_code=code, src=src, key=key, severity=top,

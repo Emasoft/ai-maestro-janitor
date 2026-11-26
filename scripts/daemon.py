@@ -2079,6 +2079,11 @@ def task_session_liveness(fleet: list | None = None) -> None:
                         sev="HIGH",
                         code="FLEET-DECLINE-STALL",  # <=24 chars: findings_ledger._clean cap
                         src="daemon",
+                        # WHY: a declined recovery typed nothing, and its remedy is a human action at that pane
+                        # (the janitor will not send the keystroke itself). Marked human-only so ledger-to-card
+                        # files it as LEDGER-003 (needs_human), not LEDGER-001 (a repair agent dispatched to a
+                        # session it must not type into).
+                        actor="human",
                         msg=(
                             f"recovery has been declined unchanged for {hours:.1f}h "
                             f"({_inst.diagnosis}/{outcome}) — {remedy}"

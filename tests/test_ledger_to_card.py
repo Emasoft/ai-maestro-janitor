@@ -62,11 +62,11 @@ def _run(project: Path) -> str:
     return proc.stdout
 
 
-def _seed(code: str, src: str, n: int = 3, *, sev: str = "LOW", end: int | None = None, span: int = 7200, ref: str = "-") -> None:
+def _seed(code: str, src: str, n: int = 3, *, sev: str = "LOW", end: int | None = None, span: int = 7200, ref: str = "-", actor: str = "agent") -> None:
     """`n` ledger rows for (code, src) spread over `span` seconds ending at `end` (default: just before now)."""
     end = int(time.time()) - 10 if end is None else end
     for i in range(n):
-        findings_ledger.record(sev=sev, code=code, src=src, msg=f"{code} occurrence {i}", ref=ref, now=end - span + i * (span // max(1, n - 1)))
+        findings_ledger.record(sev=sev, code=code, src=src, msg=f"{code} occurrence {i}", ref=ref, actor=actor, now=end - span + i * (span // max(1, n - 1)))
 
 
 def _proposals(project: Path) -> list[Path]:
@@ -108,6 +108,16 @@ def test_the_human_group_lands_in_needs_human_and_is_never_dispatched(project: P
     (t,) = tickets.load_all()
     assert t.kind == "ledger-finding-human" and t.status == tickets.NEEDS_HUMAN
     assert "only the owner can fix it" in out and "will repair this itself" not in out
+    assert tickets.select_due([t], now=int(time.time()), per_fire=5, budget_left=5, inflight=0) == []
+
+
+def test_a_daemon_finding_marked_human_only_is_never_dispatched_to_a_repair_agent(project: Path) -> None:
+    """A finding whose src maps to the janitor group, but whose entries carry actor="human" (a remedy only the owner can perform), is LEDGER-003: needs_human, never dispatched."""
+    _seed("FLEET-DECLINE-STALL", "daemon", sev="HIGH", actor="human")
+    out = _run(project)
+    (t,) = tickets.load_all()
+    assert t.kind == "ledger-finding-human" and t.status == tickets.NEEDS_HUMAN
+    assert "[ticket] LEDGER-003" in out and "only the owner can fix it" in out
     assert tickets.select_due([t], now=int(time.time()), per_fire=5, budget_left=5, inflight=0) == []
 
 
