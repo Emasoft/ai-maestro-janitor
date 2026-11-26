@@ -4,7 +4,7 @@ title: design-tracked autofix stages untracked cards so an unrelated by-name com
 column: todo
 status: tasked
 created: 2026-11-26T21:14:57+0100
-updated: 2026-11-26T21:14:57+0100
+updated: 2026-11-26T21:19:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,8 +26,8 @@ Observed 2026-11-26: scripts/detectors/design-tracked.py _warn_untracked (lines 
 Fix: never stage. Report the untracked cards (as the autofix-off branch already does) and leave the commit decision to the agent who owns them. An untracked card may be unreviewed, private or wrong, and staging it hands a decision the detector cannot make to whatever commit comes next.
 
 ## Acceptance
-- [ ] _warn_untracked no longer runs git add in either autofix mode
-- [ ] a test pins that an untracked old card is reported and the index is unchanged
+- [x] _warn_untracked no longer runs git add in either autofix mode
+- [x] a test pins that an untracked old card is reported and the index is unchanged
 - [ ] the detector roster memory page is updated
 
 ## Approval log

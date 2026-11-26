@@ -123,6 +123,21 @@ def test_untracked_old_card_is_reported_once_per_day(tmp_path: Path) -> None:
     assert _run(_DETECTOR, repo) == []
 
 
+def test_autofix_on_reports_an_old_card_and_never_stages_it(tmp_path: Path) -> None:
+    """With autofix on, an untracked old card is reported and the index stays empty (TRDD-ZTNYD0Q1): a staged card rides into the next unrelated commit."""
+    repo = _repo(tmp_path)
+    card = repo / "design" / "tasks" / "card.md"
+    old = time.time() - 3 * 86400
+    os.utime(card, (old, old))
+    (repo / ".janitor" / "state").mkdir(parents=True)
+    (repo / ".janitor" / "state" / "autofix-mode.txt").write_text("on\n")
+    lines = _run(_DETECTOR, repo)
+    assert len(lines) == 1 and "1 design card(s) untracked" in lines[0] and "card.md" in lines[0]
+    staged = subprocess.run([exe("git"), "-C", str(repo), "diff", "--cached", "--name-only"],
+                            capture_output=True, text=True, check=True).stdout
+    assert staged == ""
+
+
 def test_fresh_untracked_card_is_not_reported(tmp_path: Path) -> None:
     """Under 24 h old is a card in progress, not a forgotten one."""
     assert _run(_DETECTOR, _repo(tmp_path)) == []
