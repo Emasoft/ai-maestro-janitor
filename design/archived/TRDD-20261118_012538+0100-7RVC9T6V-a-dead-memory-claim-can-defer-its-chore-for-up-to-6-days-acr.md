@@ -1,10 +1,10 @@
 ---
 trdd-id: 7RVC9T6V
 title: A dead memory claim can defer its chore for up to 6 days across scopes, age is the only liveness test
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-18T01:25:38+0100
-updated: 2026-11-20T00:25:15+0100
+updated: 2026-11-26T21:03:39+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -50,3 +50,11 @@ Related card TRDD-WUIN2IGF (migrate most janitor functionality to Claude Code mo
 
 - 2026-11-18T01:25:38+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-18T16:38:10+0100 — progress, by cheap-worker for main-agent: implementation-commits set to [6a316641]. Per main-agent evidence: a claim blocks only its own scope; a header-only dead claim expires after 6 h. Files of 6a316641 (git show --stat): scripts/dispatch.py, scripts/memory_dispatch_claim.py, tests/test_claimed_marker_deferral.py. Card not moved: a GitHub issue answer (issue 366) comes first.
+- 2026-11-26T21:03:36+0100 — closed by main-agent@ai-maestro-janitor: 6a316641 released in v3.9.9; 5 focused cases in tests/test_claimed_marker_deferral.py pass; GitHub issue #366 closed with this evidence.
+- 2026-11-26T21:03:39+0100 — COMPLETE by main-agent@ai-maestro-janitor. fix 6a316641 released in v3.9.9, focused tests pass, issue 366 closed.
+
+## Acceptance
+
+- [x] Defect reproduced or shown, and fixed: 6a316641, released in v3.9.9.
+- [x] Regression test passes: 5 focused cases in tests/test_claimed_marker_deferral.py pass.
+- [x] GitHub issue #366 answered with the evidence and closed (2026-11-26T21:03:36+0100).

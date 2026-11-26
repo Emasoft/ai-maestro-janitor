@@ -4,7 +4,7 @@ title: Handoff composer failure signature is the llm-ext status line, and handof
 column: todo
 status: tasked
 created: 2026-11-18T01:25:34+0100
-updated: 2026-11-18T16:45:27+0100
+updated: 2026-11-26T21:03:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -48,3 +48,4 @@ Related card TRDD-WUIN2IGF (migrate most janitor functionality to Claude Code mo
 
 - 2026-11-18T01:25:34+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-18T16:38:09+0100 — progress, by cheap-worker for main-agent: implementation-commits set to [0c55d740]. Per main-agent evidence: failure_signature keys on the last FAILED: line with times, hex ids and long numbers masked; part (b) is not shown resolved. Part (b) is the handoff size bound. The 0c55d740 commit message calls it held because _handoff_body caps the injected handoff at about 7.8 KB (not checked by cheap-worker). That cap is on the injection, not on the composer write, which the card says checks no size (issue claim, not checked here). Files of 0c55d740 (git show --stat): scripts/lib/llm_ext_summary.py, tests/test_llm_ext_summary.py. Card not moved: a GitHub issue answer (issue 364) comes first.
+- 2026-11-26T21:03:53+0100 — main-agent@ai-maestro-janitor: GitHub issue #364 closed; 0c55d740 and c4365b54 are released in v3.9.9 and 3 signature tests pass. Card stays OPEN for one residual: digit runs of 5+ are masked as ids, so failures differing only in such a number (e.g. FAILED: Row 30001 vs Row 60002 has a negative item count) share a signature and the retry loop gives up after 3 instead of retrying to the deadline. Measured on 8 labelled synthetic pairs: released signature grouped 1 distinct pair (rows) and split 1 paraphrased duplicate; a Jev classify run labelled all 8 as expected (2 at review confidence). Next: decide whether entity-position numbers (row, line, chunk) keep their digits.

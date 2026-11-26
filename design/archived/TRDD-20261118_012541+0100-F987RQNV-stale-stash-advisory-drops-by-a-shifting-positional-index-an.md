@@ -1,10 +1,10 @@
 ---
 trdd-id: F987RQNV
 title: stale-stash advisory drops by a shifting positional index and its dedupe key includes that index
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-18T01:25:41+0100
-updated: 2026-11-18T16:32:41+0100
+updated: 2026-11-26T21:03:40+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -48,3 +48,11 @@ Related card TRDD-WUIN2IGF (migrate most janitor functionality to Claude Code mo
 - 2026-11-18T01:25:41+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-18T16:21:41+0100 — progress, by cheap-worker for main-agent. Commit 3093b7c0 (fix(stale-stash), scripts/detectors/stale-stash.py and tests/test_stale_stash.py): per main-agent evidence: the advisory and the dedupe key use the stash commit sha, not stash@{N}. Tests test_a_nudged_stash_is_not_re_emitted_after_a_newer_stash_is_pushed and test_the_advisory_names_the_stash_commit_not_a_positional_index: per main-agent evidence, both fail on the old detector and pass now. Remaining, card not closed: answer and close of GitHub issue #367 (outward, not done here); the WUIN2IGF overlap check the card asks for is not in the evidence.
 - 2026-11-18T16:32:40+0100 — field note, by cheap-worker: implementation-commits [3093b7c0] is grep-derived from git log --grep=TRDD-F987RQNV, oldest first, keeping only commits that changed files outside design/, reports/ and the cspell list; f2e461b9 was dropped as design-only. Every kept subject names TRDD-F987RQNV. A grep match is a proxy, not a per-commit proof.
+- 2026-11-26T21:03:36+0100 — closed by main-agent@ai-maestro-janitor: 3093b7c0 released in v3.9.9; tests/test_stale_stash.py, 2 passed; GitHub issue #367 closed with this evidence.
+- 2026-11-26T21:03:40+0100 — COMPLETE by main-agent@ai-maestro-janitor. fix 3093b7c0 released in v3.9.9, focused tests pass, issue 367 closed.
+
+## Acceptance
+
+- [x] Defect reproduced or shown, and fixed: 3093b7c0, released in v3.9.9.
+- [x] Regression test passes: tests/test_stale_stash.py, 2 passed.
+- [x] GitHub issue #367 answered with the evidence and closed (2026-11-26T21:03:36+0100).

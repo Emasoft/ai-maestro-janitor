@@ -1,10 +1,10 @@
 ---
 trdd-id: 4K7V0GFW
 title: Post-compact resume and SessionStart TRDD injection ignore the linked worktree and treat human_review as in-flight
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-18T01:25:36+0100
-updated: 2026-11-22T18:53:04+0100
+updated: 2026-11-26T21:03:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -58,7 +58,15 @@ Related card TRDD-WUIN2IGF (migrate most janitor functionality to Claude Code mo
   Consistency follow-up, not changed by 486a7367: scripts/detectors/trdd-reminder.py:58 (_ACTIVE_COLUMNS) and scripts/hooks/pre-compact-handoff.py:121 still include human_review. The handoff may legitimately list cards waiting for the human; decide per module.
 - 2026-11-18T16:49:55+0100 — correction, by main-agent: the entry of 2026-11-18T16:43:47+0100 states two premises as fact that are not verified for the reporting session: that its hook-input cwd was the main checkout, and that its Bash cwd did not persist (both hold in this harness, not shown for that session). So option A is not shown to help, rather than ruled out; the worktree half stays open. Measured facts in that entry (the two hooks read the hook-input cwd as described, lines 69, 83 and 738-788) stand.
 - 2026-11-22T18:53:04+0100 — correction and verification, by fast-worker: implementation-commits corrected from [486a7367] to [a5b7027e]; parent-session evidence confirms a5b7027e is the linked-worktree/human_review fix and ancestor of v3.9.9 at 4153503e, while 486a7367 belongs to #368. Five focused cases passed (two in tests/test_post_compact_resume_hook.py and three in tests/test_trdd_state_hook.py); this is fixture evidence, not a deployment check. GitHub #365 remains OPEN; closure still remains.
+- 2026-11-26T21:03:19+0100 — closed by main-agent@ai-maestro-janitor: a5b7027e released in v3.9.9; 5 focused tests pass (post-compact worktree board, human_review skip, newest-by-updated); GitHub issue #365 closed with this evidence.
+- 2026-11-26T21:03:37+0100 — COMPLETE by main-agent@ai-maestro-janitor. fix a5b7027e released in v3.9.9, focused tests pass, issue 365 closed.
 
 ## Findings
 
 2026-11-20 main-agent, from reports_dev/sonnet-worker/20261120_000405+0100-47MHZ2YF-4K7V0GFW.md (code read, not mutation-proven): first half landed at 486a7367 (human_review out of _INFLIGHT_COLUMNS post-compact-resume.py:53-58 and _ACTIVE_COLUMNS on-session-start-trdd-state.py:264; updated compared as an instant via _updated_epoch post-compact-resume.py:209-214). Open: (1) the worktree board choice; (2) the two hooks disagree on root precedence: post-compact-resume.py:763-764 reads payload cwd only when CLAUDE_PROJECT_DIR is unset, on-session-start-trdd-state.py:59-84 reads payload cwd first; (3) _record_resume_directive uses state.project_root() for the board AND state.state_dir() for the flag, so a board-root change must not move the flag; (4) human_review still in trdd-reminder.py:58 and pre-compact-handoff.py:139; (5) SessionStart takes `_in_progress(...)[:MAX_TRDDS]` in filename order, so with more than 4 active cards the newest can be dropped. DECISION (main-agent, 2026-11-20, open to owner veto): the board root is the worktree the session actually runs in, i.e. the hook payload cwd resolved to its git toplevel, then CLAUDE_PROJECT_DIR, then os.getcwd, in BOTH hooks; the resume flag stays under the main checkout state dir; trdd-reminder drops human_review (a reminder to work on it is wrong), pre-compact-handoff keeps listing it as waiting for the human; SessionStart orders by updated: newest first before the cap.
+
+## Acceptance
+
+- [x] Defect reproduced or shown, and fixed: a5b7027e, released in v3.9.9.
+- [x] Regression test passes: 5 focused tests in test_post_compact_resume_hook.py and test_trdd_state_hook.py pass.
+- [x] GitHub issue #365 answered with the evidence and closed (2026-11-26T21:03:36+0100).
