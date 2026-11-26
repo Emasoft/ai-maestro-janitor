@@ -1,10 +1,10 @@
 ---
 trdd-id: TU1XG4F5
 title: Tests CI job fails three real pre-push hook tests because TruffleHog is not installed on the runner
-column: blocked
+column: todo
 status: tasked
 created: 2026-11-26T21:19:58+0100
-updated: 2026-11-26T21:19:58+0100
+updated: 2026-11-26T21:20:12+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -33,3 +33,4 @@ Proposed fix: install a pinned trufflehog release in the Tests job before pytest
 ## Approval log
 
 - 2026-11-26T21:19:58+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-26T21:20:12+0100 — column → todo. the only blocker is a user permission decision, which validate cannot probe; the card says so in its acceptance list
