@@ -13,12 +13,12 @@ File-system checks the credential-window auditor runs against the project root. 
 | Check | Severity | Remediation recipe (user runs) |
 |---|---|---|
 | `.env` exists AND not in `.gitignore` | CRITICAL | `echo '.env' >> .gitignore && git rm --cached .env && git commit -m "chore: gitignore .env"` |
-| `.env.*` (e.g. `.env.local`, `.env.production`) NOT in `.gitignore` | CRITICAL | `echo '.env.*' >> .gitignore && git rm --cached .env.* && git commit -m "chore: gitignore .env.*"` |
+| A real env file such as `.env.local`, `.env.production` NOT in `.gitignore` (templates excluded, see the discovery note) | CRITICAL | Ignore each found file by its exact path, never the wildcard `.env.*`: `echo '.env.local' >> .gitignore && git rm --cached .env.local`. A wildcard also ignores committed templates (`.env.example`) that hold no secret, and every new clone then loses its configuration template (TRDD-EUANRSOU) |
 | `.npmrc` in repo NOT gitignored AND contains `_authToken` / `_password` | CRITICAL | Move to `~/.npmrc` (gitignored by default at home). Use env-var indirection: `//registry/:_authToken=${NPM_TOKEN}` |
 | `~/.npmrc` contains a plaintext `_authToken` | HIGH | Switch to `gh auth token` or a secrets manager; never hold a long-lived registry token in a dotfile |
 | `~/.netrc` exists with `password` field | HIGH | Replace with `gh auth login` / per-tool credential helper; rotate the leaked password |
 | `~/.gitconfig` has `credential.helper = store` (or `[credential] helper = store`) | HIGH | Switch to `credential.helper = osxkeychain` (macOS) / `manager` (Windows) / `cache --timeout=3600` (Linux). `git config --global --unset credential.helper && git config --global credential.helper osxkeychain` |
-| Plaintext file matching `*token*`, `*secret*`, `*credentials*`, `*.key` (excluding test fixtures and gitignored paths) NOT gitignored | HIGH | Move to a secrets manager. If a fixture, rename to `*.example.*` and gitignore the real file |
+| A file whose NAME matches `*token*`, `*secret*`, `*credentials*`, `*.key` (excluding test fixtures and gitignored paths) NOT gitignored | HIGH only if the secrets-shield scan of that file reports a finding; otherwise no finding | The name is only a lead: source code, docs and tests named after the topic (a `secret-shield` module, a `tokens.py`) hold no secret and are never moved or gitignored. Run `/janitor-secrets-shield-scan` on the file; only when it reports a real secret, move the value to a secrets manager and gitignore that one file by exact path (TRDD-EUANRSOU) |
 | Same name heuristic but file IS gitignored | LOW | Confirm intent in the report only — no action |
 | `.gitleaks.toml` AND `.trufflehog/` BOTH missing | LOW | Suggest installing one as a pre-commit hook: `pre-commit install && pre-commit run gitleaks --all-files` |
 
@@ -28,6 +28,8 @@ File-system checks the credential-window auditor runs against the project root. 
 
 ```bash
 find . -maxdepth 3 -type f \( -name '.env' -o -name '.env.*' \) \
+  -not -name '.env.example' -not -name '.env.sample' -not -name '.env.template' \
+  -not -name '.env.dist' -not -name '.env.defaults' \
   -not -path './node_modules/*' -not -path './.git/*' \
   -not -path './.venv/*' -not -path './.trashcan/*' \
   -print0 | while IFS= read -r -d '' f; do

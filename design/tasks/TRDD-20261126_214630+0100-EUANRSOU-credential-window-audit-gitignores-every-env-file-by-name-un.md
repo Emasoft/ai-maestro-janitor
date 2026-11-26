@@ -4,7 +4,7 @@ title: credential-window-audit gitignores every .env* file by name, untracking c
 column: todo
 status: tasked
 created: 2026-11-26T21:46:30+0100
-updated: 2026-11-26T21:46:30+0100
+updated: 2026-11-27T00:57:09+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -28,8 +28,8 @@ Found: skills/janitor-credential-window-audit/SKILL.md, remediation for the find
 Fix: ignore only real env files (.env, .env.local, .env.*.local, or each named file the scan found) and add negations for template names (!.env.example and the others); never git rm --cached a template; decide on content, not name, when a tracked .env-like file holds no credential (the shield scan can say).
 
 ## Acceptance
-- [ ] remediation text and any script implementing it spare template names
-- [ ] a test or worked example shows .env.example stays tracked while .env is ignored
+- [x] remediation text and any script implementing it spare template names
+- [x] a test or worked example shows .env.example stays tracked while .env is ignored
 - [ ] the security agent's report names each file it untracked and why
 
 ## Approval log

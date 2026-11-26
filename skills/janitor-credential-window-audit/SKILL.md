@@ -79,14 +79,16 @@ User: find leaked tokens in the repo
 
 The **janitor-security-agent** loads this skill to apply remediations after detection. If `/janitor-autofix-off` is set, this section is skipped — detect and report only.
 
-### Finding class: `.env*` not in `.gitignore` (CRITICAL — secret about to be committed)
+### Finding class: real `.env` file not in `.gitignore` (CRITICAL — secret about to be committed)
 
-**SAFE-TO-AUTO-FIX** — add the missing gitignore pattern:
+**SAFE-TO-AUTO-FIX** — ignore exactly the file that was found, never a wildcard:
 
-1. Append the entry to `.gitignore` atomically (`echo '.env*' >> .gitignore`).
-2. If the file is already tracked by git (`git ls-files --error-unmatch <file>` exits 0), run `git rm --cached <file>` to stop tracking it (does NOT delete the file on disk).
+1. Append the found path to `.gitignore` atomically (for example `echo '.env.local' >> .gitignore`). Never append `.env*` or `.env.*`: a wildcard also ignores committed templates (`.env.example`, `.env.sample`, `.env.template`, `.env.dist`, `.env.defaults`) that hold no secret, and every new clone then loses its configuration template (TRDD-EUANRSOU). Templates are not findings; discovery skips them.
+2. If that file is already tracked by git (`git ls-files --error-unmatch <file>` exits 0), run `git rm --cached <file>` to stop tracking it (does NOT delete the file on disk). Never untrack a template.
 3. Commit only `.gitignore` (and the `git rm --cached` change if applicable). Never commit the secret file itself.
-4. Record `[AUTO-FIXED] added <pattern> to .gitignore` in the report.
+4. Record `[AUTO-FIXED] added <exact path> to .gitignore` in the report.
+
+A file is never gitignored or moved because of its NAME alone (`*token*`, `*secret*`, `*credentials*`): source code named after the topic holds no secret. Only a secrets-shield scan finding on the file content makes it a candidate (references/repo-side-checks.md).
 
 ### Finding class: plaintext token/credential literal in a working-tree file (HIGH)
 
