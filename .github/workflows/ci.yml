@@ -133,6 +133,32 @@ jobs:
           rm -f "$tmp_file"
           command -v sanitize-reports
 
+      # trufflehog (TRDD-TU1XG4F5): three tests in tests/test_range_secret_scan.py run the REAL
+      # pre-push hook, whose feature-branch scan fails closed with "BLOCKED: trufflehog is not
+      # installed" when the binary is missing. The 3.9.9 CI run 44685535844 failed exactly those
+      # three tests because this runner had none. The guard must stay fail-closed, so the runner
+      # gets the tool instead: one exact release, its sha256 checked BEFORE extraction (the value
+      # matches both the release checksums file and the GitHub asset digest), and only the binary
+      # is extracted into the tool bin dir already on GITHUB_PATH.
+      - name: Install trufflehog (pinned)
+        env:
+          TRUFFLEHOG_VERSION: 3.100.1
+          TRUFFLEHOG_SHA256: b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69
+        run: |
+          set -euo pipefail
+          bin_dir="$(uv tool dir --bin)"
+          mkdir -p "$bin_dir"
+          tmp_dir="$(mktemp -d)"
+          archive="${tmp_dir}/trufflehog.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL \
+            "https://github.com/trufflesecurity/trufflehog/releases/download/v${TRUFFLEHOG_VERSION}/trufflehog_${TRUFFLEHOG_VERSION}_linux_amd64.tar.gz" \
+            -o "$archive"
+          echo "${TRUFFLEHOG_SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "$archive" -C "$tmp_dir" trufflehog
+          install -m 0755 "${tmp_dir}/trufflehog" "$bin_dir/trufflehog"
+          rm -rf "$tmp_dir"
+          "$bin_dir/trufflehog" --version
+
       # `--extra dev` is load-bearing: pytest and pytest-xdist live in
       # [project.optional-dependencies].dev. A bare `uv run pytest` succeeds
       # locally only because the developer's .venv already has them installed, so
