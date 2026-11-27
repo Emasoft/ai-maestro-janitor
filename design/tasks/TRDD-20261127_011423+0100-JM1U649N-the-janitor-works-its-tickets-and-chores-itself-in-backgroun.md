@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:03:12+0100
+updated: 2026-11-27T02:04:15+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -78,3 +78,5 @@ Observed 2026-11-27: repair agent for ticket T-A6K0ZP8Y wrote scripts/detectors/
 Increment 1 landed in 6cfef2f4 (bg-session guard). A background session skips the global-stop reminder, so the LAUNCHER must refuse to launch while the kill-switch or a global stop is active; that check belongs in increment 2.
 Gap found 2026-11-27: the owner order says the main agent only opens a ticket, but scripts/ticket_cli.py has no verb for that (verbs: approve, list, show, start, cancel, retry, close, stats, proposals; approve only opens a janitor-written proposal). Required increment: a `ticket_cli.py open` verb that a main agent calls with a title and a description, creating a janitor-domain ticket the background launcher then works.
 First ticket for that verb, once it exists: .gitignore:125 ignores /reports/, contradicting the user rule that reports/ is git-tracked (final reports, sanitized before commit), so worker reports written there are silently untracked.
+Correction to the ticket-open gap: the library already has tickets.open_ticket() (scripts/lib/tickets.py:594), called by issue_catalog.py:351 for detector findings and by ticket_proposal.py:414 for approved proposals. Only a CLI entry point for a main agent is missing. The increment is a thin `ticket_cli.py open` over open_ticket, which keeps its domain rule (it refuses to move a PROJECT ticket into HARNESS).
+Evidence note on 6cfef2f4: its "203 session-start tests in 17 files pass" comes from the worker report. The main agent ran only tests/test_bg_session_guard.py (7 passed), ruff, mypy and pyright on the four files (all clean).
