@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T03:13:07+0100
+updated: 2026-11-27T03:35:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -57,6 +57,7 @@ Design questions to settle in the design column:
 
 USER, 2026-11-27 (verbatim): "any issue with the wikimem or the 3-pillars tools must be solved by the janitor. the main agent must only open a ticket when he incurs into an issue or a problem. but the janitor must handle it in a invisible way behind the scenes."
 USER, 2026-11-27 (verbatim): "from now on tickets are handled by the janitor background agents, and trdd are handled by the main agent. no overlapping."
+USER, 2026-11-27 (verbatim): "I suspect that when the janitor launches background subagents with --bg , it forgets to use the --dangerously-skip-permissions option." and "make sure that the janitor always launches its background subagents using the --dangerously-skip-permission flag." Requirement for every launch path (bg_launch.launch and any later daemon wiring): the argv carries --dangerously-skip-permissions, pinned by a test on the exact argv. Measured cause: probes janitor-probe-jm2 and janitor-live1 ran in auto mode because the flag was missing.
 
 ## Design decisions 2026-11-27
 
