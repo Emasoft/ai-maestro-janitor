@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:20:29+0100
+updated: 2026-11-27T02:21:25+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -86,3 +86,4 @@ Increment 2 landed in 55d239242 (scripts/lib/bg_launch.py). Unmeasured before da
 Accepted risk, recorded: JANITOR_CLAUDE_BIN overrides the claude binary the launcher runs. It exists for tests. Whoever controls the daemon env already controls every process the daemon starts, so it widens nothing; it stays undocumented outside tests.
 Supersedes the accepted-risk note above: in 5a4595f17 JANITOR_CLAUDE_BIN is honoured only while pytest runs (PYTEST_CURRENT_TEST set); outside pytest the launcher always runs `claude`. Every git call is bounded by a chosen 300 s limit and refuses on timeout. Known limit: a timeout inside failed-launch cleanup stops before `branch -D`.
 Live launch through launch() (2026-11-27 02:18, scratch mode, session janitor-live1): returncode 0. `claude agents --json` (without --all) listed it as kind background with `state: "working"` (its `status` flipped between busy and idle) and live_sessions() counted it; about 70 s later it showed `state: "done"` and live_sessions() returned []. Finished sessions STAY in the default listing, so the finished-state denylist is required, not just defensive. Next code change: replace the "active state values were not observed" comment in bg_launch.py with the measured value, and make the cap test use "working". Leftovers: session record janitor-live1 (done) and DATA/bg-scratch/live1.
+Qualifiers on the live-launch note: `done` appeared between samples 10 and 14, roughly a minute after launch (5 s sleeps plus the listing call per sample), not a measured 70 s. Finished entries stayed in the default listing for at least the 40 s observed after `done`; whether they age out later is unmeasured. The entry shape changes over the session life: the first sample had `state` without `status`, later ones carried both, and `startedAt` differed between samples 00 and 14 (1795742250624 vs 1795742251973). Daemon liveness and age logic must key on `state` and `sessionId`, not on `status` or `startedAt`. The cap test keeps "x-unobserved" (it proves the unknown-state rule); a separate case with "working" is to be added. Leftovers left in place on purpose: the done session record janitor-live1 and DATA/bg-scratch/live1, kept as evidence until daemon wiring.
