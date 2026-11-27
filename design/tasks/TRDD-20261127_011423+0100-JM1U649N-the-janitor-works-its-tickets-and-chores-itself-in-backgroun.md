@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T01:36:51+0100
+updated: 2026-11-27T01:50:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T01:14:23+0100
+implementation-commits: [6cfef2f4]
 ---
 
 # The janitor works its tickets and chores itself in background Claude sessions in worktrees and never loads the main agent
@@ -74,3 +75,4 @@ Correction to decision 2: that `claude --bg --worktree` branches from origin/<de
 Correction to decision 3: an ff-only merge in the main checkout is a second git writer. It runs only under a repo-wide git lock shared with the janitor own git calls, only when `git status --porcelain` of the main tree is empty, and never while a main-agent git command is running. Until a test shows git refusing an ff merge over dirty files, the no-loss claim is unverified.
 Change to decisions 2 and 4: worktrees live OUTSIDE the repo, under the janitor DATA dir (worktrees/<project-slug>/<id>), so tree-walking detectors and searches of the repo never see a second checkout. Recursion guard: the launch sets JANITOR_BG_SESSION=1 (env propagation is measured), and SessionStart and the dispatcher do nothing when it is set; the cwd test stays as a second check.
 Observed 2026-11-27: repair agent for ticket T-A6K0ZP8Y wrote scripts/detectors/reports-purge.py and its test straight into the main checkout, the interference this card removes.
+Increment 1 landed in 6cfef2f4 (bg-session guard). A background session skips the global-stop reminder, so the LAUNCHER must refuse to launch while the kill-switch or a global stop is active; that check belongs in increment 2.
