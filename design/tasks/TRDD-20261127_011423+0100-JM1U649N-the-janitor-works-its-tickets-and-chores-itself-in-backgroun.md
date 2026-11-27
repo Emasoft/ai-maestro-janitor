@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:04:15+0100
+updated: 2026-11-27T02:05:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -80,3 +80,5 @@ Gap found 2026-11-27: the owner order says the main agent only opens a ticket, b
 First ticket for that verb, once it exists: .gitignore:125 ignores /reports/, contradicting the user rule that reports/ is git-tracked (final reports, sanitized before commit), so worker reports written there are silently untracked.
 Correction to the ticket-open gap: the library already has tickets.open_ticket() (scripts/lib/tickets.py:594), called by issue_catalog.py:351 for detector findings and by ticket_proposal.py:414 for approved proposals. Only a CLI entry point for a main agent is missing. The increment is a thin `ticket_cli.py open` over open_ticket, which keeps its domain rule (it refuses to move a PROJECT ticket into HARNESS).
 Evidence note on 6cfef2f4: its "203 session-start tests in 17 files pass" comes from the worker report. The main agent ran only tests/test_bg_session_guard.py (7 passed), ruff, mypy and pyright on the four files (all clean).
+Verified by reading tickets.py:594-660: open_ticket refuses a PROJECT-domain kind unless an approving trdd id is given, and opens a HARNESS kind freely; it dedupes on dedupe_key and honours prior refusals. Open design question this raises: under the owner order (tickets to the janitor, TRDDs to the main agent, no overlap), a main-agent ticket about repo code is PROJECT-domain and today needs a TRDD to open. The open verb must settle whether a main-agent report counts as the approval. Stale text found: the refusal message points to `/janitor-ticket-open --trdd`, a command that does not exist; the skill is janitor-support-open-ticket. No skill or command under skills/ or commands/ calls open_ticket.
+Correction to the inc1 evidence note: mypy ran on the 3 source files; ruff and pyright on all 4 files.
