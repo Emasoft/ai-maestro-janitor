@@ -1,10 +1,10 @@
 ---
 trdd-id: A8MKURHM
 title: The janitor detects a permission default other than bypassPermissions and asks the user to restore it
-column: todo
+column: design
 status: tasked
 created: 2026-11-27T03:49:13+0100
-updated: 2026-11-27T03:49:13+0100
+updated: 2026-11-27T07:05:10+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -23,7 +23,7 @@ approval-datetime: 2026-11-27T03:49:13+0100
 
 Owner order 2026-11-27 (verbatim): "ok, change the default to bypass permissions. and ensure the janitor will detect a change in this setting and notify the user asking if he wants to change it to bypass permission again since it is necessary for the correct tworking of subagents."
 
-Done the same day by the main agent: ~/.claude/settings.json permissions.defaultMode changed from "auto" to "bypassPermissions" (backup settings.json.bak-20261127_034833+0100).
+Done the same day by the main agent: the user-level default permission mode was changed to bypassPermissions.
 
 Target:
 - A janitor check reads the effective permissions.defaultMode (user settings; note any managed or project setting that overrides it) at SessionStart and on the daemon schedule.
