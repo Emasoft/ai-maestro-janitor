@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:34:29+0100
+updated: 2026-11-27T02:51:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,7 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T01:14:23+0100
-implementation-commits: [6cfef2f4, 55d239242, 5a4595f17, 3b0fea1dd]
+implementation-commits: [6cfef2f4, 55d239242, 5a4595f17, 3b0fea1dd, 20f195e8b]
 ---
 
 # The janitor works its tickets and chores itself in background Claude sessions in worktrees and never loads the main agent
@@ -92,3 +92,4 @@ Qualifiers on the live-launch note: `done` appeared between samples 10 and 14, r
 Live-launch log, read by a worker (evidence secondhand: the log shows review text, not the tool calls themselves): the session ran only the probe Bash command, printed JANITOR_BG_SESSION=1 and the bg-scratch/live1 path, replied DONE, loaded no skill, and contains no ticket id and no claim. A hook in that session injected a request to run the janitor arm skill; the session did not act on it. Cause: a background session loads the INSTALLED janitor plugin (3.9.9), which predates the increment 1 guard (6cfef2f4, not yet released). GATE: the daemon must not launch real background sessions until a released and installed janitor carries the guard, or every launched session gets the arm nudge and may re-arm the heartbeat.
 Verified 2026-11-27 from the probe session own log (bg-scratch/live1/.janitor/logs/session-start.log): `entered (plugin_root=.../cache/ai-maestro-plugins/ai-maestro-janitor/3.9.9)`, and its state dir holds cron-liveness-nudged.session, so the installed 3.9.9 SessionStart ran the arm nudge there. Its dispatch.log line comes from the SessionStart TRDD-state hook, not from a heartbeat fire. Wording correction: the probe left no evidence of touching a ticket (a zero-hit search of a garbled log); that is not proof it touched none.
 Decision 8 is the main agent reading of the two owner orders, open to owner veto. Until the daemon wiring lands, a ticket of the new kind is still worked by a janitor-repair-agent spawned inside the main session through the heartbeat [janitor-ticket] token, the overlap the owner forbade; the wiring increment removes it.
+Re-measured about 30 min after janitor-live1 finished: plain `claude agents --json` (no --all) still lists it. Finished background sessions stay in the default listing for at least 30 minutes, so the finished-state denylist in live_sessions() is required. Comment and value test landed in 20f195e8b; mypy, ruff and pyright clean on bg_launch.py.
