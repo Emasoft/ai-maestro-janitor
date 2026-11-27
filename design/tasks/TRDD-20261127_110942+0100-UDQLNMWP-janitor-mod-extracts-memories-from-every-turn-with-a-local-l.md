@@ -4,7 +4,7 @@ title: Janitor mod extracts memories from every turn with a local llm-ext model 
 column: backburner
 status: tasked
 created: 2026-11-27T11:09:42+0100
-updated: 2026-11-27T11:09:42+0100
+updated: 2026-11-27T11:13:00+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T11:09:42+0100
+blocked-by: [5AFVXQKS]
 ---
 
 # Janitor mod extracts memories from every turn with a local llm-ext model and nudges recall at each turn start
