@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T01:17:26+0100
+updated: 2026-11-27T01:32:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -56,3 +56,13 @@ Design questions to settle in the design column:
 
 USER, 2026-11-27 (verbatim): "any issue with the wikimem or the 3-pillars tools must be solved by the janitor. the main agent must only open a ticket when he incurs into an issue or a problem. but the janitor must handle it in a invisible way behind the scenes."
 USER, 2026-11-27 (verbatim): "from now on tickets are handled by the janitor background agents, and trdd are handled by the main agent. no overlapping."
+
+## Design decisions 2026-11-27
+
+1. Launcher. The daemon (scripts/daemon.py) launches every background session as a detached subprocess. It is not a child of any Claude session. The heartbeat stops emitting [janitor-ticket] and [janitor-memory-*] tokens, so the main model never acts on them. Measured: scripts/detectors/ticket-dispatch.py makes no subprocess call today; whether a session started from a cron turn would survive that turn ending is untested, and the daemon avoids the question.
+2. Worktree base. `claude --bg --worktree` branches from origin/<default> (binary default `fresh`; worktree.baseRef unset in user and project settings). Local main is 18 commits ahead of origin/main, so a --worktree session would miss them. Decision: the janitor creates the worktree itself, with `git worktree add -b janitor/<id> <root>/.janitor/worktrees/<id> HEAD`, and launches `claude --bg` with that directory as cwd, without --worktree. It never changes the user setting.
+3. Getting work back without touching the main checkout. A repo-code repair lands on branch janitor/<id>. The daemon integrates it only with `git merge --ff-only`, after rebasing the branch onto main inside the worktree. git refuses an ff merge that would overwrite uncommitted main-tree edits to the same files, so the main agent never loses work. If the rebase conflicts, the branch waits and its ticket says so. Memory chores on LOCAL or USER scope need no worktree: they run in a janitor scratch directory.
+4. Recursion guard. Every background session runs with cwd under <root>/.janitor/worktrees/ or the janitor scratch directory. SessionStart skips arming the heartbeat, and the dispatcher skips its work, when cwd is under one of those roots. A cwd test is used instead of an env var because env propagation into a --bg session is unmeasured.
+5. Caps. At most 2 janitor background sessions machine-wide, counted with an flock-held slot file in the janitor global-state directory, plus a daily cap. None exists today (searched daemon.py, global_state.py and the in-flight counters under scripts/; the per-project ticket caps in tickets.py are not machine-wide).
+6. Still unmeasured, and the gate for writing any code: (a) the permission mode a --bg session runs in and whether a prompt stalls it; (b) whether SessionStart fires under --bg (session-start.log got no line from the 2026-11-27 01:20 session); (c) whether a plugin-qualified --agent name resolves. The 2026-11-27 probe died with SIGKILL 137, confounded by a missing bg daemon socket after an accidental `claude --bg --help` and `claude stop`. Next: one clean probe, launched from a janitor-made worktree at HEAD.
+7. Ticket/TRDD boundary (owner orders above). The janitor stops minting TRDD cards from ledger findings (ledger-to-card writes tickets only). A main-agent problem becomes a ticket. The six ledger-made cards untracked in design/proposals/ become tickets, not TRDDs.
