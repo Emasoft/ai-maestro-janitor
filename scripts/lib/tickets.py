@@ -80,6 +80,8 @@ KIND_REGISTRY: dict[str, Kind] = {
     # automation permission, a stalled worker): the ticket is a RECORD that the detector moves to
     # needs_human so ticket-dispatch surfaces it on every fire and never schedules it.
     "ledger-finding-human": Kind(HARNESS, "", "medium", "a recurring ledger finding only the owner can fix", dispatch=False),
+    # TRDD-JM1U649N: a main agent hands a fault in the janitor's OWN tooling to the janitor (owner order 2026-11-27: "any issue with the wikimem or the 3-pillars tools must be solved by the janitor").
+    "agent-reported-tool-fault": Kind(HARNESS, "janitor-repair-agent", "medium", "a main agent hit a fault in the janitor's own tooling (wikimem, trddgrep/prrdgrep/specgrep, hooks, detectors, daemon)"),
     # ---- PROJECT: the USER's repo. PROPOSE ONLY — never dispatched without an approved TRDD. ----
     "security-workflow": Kind(PROJECT, "janitor-security-agent", "high", "a GitHub Actions workflow is vulnerable"),
     "branch-protection": Kind(PROJECT, "janitor-security-agent", "high", "the branch-protection baseline has drifted"),

@@ -11,6 +11,7 @@ the injection boundary are enforced.
 
     ticket_cli.py proposals                 # what is waiting on YOU — the findings the janitor may not fix
     ticket_cli.py approve TRDD-35AC8I8D     # THE approval — open a proposed PROJECT ticket + promote
+    ticket_cli.py open --title "…" [--kind K] [--detail …] [--evidence …]  # main agent: hand a janitor-tooling fault to the janitor (HARNESS kinds only)
     ticket_cli.py list [--all]              # the queue
     ticket_cli.py show    T-7QK2M4XZ
     ticket_cli.py start   T-7QK2M4XZ        # an agent claims it (open/dispatched → in_progress)
@@ -87,10 +88,47 @@ def main() -> int:
     p.add_argument("--resolution", default="")
     p.add_argument("--report", default="")
 
+    p = sub.add_parser("open", help="main agent: hand a janitor-tooling fault to the janitor (HARNESS kinds only)")
+    p.add_argument("--kind", default="agent-reported-tool-fault")
+    p.add_argument("--title", required=True)
+    p.add_argument("--detail", default="")
+    p.add_argument("--evidence", action="append", default=None)
+    p.add_argument("--severity", default="")
+
     sub.add_parser("stats")
     sub.add_parser("proposals", help="PROJECT findings awaiting approval (nothing is fixed until then)")
     args = ap.parse_args()
     now = int(time.time())
+
+    if args.cmd == "open":
+        # TRDD-JM1U649N decision 8: tickets are the janitor's own work, TRDDs are the main agent's. A
+        # PROJECT-domain kind would put a repo-code defect in the janitor's queue and overlap the main
+        # agent's board, so this verb refuses it BEFORE open_ticket (whose own PROJECT gate needs a TRDD).
+        spec = tickets.KIND_REGISTRY.get(args.kind)
+        if spec is None:
+            print(f"unknown ticket kind `{args.kind[:40]}`", file=sys.stderr)
+            return 2
+        if spec.domain != tickets.HARNESS:
+            print(
+                f"`{args.kind}` is a PROJECT-domain kind: a problem in the repo's own code is a TRDD for the main agent, not a ticket (TRDD-JM1U649N)",
+                file=sys.stderr,
+            )
+            return 2
+        # A HARNESS kind with dispatch=False is a RECORD only: nothing ever works it, so an agent-opened one would silently never happen.
+        if not spec.dispatch:
+            print(f"`{args.kind}` is record-only: no agent works it, so it cannot be opened from the CLI", file=sys.stderr)
+            return 2
+        t, msg = tickets.open_ticket(
+            kind=args.kind,
+            title=args.title,
+            detail=args.detail,
+            evidence=args.evidence,
+            severity=args.severity,
+            origin="main-agent",
+            dedupe_key="",
+        )
+        print(msg)
+        return 0 if t is not None else 1
 
     if args.cmd == "proposals":
         # The full list the heartbeat's reminder only ever shows the top of. A finding the janitor is
