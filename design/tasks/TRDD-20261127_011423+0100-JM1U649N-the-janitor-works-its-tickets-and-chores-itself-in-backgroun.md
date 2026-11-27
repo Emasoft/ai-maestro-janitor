@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T01:32:19+0100
+updated: 2026-11-27T01:36:51+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -66,3 +66,11 @@ USER, 2026-11-27 (verbatim): "from now on tickets are handled by the janitor bac
 5. Caps. At most 2 janitor background sessions machine-wide, counted with an flock-held slot file in the janitor global-state directory, plus a daily cap. None exists today (searched daemon.py, global_state.py and the in-flight counters under scripts/; the per-project ticket caps in tickets.py are not machine-wide).
 6. Still unmeasured, and the gate for writing any code: (a) the permission mode a --bg session runs in and whether a prompt stalls it; (b) whether SessionStart fires under --bg (session-start.log got no line from the 2026-11-27 01:20 session); (c) whether a plugin-qualified --agent name resolves. The 2026-11-27 probe died with SIGKILL 137, confounded by a missing bg daemon socket after an accidental `claude --bg --help` and `claude stop`. Next: one clean probe, launched from a janitor-made worktree at HEAD.
 7. Ticket/TRDD boundary (owner orders above). The janitor stops minting TRDD cards from ledger findings (ledger-to-card writes tickets only). A main-agent problem becomes a ticket. The six ledger-made cards untracked in design/proposals/ become tickets, not TRDDs.
+
+## Measurements and corrections 2026-11-27
+
+Probe 2 (2026-11-27 01:34, launched from a janitor-made worktree at HEAD): `--agent ai-maestro-janitor:janitor-repair-agent` resolves; an env var set at launch (JANITOR_PROBE) reaches the session; the janitor SessionStart hook fires under --bg and writes session-start.log; no heartbeat cron id appeared (arming was not exercised); the session showed auto mode, source of the mode not checked; only read-only Bash ran, so whether a write tool prompts is unmeasured. The launch started the transient Claude background daemon itself.
+Correction to decision 2: that `claude --bg --worktree` branches from origin/<default> is INFERRED from strings in the claude binary, not measured. The decision stands either way: the janitor makes the worktree itself at HEAD.
+Correction to decision 3: an ff-only merge in the main checkout is a second git writer. It runs only under a repo-wide git lock shared with the janitor own git calls, only when `git status --porcelain` of the main tree is empty, and never while a main-agent git command is running. Until a test shows git refusing an ff merge over dirty files, the no-loss claim is unverified.
+Change to decisions 2 and 4: worktrees live OUTSIDE the repo, under the janitor DATA dir (worktrees/<project-slug>/<id>), so tree-walking detectors and searches of the repo never see a second checkout. Recursion guard: the launch sets JANITOR_BG_SESSION=1 (env propagation is measured), and SessionStart and the dispatcher do nothing when it is set; the cwd test stays as a second check.
+Observed 2026-11-27: repair agent for ticket T-A6K0ZP8Y wrote scripts/detectors/reports-purge.py and its test straight into the main checkout, the interference this card removes.
