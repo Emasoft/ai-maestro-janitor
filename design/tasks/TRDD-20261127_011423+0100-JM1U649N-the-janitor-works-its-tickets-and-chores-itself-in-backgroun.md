@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:05:52+0100
+updated: 2026-11-27T02:10:11+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,7 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T01:14:23+0100
-implementation-commits: [6cfef2f4]
+implementation-commits: [6cfef2f4, 55d239242]
 ---
 
 # The janitor works its tickets and chores itself in background Claude sessions in worktrees and never loads the main agent
@@ -82,3 +82,5 @@ Correction to the ticket-open gap: the library already has tickets.open_ticket()
 Evidence note on 6cfef2f4: its "203 session-start tests in 17 files pass" comes from the worker report. The main agent ran only tests/test_bg_session_guard.py (7 passed), ruff, mypy and pyright on the four files (all clean).
 Verified by reading tickets.py:594-660: open_ticket refuses a PROJECT-domain kind unless an approving trdd id is given, and opens a HARNESS kind freely; it dedupes on dedupe_key and honours prior refusals. Open design question this raises: under the owner order (tickets to the janitor, TRDDs to the main agent, no overlap), a main-agent ticket about repo code is PROJECT-domain and today needs a TRDD to open. The open verb must settle whether a main-agent report counts as the approval. Stale text found: the refusal message points to `/janitor-ticket-open --trdd`, a command that does not exist; the skill is janitor-support-open-ticket. No skill or command under skills/ or commands/ calls open_ticket.
 Correction to the inc1 evidence note: mypy ran on the 3 source files; ruff and pyright on all 4 files.
+Increment 2 landed in 55d239242 (scripts/lib/bg_launch.py). Unmeasured before daemon wiring: (1) the state value and scope of an ACTIVE background entry in `claude agents --json`; the cap counts any state outside {done, failed, stopped} as live, so it is enforced against an output shape never observed with a live session. (2) whether a non-zero `claude --bg` exit can still leave a registered session; the launcher force-removes the worktree on non-zero exit. Both must be measured by one supervised real launch through launch() before the daemon calls it.
+Accepted risk, recorded: JANITOR_CLAUDE_BIN overrides the claude binary the launcher runs. It exists for tests. Whoever controls the daemon env already controls every process the daemon starts, so it widens nothing; it stays undocumented outside tests.
