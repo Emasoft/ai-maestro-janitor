@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:17:08+0100
+updated: 2026-11-27T02:20:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -85,3 +85,4 @@ Correction to the inc1 evidence note: mypy ran on the 3 source files; ruff and p
 Increment 2 landed in 55d239242 (scripts/lib/bg_launch.py). Unmeasured before daemon wiring: (1) the state value and scope of an ACTIVE background entry in `claude agents --json`; the cap counts any state outside {done, failed, stopped} as live, so it is enforced against an output shape never observed with a live session. (2) whether a non-zero `claude --bg` exit can still leave a registered session; the launcher force-removes the worktree on non-zero exit. Both must be measured by one supervised real launch through launch() before the daemon calls it.
 Accepted risk, recorded: JANITOR_CLAUDE_BIN overrides the claude binary the launcher runs. It exists for tests. Whoever controls the daemon env already controls every process the daemon starts, so it widens nothing; it stays undocumented outside tests.
 Supersedes the accepted-risk note above: in 5a4595f17 JANITOR_CLAUDE_BIN is honoured only while pytest runs (PYTEST_CURRENT_TEST set); outside pytest the launcher always runs `claude`. Every git call is bounded by a chosen 300 s limit and refuses on timeout. Known limit: a timeout inside failed-launch cleanup stops before `branch -D`.
+Live launch through launch() (2026-11-27 02:18, scratch mode, session janitor-live1): returncode 0. `claude agents --json` (without --all) listed it as kind background with `state: "working"` (its `status` flipped between busy and idle) and live_sessions() counted it; about 70 s later it showed `state: "done"` and live_sessions() returned []. Finished sessions STAY in the default listing, so the finished-state denylist is required, not just defensive. Next code change: replace the "active state values were not observed" comment in bg_launch.py with the measured value, and make the cap test use "working". Leftovers: session record janitor-live1 (done) and DATA/bg-scratch/live1.
