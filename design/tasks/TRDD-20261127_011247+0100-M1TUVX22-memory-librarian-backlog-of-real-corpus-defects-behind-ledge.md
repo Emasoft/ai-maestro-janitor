@@ -4,7 +4,7 @@ title: memory-librarian backlog of real corpus defects behind LEDGER-001 recurre
 column: backburner
 status: tasked
 created: 2026-11-27T01:12:47+0100
-updated: 2026-11-27T01:12:47+0100
+updated: 2026-11-27T01:19:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: audit
@@ -26,3 +26,7 @@ Surfaced by janitor ticket T-WPSV73WR (LEDGER-001, producer memory-librarian). T
 ## Approval log
 
 - 2026-11-27T01:12:47+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Corrections
+
+2026-11-27: the message of commit 47ec07c9 misstates the mechanism. The old code did not resolve symlinks. It used memory_scopes.is_note_file, a path-only test that accepted a symlink in the USER root whose target is a PROJECT page, so that page was parsed as a USER page. The fix (_owned_note) keeps a page only when memory_scopes.escapes_root says its real file is inside the root being scanned. UBS critical python.taint.command at memory-librarian.py:516 is a false positive that predates this commit: subprocess.run with an argv list, no shell.
