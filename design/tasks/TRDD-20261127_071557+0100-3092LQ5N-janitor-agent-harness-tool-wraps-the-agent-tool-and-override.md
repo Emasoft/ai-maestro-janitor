@@ -4,7 +4,7 @@ title: janitor-agent harness tool wraps the Agent tool and overrides any subagen
 column: design
 status: tasked
 created: 2026-11-27T07:15:57+0100
-updated: 2026-11-27T07:15:57+0100
+updated: 2026-11-27T08:11:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -41,3 +41,7 @@ Open questions for the mods agent to settle from the mods docs before code:
 ## Approval log
 
 - 2026-11-27T07:15:57+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Design answers and decisions 2026-11-27
+
+Design answers (from reports_dev/mods-expert-developer-agent/20261127_074039+0100-janitor-agent-design.md, agent report 20261127_075546+0100-janitor-agent.md, Claude Code 2.1.332): (1) surface is both a registered tool ($.tool.register) and a one-launch agent type ($.agent.register) dispatched through $.agent.call, plus agent.spawn rewrite (model, cwd) and tool.check keyed by agentId; (2) MEASURED per launch: tools, model, permissionMode acceptEdits (engine honours it), bypassPermissions (engine refuses on a registered type, so the mod turns core ask verdicts into allow for that subagent), hooks (honoured and run with no permission check, so capped); set only through the registered type: disallowedTools, effort, mcpServers, maxTurns, skills, memory, isolation, system prompt; not settable: color, experimental.cacheTtl; metadata accepted with no effect; (3) code lives in hooks/janitor-agent/ with 39 tests run by claude plugin test in a temp assembly. Acceptance evidence so far: one headless pair, control native Agent Write denied (wrote=no), treatment janitor-agent bypassPermissions Write allowed (wrote=yes). Main-agent decisions before it ships: (a) options default OFF and the cap defaults to default, so no launch can escalate over the parent until the owner raises it; (b) measure a held bypass subagent writing under .git/ and .claude/ (protected paths that real bypass still asks for) and keep those asks; (c) repeat each acceptance arm 3 times with the exact settings difference stated; (d) add janitor-agent to _MOD_TESTS in scripts/publish.py and _MIN_PASSED in scripts/run_secret_shield_tests.py; (e) wiring needs one combined hooks module (hooks.json modules takes one path; liveness and secret-shield share it). Until (a)-(e) are done the mod stays unwired.
