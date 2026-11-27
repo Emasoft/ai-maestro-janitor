@@ -1007,8 +1007,8 @@ def main() -> int:
     # library must still fail, just not invisibly.
     _early_log(f"entered (plugin_root={plugin_root})")
     try:
-        from lib import global_state as gs  # noqa: E402  -- local package, not PyPI
         from lib import (  # noqa: E402  -- local package, not PyPI
+            bg_session,
             harness_backend,
             memory_scopes,
             plugin_versions,
@@ -1016,6 +1016,7 @@ def main() -> int:
             settings_ensurer,
             state,
         )
+        from lib import global_state as gs  # noqa: E402  -- local package, not PyPI
     except Exception as exc:  # noqa: BLE001 -- logged, then re-raised; never swallowed
         _early_log(f"FATAL: lib import failed ({type(exc).__name__}: {exc}) — hook aborted")
         raise
@@ -1035,6 +1036,17 @@ def main() -> int:
     thin_harness = harness_backend.is_harness_session()
     if thin_harness:
         _slog(state, "session-start", "harness thin mode (#J): outside-world writers skipped")
+
+    # JANITOR_BG_SESSION=1 marks a background session the janitor itself launched
+    # (TRDD-JM1U649N). Such a session edits code, so the security/integrity steps below
+    # (rules, settings, mirrors, OAuth beacon + supervisor, self-test) still run. Every
+    # step that nudges or re-plumbs the heartbeat, writes liveness/arm/reload state shared
+    # with the project's interactive session, spawns work, or injects context text is gated
+    # on this flag, or the background session would re-arm the heartbeat and dispatch more
+    # background sessions (recursion) and would swallow the user's unread findings.
+    bg_active = bg_session.is_janitor_bg_session()
+    if bg_active:
+        _slog(state, "session-start", "janitor background session: heartbeat/context steps skipped")
 
     # Seed this project's reload-ack to the CURRENT reload generation at a TRUE
     # session start: a fresh process has just loaded the current plugin versions,
@@ -1095,7 +1107,7 @@ def main() -> int:
     # Stamped unconditionally on every clear (even with no flag pending): a stamp older
     # than a later flag never arms it, so a spurious stamp is inert, whereas a MISSING
     # one strands the resume forever. Best-effort — a fault here must never break start.
-    if source == "clear":
+    if source == "clear" and not bg_active:
         _stamp_clear_observation(state, session_id)
         try:
             _inject_post_clear_handoff(state)
@@ -1110,7 +1122,7 @@ def main() -> int:
     # sat idle until the owner typed "resume" by hand. Gated on fresh FLAG + fresh PER-PANE
     # SIDECAR evidence, never the source string alone — see
     # `_startup_chain_clear_service` for the full gating and ownership contract.
-    if source == "startup":
+    if source == "startup" and not bg_active:
         try:
             _startup_chain_clear_service(state, session_id)
         except Exception as exc:  # noqa: BLE001 -- never break session start
@@ -1120,7 +1132,7 @@ def main() -> int:
     # as `clear` does, so this is the one place the handoff can reach the fresh context without
     # depending on the heartbeat cue that `post-compact-resume.py` suppresses on an attended
     # pane. Owner-reported 2026-09-04: sessions woke from compaction "unaware of any handoff".
-    if source == "compact":
+    if source == "compact" and not bg_active:
         try:
             _inject_post_compact_handoff(state)
         except Exception as exc:  # noqa: BLE001 -- never break session start
@@ -1142,7 +1154,7 @@ def main() -> int:
         import subprocess  # noqa: PLC0415
 
         script = Path(__file__).resolve().parent.parent / "summarize_previous_session.py"
-        if script.is_file():
+        if script.is_file() and not bg_active:
             # `detached_uv_env()` strips `VIRTUAL_ENV` (see its docstring): this child re-invokes
             # `uv run --script` via its own shebang, and inheriting the PARENT script's ephemeral
             # venv path makes uv refuse to run at all if that venv is torn down before the
@@ -1202,7 +1214,7 @@ def main() -> int:
     # the filer: cleared 13:38:28, marker 13:38:57, against a generation stamped 10:30).
     # The tuple is named so the next SessionStart source value gets added HERE, once.
     fresh_process_sources = ("startup", "resume", "fork", "clear")
-    if source in fresh_process_sources:
+    if source in fresh_process_sources and not bg_active:
         try:
             state.atomic_write(state.state_dir() / "reload-acked.ts", str(gs.reload_generation()))
             # Same seed for the STANDALONE-skills reload generation (TRDD-LQU7OXXV): a
@@ -1234,7 +1246,8 @@ def main() -> int:
     # So only clear flags that cannot represent valid cross-session state.
     keepalive = state.state_dir() / "keepalive-sent.flag"
     try:
-        keepalive.unlink()
+        if not bg_active:
+            keepalive.unlink()
     except FileNotFoundError:
         pass
     except OSError as exc:  # noqa: BLE001 -- best-effort; never break session start
@@ -1262,7 +1275,7 @@ def main() -> int:
         argv = fleet_restart.live_cmdline(os.getppid())
         if fleet_restart.argv_is_claude(argv):
             ident["argv"] = argv
-        if ident:
+        if ident and not bg_active:
             # `time` is imported at module scope (the clear-observed stamp above needs it
             # earlier in THIS function); a second function-local import here would make
             # the name local for the whole body and leave that earlier use unbound.
@@ -1305,7 +1318,8 @@ def main() -> int:
     except Exception as exc:  # noqa: BLE001 -- best-effort; never break session start
         _slog(state, "session-start", f"live-identity beacon spawn skipped: {exc}")
 
-    _cron_liveness_nudge(state, session_id)
+    if not bg_active:
+        _cron_liveness_nudge(state, session_id)
 
     # Propagate the plugin's shipped rules (rules/*.md) into the active
     # scope's .claude/rules/ directory so Claude Code's rule loader picks
@@ -1518,7 +1532,7 @@ def main() -> int:
     try:
         from lib import memory_breadcrumb  # noqa: E402  -- local package, not PyPI
 
-        crumb = memory_breadcrumb.breadcrumb()
+        crumb = None if bg_active else memory_breadcrumb.breadcrumb()
         if crumb:
             print(crumb)
     except Exception as exc:  # noqa: BLE001 -- advisory only; never break session start
@@ -1535,7 +1549,7 @@ def main() -> int:
     try:
         from lib import findings_ledger  # noqa: E402  -- local package, not PyPI
 
-        block = findings_ledger.surface_block(None)
+        block = None if bg_active else findings_ledger.surface_block(None)
         if block:
             print(block)
     except Exception as exc:  # noqa: BLE001 -- advisory only; never break session start
@@ -1559,7 +1573,7 @@ def main() -> int:
     # unchanged break shouts ONCE (protecting the ~1 KB SessionStart surface budget); a
     # CHANGED set re-shouts, and a CC fix that empties the set clears the stamp.
     try:
-        if not thin_harness:
+        if not thin_harness and not bg_active:  # drift line + seen-stamp are shared context state (TRDD-JM1U649N)
             from lib import harness_selftest  # noqa: E402  -- local package, not PyPI
 
             if harness_selftest.selftest_enabled():
@@ -1587,6 +1601,11 @@ def main() -> int:
                         pass
     except Exception as exc:  # noqa: BLE001 -- MUST NOT strand the survival emissions below
         _slog(state, "session-start", f"harness self-test skipped: {exc}")
+
+    # Last KEEP step is above (self-test). Everything below nudges/re-plumbs the heartbeat
+    # or prints stop/arm text: never for a janitor-launched background session (TRDD-JM1U649N).
+    if bg_active:
+        return 0
 
     stop = _active_global_stop(gs)
     if stop is not None:

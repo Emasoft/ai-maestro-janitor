@@ -63,6 +63,7 @@ sys.path.insert(0, str(_HERE))
 # JANITOR_CACHE_PARENT so no test touches the real ~/.claude cache tree.
 _PLUGIN_CACHE_PARENT = Path(os.environ.get("JANITOR_CACHE_PARENT") or str(_HERE.parent.parent))
 
+import bg_session  # noqa: E402  -- TRDD-JM1U649N recursion guard
 import dedupe  # noqa: E402
 import findings_ledger  # noqa: E402  -- the quiet heartbeat's pull-model sink
 import global_state as gs  # noqa: E402
@@ -5601,6 +5602,12 @@ def main() -> int:
         import cold_cache_clear_task  # noqa: PLC0415 — only this entry path needs it
 
         return cold_cache_clear_task.run_once()
+
+    # A janitor-launched background session (`claude --bg`, JANITOR_BG_SESSION=1) must
+    # never fire heartbeat phases or dispatch: doing so would launch more background
+    # sessions, a recursion (TRDD-JM1U649N). Prints nothing.
+    if bg_session.is_janitor_bg_session():
+        return 0
 
     state.init_state()
 
