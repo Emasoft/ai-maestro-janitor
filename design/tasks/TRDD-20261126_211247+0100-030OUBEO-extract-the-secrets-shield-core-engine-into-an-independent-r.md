@@ -4,7 +4,7 @@ title: Extract the secrets-shield core engine into an independent Rust project t
 column: dev
 status: tasked
 created: 2026-11-26T21:12:47+0100
-updated: 2026-11-27T03:13:06+0100
+updated: 2026-11-27T10:01:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -39,3 +39,7 @@ Open questions before design: (1) port the whole core to Rust, or ship the TypeS
 - 2026-11-26T21:12:47+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-27T01:00:14+0100 — column → dev. owner asked whether the core is published; phase 1 starts now
 2026-11-27 03:13: e3f0db83e devitalizes the hooks/secret-shield lines trufflehog read as GitLab tokens (14 findings to 0 in that tree), so the vendored copies in the sanitizer and secrets-shield-core stop tripping their trufflehog gates after a re-sync. Core v0.1.0 (published before this) still carries the old lines; v0.1.1 must copy from e3f0db83e.
+
+## Consumer contract 2026-11-27
+
+Decided by main-agent@ai-maestro-janitor for the reports-sanitizer switch (answers sent to that session 2026-11-27): consumers vendor secrets-shield-core at a tag plus per-file sha256 (no submodule, no bun add: a marketplace install copies only the plugin tree); they keep the core/ and scan/ layout because scan/redact.ts, jsonl.ts, worker.ts and scan.ts import from ../core; a non-mod consumer drops register.ts and vendors all of core/ including known.ts (not imported at runtime, only by core tests); the caller sets SHIELD_SCAN_VERSION to its own plugin version, the core tag lives in UPSTREAM.json; the redact_bridge op protocol (no op, home, both, jsonl, all with passes) is stable across v0.1.x and a breaking change needs v0.2.0. Engine fixes land on Emasoft/secrets-shield-core, then a tag, then each consumer bumps its pin; until the janitor itself is repointed, a fix made first in the janitor is copied to the core and tagged.
