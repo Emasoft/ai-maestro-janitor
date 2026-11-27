@@ -4,7 +4,7 @@ title: Janitor mod extracts memories from every turn with a local llm-ext model 
 column: backburner
 status: tasked
 created: 2026-11-27T11:09:42+0100
-updated: 2026-11-27T11:14:21+0100
+updated: 2026-11-27T11:16:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -51,3 +51,4 @@ Design questions for the mods agent:
 ## Owner correction 2026-11-27
 
 Owner (verbatim): "Correction: just using the llm-ext is not enough, because the content of the previous turn may not be available to the mod at all times. so in case the mod were not able to read the content of the last turn to distill into memories, you should add the automatic parsing of the last turn of the agent (or subagent) from the claude transcript files of the session (the jsonl files under ~/.claude/projects/<path-slug..>/<session hash>/etc...)". Requirement added: when the mod event does not carry the last turn text, the mod reads that turn from the session transcript JSONL under ~/.claude/projects/<project-slug>/ (the main session file, and the subagent transcript files for a subagent turn), from the last user prompt to the end of the turn. Design question 6 for the mods agent: the exact transcript paths for main and subagent turns on the current Claude Code build, how to find the turn boundary, and how to read a file still being written (read to the last complete line).
+Owner (verbatim): "the last turn must be passed to the llm-ext as part of the prompt to a local model profile, with the instructions on how to distill the memories out of the transcript." Requirement: the mod builds one llm-ext request to a local model profile whose prompt holds the distillation instructions plus the last turn text (from the mod event, or parsed from the transcript JSONL when the event lacks it); the redaction of secrets (design question 1) applies to that text before it is put in the prompt, whichever source it came from. The subagent transcript layout is the owner requirement still to be measured (design question 6), not a known fact.
