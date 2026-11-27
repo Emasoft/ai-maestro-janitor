@@ -1,10 +1,10 @@
 ---
 trdd-id: 030OUBEO
 title: Extract the secrets-shield core engine into an independent Rust project that the janitor and reports-sanitizer plugins both install
-column: backburner
+column: dev
 status: tasked
 created: 2026-11-26T21:12:47+0100
-updated: 2026-11-26T21:12:47+0100
+updated: 2026-11-27T01:00:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -31,7 +31,9 @@ Open questions before design: (1) port the whole core to Rust, or ship the TypeS
 - [ ] design decision recorded on this card (language, package, distribution, pinning)
 - [ ] the engine lives in its own repository with its own tests and release
 - [ ] janitor and reports-sanitizer both consume the released engine; neither carries a vendored copy
+- [ ] Phase decision 2026-11-27 (main-agent@ai-maestro-janitor, Fable advisor consulted): PHASE 1 now: new public repo Emasoft/secrets-shield-core holding the existing TypeScript core as-is (hooks/secret-shield and scripts/shield_scan from janitor 4153503e, which equals HEAD for those paths), its tests, upstream LICENSE (MIT, Singh-AP/awesome-claude-mods) and NOTICE carried over, a tagged release, trufflehog before the first push. Consumers are repointed only after the reports-sanitizer publish lands. PHASE 2 (Rust) is gated: the core uses 10 lookaround or backreference constructs, which Rust's regex crate lacks (needs fancy-regex or rewritten patterns, a behaviour-drift risk), and the live hook runs in-process, so a binary or WASM core needs a measured latency budget; the shield test corpus is the parity gate.
 
 ## Approval log
 
 - 2026-11-26T21:12:47+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-27T01:00:14+0100 — column → dev. owner asked whether the core is published; phase 1 starts now
