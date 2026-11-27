@@ -4,7 +4,7 @@ title: Remove the janitor compaction, clear, resume, handoff and cache-expiry ma
 column: design
 status: tasked
 created: 2026-11-27T10:39:43+0100
-updated: 2026-11-27T10:39:43+0100
+updated: 2026-11-27T11:44:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -41,3 +41,7 @@ Scope (inventory 2026-11-27, to be confirmed by a full sweep before deleting):
 ## Approval log
 
 - 2026-11-27T10:39:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Decisions 2026-11-27
+
+Inventory: reports_dev/sonnet-worker/20261127_111441+0100-compaction-removal-inventory.md (main-agent read of sections 0-1). Its importer lists come from grep sweeps against the tool contract, so every module deletion below is preceded by tldr impact/references on that module in the increment that deletes it. Decisions (main-agent reading of the owner order, open to owner veto): (D1) [janitor-resume] and the /janitor-resume skill stay ONLY for the two non-compaction emitters: rate-limit recovery (dispatch _phase_rate_limit_recovery, daemon _resume_wake_pass, default off) and the keep-going nudge; their compaction and clear emitters (_phase_compact_resume, _phase_late_summary_drift, _phase_clear_resume, clear_trigger, resume_trigger, post-compact-resume push, reload shrink chain) go, and the skill text loses every compaction line. (D2) dispatch argv --run-cold-cache-clear is answered with a non-zero exit and a message, never a silent full heartbeat, because the ai-maestro server may still call it. (D3) external_clear.newest_owner_message and the session_continuity helpers the keep-going nudge uses move to a kept module first; the resume-directive bits of the nudge go. (D4) janitor-agent keeps autoCompactWindow as a per-launch passthrough (it sets nothing by itself). (D5) keepalive files are daemon supervision, all KEEP (inventory trap a). (D6) the reload-ack generation dedupe stays; only the shrink-first path of janitor-reload-plugins and reload triggers goes. (D7) scope adds the inventory F10 list (janitor-expand skill, post-model-switch hook, jevctx vendored lib, session_continuity, transcript_roles, jev_condense/expand/shadow_log, handoff_clear_verify, compose_agent_handoff, token-budget compact grace, session-staleness capture, dispatch summary-hold, orphaned_resume lib and detector). (D8) no call site shrinks context after the removal; if one is ever needed it types the standard /compact through terminal_trigger.send_self_command, nothing else. Increments: A unhook (hooks.json, skills, plugin.json options, daemon task, dispatch phases, stop and pre-tool guards, argv refusal) with tests converted, no file deleted; B move the shared helpers (D3); C delete modules with zero importers left, each checked with tldr impact; D docs, rules, wikimem supersede, machine leftovers; then release.
