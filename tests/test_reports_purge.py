@@ -74,18 +74,22 @@ def test_seen_cap_zero_disables_the_cap(tmp_path: Path) -> None:
 
 
 def test_seen_file_cap_preserves_newest_and_dedupe_still_works(tmp_path: Path) -> None:
-    """The trim keeps the tail (emit_once appends), so recent keys still dedupe."""
+    """The trim keeps the tail (emit_once appends), so recent keys still dedupe. The receipt goes to
+    the detector log, never stdout: stdout is ledgered as an advisory, and a routine trim recurs daily."""
     seen = _mk(
         tmp_path / ".janitor" / "state" / "provenance-seen.txt",
         text="\n".join(f"hash-{i}" for i in range(510)) + "\n",
     )
     small = _mk(tmp_path / ".janitor" / "state" / "small-seen.txt", text="a\nb\n")
-    res = _run(tmp_path, CLAUDE_PLUGIN_OPTION_SEEN_FILE_MAX_LINES="500")
+    log_dir = tmp_path / "logs"
+    res = _run(tmp_path, CLAUDE_PLUGIN_OPTION_SEEN_FILE_MAX_LINES="500", JANITOR_LOG_DIR=str(log_dir))
     assert res.returncode == 0, res.stderr
     lines = seen.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 500 and lines[0] == "hash-10" and lines[-1] == "hash-509"
     assert small.read_text(encoding="utf-8") == "a\nb\n"  # under cap → untouched
-    assert "capped 1 seen-file(s)" in res.stdout
+    assert res.stdout == ""
+    receipt = (log_dir / "reports-purge.log").read_text(encoding="utf-8")
+    assert "trimmed seen-file 'provenance-seen.txt' 510 -> 500 lines" in receipt
 
 
 def test_no_reports_dir_is_silent(tmp_path: Path) -> None:

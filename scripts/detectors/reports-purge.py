@@ -35,13 +35,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import state  # noqa: E402
 
 
-def _trim_seen_files(max_lines: int) -> int:
+def _trim_seen_files(max_lines: int) -> None:
     """Cap every .janitor/state *seen* file to its newest `max_lines` lines.
 
     dedupe.emit_once APPENDS keys, so the tail is the newest horizon — trimming the head
     keeps dedupe working for everything still on screen while bounding growth.
+
+    WHY the receipt goes to the detector log and never to stdout: a routine trim is a success
+    receipt, not a finding. Printed, the quiet filter ledgers it as ADVISORY-REPORTS-PURGE, and
+    ledger-to-card cards it once two entries sit an hour apart (LEDGER-001 on T-A6K0ZP8Y), so this
+    daily housekeeping was filed as a recurring defect although nothing was wrong.
     """
-    trimmed = 0
     for seen in sorted(state.state_dir().glob("*seen*")):
         if seen.is_symlink() or not seen.is_file():
             continue
@@ -52,11 +56,9 @@ def _trim_seen_files(max_lines: int) -> int:
         if len(lines) <= max_lines:
             continue
         state.atomic_write(seen, "\n".join(lines[-max_lines:]) + "\n")
-        trimmed += 1
         state.log_line(
             "reports-purge", f"trimmed seen-file '{seen.name}' {len(lines)} -> {max_lines} lines"
         )
-    return trimmed
 
 
 def main() -> int:
@@ -70,12 +72,8 @@ def main() -> int:
         detector_name="reports-purge", var_name="CLAUDE_PLUGIN_OPTION_SEEN_FILE_MAX_LINES",
     )
 
-    trimmed = 0
     if seen_cap > 0:
-        trimmed = _trim_seen_files(seen_cap)
-
-    if trimmed:
-        print(f"[reports-purge] capped {trimmed} seen-file(s) to their newest {seen_cap} lines.")
+        _trim_seen_files(seen_cap)
 
     state.rotate_log_if_big("reports-purge")
     return 0
