@@ -197,3 +197,18 @@ def test_unparseable_agents_json_raises(env: dict[str, Path]) -> None:
         bg_launch.live_sessions()
     with pytest.raises(json.JSONDecodeError):
         bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=False)
+
+
+@pytest.mark.no_timeout_scale
+def test_git_timeout_refuses_worktree(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A git call that outlives _GIT_TIMEOUT_S makes make_worktree raise LaunchRefused saying it timed out."""
+    monkeypatch.setattr(bg_launch, "_GIT_TIMEOUT_S", 0.001)
+    with pytest.raises(bg_launch.LaunchRefused, match="timed out"):
+        bg_launch.make_worktree(env["repo"], "job1")
+
+
+def test_claude_bin_override_only_under_pytest(monkeypatch: pytest.MonkeyPatch) -> None:
+    """JANITOR_CLAUDE_BIN is ignored outside pytest, so a user shell cannot redirect the launcher."""
+    monkeypatch.delenv("PYTEST_CURRENT_TEST")
+    monkeypatch.setenv("JANITOR_CLAUDE_BIN", "/tmp/not-claude")
+    assert bg_launch._claude_bin() == "claude"

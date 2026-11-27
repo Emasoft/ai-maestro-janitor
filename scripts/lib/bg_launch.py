@@ -27,6 +27,9 @@ SESSION_PREFIX = "janitor-"
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 LAUNCH_TIMEOUT_S = 60  # read at call time so a test can shorten it
 _AGENTS_TIMEOUT_S = 30
+# A git call stuck on a lock must not hang the launcher while it holds the flock, so every git call is bounded.
+# 300 s, not less, because a large checkout must not be cut short by the limit.
+_GIT_TIMEOUT_S = 300
 # `claude agents --json` (without --all) lists active sessions only; a background entry carries
 # `state`, and the values that mean FINISHED are done, failed and stopped (measured from
 # `claude agents --json --all`, 2026-11-27: 4 done, 5 failed, 3 stopped). Interactive entries
@@ -49,7 +52,26 @@ def _check_job_id(job_id: str) -> None:
 
 
 def _claude_bin() -> str:
-    return os.environ.get("JANITOR_CLAUDE_BIN") or "claude"
+    # The override lets the launcher run any binary named in its env, so it is honoured only under
+    # pytest: a daemon inheriting a user shell must never pick it up by accident.
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return os.environ.get("JANITOR_CLAUDE_BIN") or "claude"
+    return "claude"
+
+
+def _git(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run git in project_root, bounded by _GIT_TIMEOUT_S; a timeout raises LaunchRefused.
+
+    A timed-out git call has unknown state, so the launcher refuses and touches nothing more."""
+    try:
+        return subprocess.run(
+            ["git", "-C", str(project_root), *args],
+            capture_output=True,
+            text=True,
+            timeout=_GIT_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise LaunchRefused(f"git {' '.join(args)} timed out after {_GIT_TIMEOUT_S}s; repository state left as is") from exc
 
 
 def worktree_root(project_root: Path) -> Path:
@@ -74,19 +96,11 @@ def make_worktree(project_root: Path, job_id: str) -> Path:
     branch = f"janitor/{job_id}"
     if path.exists():
         raise LaunchRefused(f"worktree path already exists: {path}")
-    exists = subprocess.run(
-        ["git", "-C", str(project_root), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
-        capture_output=True,
-        text=True,
-    )
+    exists = _git(project_root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
     if exists.returncode == 0:
         raise LaunchRefused(f"branch already exists: {branch}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    added = subprocess.run(
-        ["git", "-C", str(project_root), "worktree", "add", "-b", branch, str(path), "HEAD"],
-        capture_output=True,
-        text=True,
-    )
+    added = _git(project_root, "worktree", "add", "-b", branch, str(path), "HEAD")
     if added.returncode != 0:
         raise RuntimeError(f"git worktree add failed (exit {added.returncode}): {added.stderr.strip()}")
     return path
@@ -107,10 +121,10 @@ def _discard_worktree(project_root: Path, job_id: str, wt: Path) -> Path | None:
         shutil.move(str(log), str(kept))  # move, not replace: DATA dir and worktree root may differ in filesystem
     # A failed removal must not be silent: a leftover path or branch re-creates the retry block.
     for cmd in (
-        ["git", "-C", str(project_root), "worktree", "remove", "--force", str(wt)],
-        ["git", "-C", str(project_root), "branch", "-D", f"janitor/{job_id}"],
+        ("worktree", "remove", "--force", str(wt)),
+        ("branch", "-D", f"janitor/{job_id}"),
     ):
-        done = subprocess.run(cmd, capture_output=True, text=True)
+        done = _git(project_root, *cmd)
         if done.returncode != 0:
             raise LaunchRefused(f"cleanup after failed launch failed ({done.args}): {done.stderr.strip()}; log kept at {kept}")
     return kept
