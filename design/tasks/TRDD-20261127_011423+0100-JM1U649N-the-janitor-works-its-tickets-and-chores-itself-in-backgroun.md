@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T01:14:23+0100
+updated: 2026-11-27T01:17:26+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -51,3 +51,8 @@ Design questions to settle in the design column:
 ## Approval log
 
 - 2026-11-27T01:14:23+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Owner orders
+
+USER, 2026-11-27 (verbatim): "any issue with the wikimem or the 3-pillars tools must be solved by the janitor. the main agent must only open a ticket when he incurs into an issue or a problem. but the janitor must handle it in a invisible way behind the scenes."
+USER, 2026-11-27 (verbatim): "from now on tickets are handled by the janitor background agents, and trdd are handled by the main agent. no overlapping."
