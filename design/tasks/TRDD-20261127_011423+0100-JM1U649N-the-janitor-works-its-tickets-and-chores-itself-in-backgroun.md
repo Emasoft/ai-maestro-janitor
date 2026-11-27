@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T01:50:47+0100
+updated: 2026-11-27T02:03:12+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -76,3 +76,5 @@ Correction to decision 3: an ff-only merge in the main checkout is a second git 
 Change to decisions 2 and 4: worktrees live OUTSIDE the repo, under the janitor DATA dir (worktrees/<project-slug>/<id>), so tree-walking detectors and searches of the repo never see a second checkout. Recursion guard: the launch sets JANITOR_BG_SESSION=1 (env propagation is measured), and SessionStart and the dispatcher do nothing when it is set; the cwd test stays as a second check.
 Observed 2026-11-27: repair agent for ticket T-A6K0ZP8Y wrote scripts/detectors/reports-purge.py and its test straight into the main checkout, the interference this card removes.
 Increment 1 landed in 6cfef2f4 (bg-session guard). A background session skips the global-stop reminder, so the LAUNCHER must refuse to launch while the kill-switch or a global stop is active; that check belongs in increment 2.
+Gap found 2026-11-27: the owner order says the main agent only opens a ticket, but scripts/ticket_cli.py has no verb for that (verbs: approve, list, show, start, cancel, retry, close, stats, proposals; approve only opens a janitor-written proposal). Required increment: a `ticket_cli.py open` verb that a main agent calls with a title and a description, creating a janitor-domain ticket the background launcher then works.
+First ticket for that verb, once it exists: .gitignore:125 ignores /reports/, contradicting the user rule that reports/ is git-tracked (final reports, sanitized before commit), so worker reports written there are silently untracked.
