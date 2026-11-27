@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:24:54+0100
+updated: 2026-11-27T02:25:15+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -67,6 +67,7 @@ USER, 2026-11-27 (verbatim): "from now on tickets are handled by the janitor bac
 5. Caps. At most 2 janitor background sessions machine-wide, counted with an flock-held slot file in the janitor global-state directory, plus a daily cap. None exists today (searched daemon.py, global_state.py and the in-flight counters under scripts/; the per-project ticket caps in tickets.py are not machine-wide).
 6. Still unmeasured, and the gate for writing any code: (a) the permission mode a --bg session runs in and whether a prompt stalls it; (b) whether SessionStart fires under --bg (session-start.log got no line from the 2026-11-27 01:20 session); (c) whether a plugin-qualified --agent name resolves. The 2026-11-27 probe died with SIGKILL 137, confounded by a missing bg daemon socket after an accidental `claude --bg --help` and `claude stop`. Next: one clean probe, launched from a janitor-made worktree at HEAD.
 7. Ticket/TRDD boundary (owner orders above). The janitor stops minting TRDD cards from ledger findings (ledger-to-card writes tickets only). A main-agent problem becomes a ticket. The six ledger-made cards untracked in design/proposals/ become tickets, not TRDDs.
+8. Ticket/TRDD boundary for the open verb, decided by the owner orders (tickets to janitor background agents, TRDDs to the main agent, no overlap; wikimem and 3-pillars tool faults are janitor work). `ticket_cli.py open` accepts only HARNESS-domain kinds: faults in the janitor own tooling (wikimem/memgrep, trddgrep/prrdgrep/specgrep, janitor hooks, detectors, daemon). A PROJECT-domain kind is refused with a message that repo-code issues are TRDDs for the main agent. So open_ticket keeps its gate unchanged, and the earlier note that the /reports/ gitignore conflict would be the first ticket is withdrawn: it is repo config, so it becomes a main-agent TRDD.
 
 ## Measurements and corrections 2026-11-27
 
