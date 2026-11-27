@@ -260,3 +260,9 @@ def test_a_raise_issue_failure_is_printed_and_recorded_at_high(project: Path, mo
     errs = [e for e in findings_ledger.entries() if e["code"] == "LEDGER-004"]
     assert len(errs) == 1 and errs[0]["sev"] == "HIGH" and errs[0]["src"] == "ledger-to-card"
     assert tickets.load_all() == []
+
+
+def test_janitor_detectors_missing_from_the_measured_table_map_to_janitor() -> None:
+    """orphaned-resume-flag and trashcan-purge are janitor machinery (ledger diff 2026-11-27), never PROJECT proposals."""
+    for src in ("orphaned-resume-flag", "trashcan-purge"):
+        assert mod._group_of(src) == mod.JANITOR

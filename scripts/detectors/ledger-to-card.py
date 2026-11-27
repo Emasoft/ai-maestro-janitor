@@ -54,10 +54,13 @@ ERROR_CODE = "LEDGER-004"
 OWN_CODES = frozenset({*_CODE_BY_GROUP.values(), ERROR_CODE})
 
 # src values MEASURED in the real ledger 2026-11-19. Code-owned: a finding cannot pick its own group.
+# orphaned-resume-flag and trashcan-purge added 2026-11-27 (TRDD-JM1U649N): both are janitor machinery but were
+# missing, so they fell to the PROJECT default; orphaned-resume-flag had already filed proposal QW88BOOG that way.
 _GROUP_BY_SRC = {
     **dict.fromkeys(
         ("memory-librarian", "reports-purge", "subagent-report", "wikimem-syntax", "daemon", "hook-timeout-scan",
-         "janitor:autorecall", "jev-compaction", "orphaned-memory-maint"),
+         "janitor:autorecall", "jev-compaction", "orphaned-memory-maint",
+         "orphaned-resume-flag", "trashcan-purge"),
         JANITOR,
     ),
     **dict.fromkeys(
