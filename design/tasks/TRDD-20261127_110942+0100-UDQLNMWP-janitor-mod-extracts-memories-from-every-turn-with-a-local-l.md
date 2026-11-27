@@ -1,0 +1,48 @@
+---
+trdd-id: UDQLNMWP
+title: Janitor mod extracts memories from every turn with a local llm-ext model and nudges recall at each turn start
+column: backburner
+status: tasked
+created: 2026-11-27T11:09:42+0100
+updated: 2026-11-27T11:09:42+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: feature
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-11-27T11:09:42+0100
+---
+
+# Janitor mod extracts memories from every turn with a local llm-ext model and nudges recall at each turn start
+
+Owner order 2026-11-27 (verbatim): "after you remove the compaction machinery, you must ask the mods-expert-developer-agent to add to the janitor a mod that after every turn of every agent or subagent will launch a background process (asynch) that will run llm-ext witha local profile (it should automatically use a small llm model running locally) with as prompt the last turn and with the task to extract significant memories from it and save them, and then use the output with the significant memories to create new atom memories with memgrep in the right topic wikimem page (or create a new topic if necessary). Also the mod should nudge the agent at the beginning of each turn to check the wikimem for memories related to the task that he is going to do next and about the current TRDD the agent is working on or assigned to."
+
+Starts after TRDD-5AFVXQKS (the compaction removal) lands; then it goes to the mods-expert-developer-agent.
+
+Target:
+- A janitor mod that, at the end of every turn of every agent and subagent, starts an async background process (never blocks the turn).
+- The process runs llm-ext with a local profile (a small model on this machine, chosen automatically), with the last turn as input, asking for the significant memories in it.
+- Its output becomes new atoms through memgrep verbs in the right topic page of the right scope (LOCAL, PROJECT or USER per the scope rules), or a new topic page when none fits.
+- At the start of every turn the mod nudges the agent to recall wikimem memories for the task it is about to do and for the TRDD it is working on or assigned to.
+
+Design questions for the mods agent:
+1. Which mod events give "end of every turn" for the main agent and for subagents, and how the turn text reaches the background process without passing secrets to it (the turn may hold secret values: redact first with the secrets-shield core).
+2. Which llm-ext local profile and model, and what happens when no local model is running (skip and record, never a remote fallback for raw turn text).
+3. Scope routing and dedupe: how a new atom avoids duplicating an existing one, and how PROJECT writes stay free of machine-private data.
+4. Load: one process per turn across many sessions; a cap and a queue.
+5. The start-of-turn nudge: how it finds the current TRDD and keeps the cost to a short line.
+
+## Acceptance
+- [ ] design answers 1-5 recorded, each backed by docs or a probe
+- [ ] mod implemented with tests; a probe shows a turn producing an atom in the right page
+- [ ] no raw turn text leaves the machine; secrets redacted before the model sees the turn
+
+## Approval log
+
+- 2026-11-27T11:09:42+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
