@@ -1,0 +1,199 @@
+"""Launcher library for janitor background sessions (TRDD-JM1U649N, increment 2).
+
+Real git repo and real subprocesses in tmp_path. A small script stands in for `claude` (via
+JANITOR_CLAUDE_BIN) because no test may start a real Claude session (cost); it records argv, cwd
+and JANITOR_BG_SESSION and prints canned `agents --json` output.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+
+import bg_launch  # noqa: E402
+import global_state  # noqa: E402
+
+FAKE_CLAUDE = """#!{python}
+import json, os, sys
+if sys.argv[1:] == ["agents", "--json"]:
+    sys.stdout.write(open(os.environ["FAKE_CLAUDE_AGENTS"]).read())
+    sys.exit(0)
+import time
+time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
+with open(os.environ["FAKE_CLAUDE_RECORD"], "w") as f:
+    json.dump({{"argv": sys.argv[1:], "cwd": os.getcwd(), "bg": os.environ.get("JANITOR_BG_SESSION")}}, f)
+if os.environ.get("FAKE_CLAUDE_LOCK"):
+    import subprocess
+    subprocess.run(["git", "worktree", "lock", "."], check=True)
+sys.exit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
+"""
+
+
+def _git(repo: Path, *args: str) -> str:
+    out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True)
+    return out.stdout.strip()
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Path]:
+    """Sandbox: git repo with one commit, every janitor dir under tmp_path, fake claude binary."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "a.txt").write_text("one\n")
+    _git(repo, "add", "a.txt")
+    _git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "init")
+    home = tmp_path / "home"
+    home.mkdir()
+    agents = tmp_path / "agents.json"
+    agents.write_text("[]")
+    record = tmp_path / "record.json"
+    fake = tmp_path / "fake-claude"
+    fake.write_text(FAKE_CLAUDE.format(python=sys.executable))
+    fake.chmod(0o755)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("JANITOR_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(tmp_path / "gstate"))
+    monkeypatch.setenv("JANITOR_CONTROL_DIR", str(tmp_path / "control"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("JANITOR_CLAUDE_BIN", str(fake))
+    monkeypatch.setenv("FAKE_CLAUDE_AGENTS", str(agents))
+    monkeypatch.setenv("FAKE_CLAUDE_RECORD", str(record))
+    monkeypatch.delenv("JANITOR_BG_SESSION", raising=False)
+    return {"repo": repo, "agents": agents, "record": record}
+
+
+def test_worktree_created_at_head_outside_repo(env: dict[str, Path]) -> None:
+    """make_worktree checks out HEAD on branch janitor/<id> in a path outside the repo."""
+    repo = env["repo"]
+    wt = bg_launch.make_worktree(repo, "job1")
+    assert wt == bg_launch.worktree_root(repo) / "job1"
+    assert not wt.resolve().is_relative_to(repo.resolve())
+    assert _git(wt, "rev-parse", "HEAD") == _git(repo, "rev-parse", "HEAD")
+    assert _git(wt, "rev-parse", "--abbrev-ref", "HEAD") == "janitor/job1"
+
+
+def test_existing_worktree_refused(env: dict[str, Path]) -> None:
+    """A second make_worktree for the same job_id raises LaunchRefused."""
+    bg_launch.make_worktree(env["repo"], "job1")
+    with pytest.raises(bg_launch.LaunchRefused):
+        bg_launch.make_worktree(env["repo"], "job1")
+
+
+def test_bad_job_id_raises_value_error(env: dict[str, Path]) -> None:
+    """A job_id outside ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ raises ValueError."""
+    for bad in ["", "../x", "a/b", "-x", ".x", "a" * 65]:
+        with pytest.raises(ValueError):
+            bg_launch.make_worktree(env["repo"], bad)
+
+
+def test_kill_switch_refuses_launch(env: dict[str, Path]) -> None:
+    """launch refuses while the kill-switch is set and starts nothing."""
+    global_state.set_kill_switch("test")
+    with pytest.raises(bg_launch.LaunchRefused):
+        bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
+    assert not env["record"].exists()
+    assert not (bg_launch.worktree_root(env["repo"]) / "job1").exists()
+
+
+def test_cap_refuses_at_two_live_sessions(env: dict[str, Path]) -> None:
+    """Two live sessions refuse a third; a state outside the finished set counts live; done and foreign names do not."""
+    # Checks the rule that any state outside {done, failed, stopped} counts as live. The real
+    # active state value has not been observed, so a synthetic one is used on purpose.
+    env["agents"].write_text(
+        json.dumps(
+            [
+                {"kind": "background", "name": "janitor-a", "state": "x-unobserved"},
+                {"kind": "background", "name": "janitor-b", "state": "done"},
+                {"kind": "background", "name": "janitor-c", "state": "x-unobserved"},
+                {"kind": "background", "name": "other", "state": "x-unobserved"},
+            ]
+        )
+    )
+    assert bg_launch.live_sessions() == ["janitor-a", "janitor-c"]
+    with pytest.raises(bg_launch.LaunchRefused):
+        bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
+    assert not env["record"].exists()
+
+
+def test_failed_launch_leaves_no_worktree_or_branch(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fake claude exiting 1 leaves no worktree and no branch, and the same job_id can be retried."""
+    monkeypatch.setenv("FAKE_CLAUDE_EXIT", "1")
+    with pytest.raises(bg_launch.LaunchRefused):
+        bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
+    assert not (bg_launch.worktree_root(env["repo"]) / "job1").exists()
+    assert _git(env["repo"], "branch", "--list", "janitor/*") == ""
+    assert _git(env["repo"], "worktree", "list", "--porcelain").count("worktree ") == 1  # only the main checkout
+    monkeypatch.setenv("FAKE_CLAUDE_EXIT", "0")
+    bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
+
+
+def test_failed_cleanup_is_reported_and_log_kept(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """If removing the failed worktree fails (it is locked), LaunchRefused names the exit code and the log is kept under a timestamped name."""
+    monkeypatch.setenv("FAKE_CLAUDE_EXIT", "1")
+    monkeypatch.setenv("FAKE_CLAUDE_LOCK", "1")
+    with pytest.raises(bg_launch.LaunchRefused, match=r"exited 1; cleanup after failed launch failed"):
+        bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
+    kept = list((bg_launch.launchd_keepalive.data_dir() / "bg-launch-failed").glob("job1-*.log"))
+    assert len(kept) == 1
+
+
+# conftest scales subprocess timeouts for load; here the timeout IS the subject, so opt out.
+@pytest.mark.no_timeout_scale
+def test_timeout_keeps_worktree_and_raises(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A claude that outlives the launch timeout leaves its worktree in place and raises LaunchRefused naming it."""
+    monkeypatch.setattr(bg_launch, "LAUNCH_TIMEOUT_S", 1)
+    monkeypatch.setenv("FAKE_CLAUDE_SLEEP", "5")
+    wt = bg_launch.worktree_root(env["repo"]) / "job1"
+    with pytest.raises(bg_launch.LaunchRefused, match=r"session state unknown.*" + str(wt)):
+        bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
+    assert wt.is_dir()
+    assert _git(env["repo"], "branch", "--list", "janitor/job1") != ""
+
+
+def test_missing_binary_discards_worktree(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    """A claude binary that cannot be started discards the worktree and branch this call created."""
+    # live_sessions also runs the binary; stubbed so the missing binary is first hit at the launch itself.
+    monkeypatch.setattr(bg_launch, "live_sessions", lambda: [])
+    monkeypatch.setenv("JANITOR_CLAUDE_BIN", str(env["repo"].parent / "no-such-claude"))
+    with pytest.raises(FileNotFoundError):
+        bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
+    assert not (bg_launch.worktree_root(env["repo"]) / "job1").exists()
+    assert _git(env["repo"], "branch", "--list", "janitor/*") == ""
+
+
+def test_launch_passes_exact_argv_cwd_and_env(env: dict[str, Path]) -> None:
+    """A successful launch runs claude --bg --agent -n in the worktree with JANITOR_BG_SESSION=1, no -p."""
+    result = bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
+    rec = json.loads(env["record"].read_text())
+    assert rec["argv"] == ["--bg", "--agent", "plug:agent", "-n", "janitor-job1", "do it"]
+    assert "-p" not in rec["argv"]
+    wt = bg_launch.worktree_root(env["repo"]) / "job1"
+    assert Path(rec["cwd"]).resolve() == wt.resolve()
+    assert rec["bg"] == "1"
+    assert result == {"name": "janitor-job1", "cwd": str(wt), "returncode": 0}
+
+
+def test_no_worktree_uses_scratch_dir(env: dict[str, Path]) -> None:
+    """worktree=False runs in scratch_dir(job_id) and creates no worktree or branch."""
+    bg_launch.launch(env["repo"], "plug:agent", "job2", "p", worktree=False)
+    rec = json.loads(env["record"].read_text())
+    assert Path(rec["cwd"]).resolve() == bg_launch.scratch_dir("job2").resolve()
+    assert not bg_launch.worktree_root(env["repo"]).exists()
+    assert _git(env["repo"], "branch", "--list", "janitor/*") == ""
+
+
+def test_unparseable_agents_json_raises(env: dict[str, Path]) -> None:
+    """Garbage from `claude agents --json` raises instead of reading as no live sessions."""
+    env["agents"].write_text("not json")
+    with pytest.raises(json.JSONDecodeError):
+        bg_launch.live_sessions()
+    with pytest.raises(json.JSONDecodeError):
+        bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=False)

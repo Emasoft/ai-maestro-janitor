@@ -1,0 +1,199 @@
+"""Launcher library for janitor background Claude sessions (TRDD-JM1U649N, increment 2).
+
+The janitor works its tickets and chores itself in `claude --bg` sessions so the main agent is
+never loaded with them. This module only LAUNCHES; nothing calls it yet (no daemon, dispatch or
+detector wiring). Every launch passes three guards: the kill-switch, the machine-wide cap, and the
+recursion marker JANITOR_BG_SESSION=1 (bg_session.py reads it on the other side).
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+import global_state  # sibling in scripts/lib/; kill switch + global-state dir
+import launchd_keepalive  # sibling in scripts/lib/; data_dir() honors JANITOR_DATA_DIR
+from bg_session import ENV_VAR  # sibling in scripts/lib/; the recursion-guard env var
+
+MAX_CONCURRENT = 2
+SESSION_PREFIX = "janitor-"
+
+_JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+LAUNCH_TIMEOUT_S = 60  # read at call time so a test can shorten it
+_AGENTS_TIMEOUT_S = 30
+# `claude agents --json` (without --all) lists active sessions only; a background entry carries
+# `state`, and the values that mean FINISHED are done, failed and stopped (measured from
+# `claude agents --json --all`, 2026-11-27: 4 done, 5 failed, 3 stopped). Interactive entries
+# have `status` and no `state`. The active background state values were not observed, so a
+# denylist of finished values is used: an unknown state counts as live and errs toward the cap.
+_FINISHED_STATES = frozenset({"done", "failed", "stopped"})
+
+
+class LaunchRefused(Exception):
+    """The launcher declined to start a session; `reason` says why."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+def _check_job_id(job_id: str) -> None:
+    if not _JOB_ID_RE.match(job_id):
+        raise ValueError(f"invalid job_id {job_id!r}: must match {_JOB_ID_RE.pattern}")
+
+
+def _claude_bin() -> str:
+    return os.environ.get("JANITOR_CLAUDE_BIN") or "claude"
+
+
+def worktree_root(project_root: Path) -> Path:
+    """Where this project's janitor worktrees live: OUTSIDE the repo, under the janitor DATA dir.
+
+    Outside by design: tree-walking detectors and searches of the repo must never see a second
+    checkout (TRDD-JM1U649N)."""
+    slug = re.sub(r"[^A-Za-z0-9]", "-", str(project_root.resolve()))
+    return launchd_keepalive.data_dir() / "worktrees" / slug
+
+
+def scratch_dir(job_id: str) -> Path:
+    """Working directory for a chore that edits only stores outside the repo (no worktree)."""
+    _check_job_id(job_id)
+    return launchd_keepalive.data_dir() / "bg-scratch" / job_id
+
+
+def make_worktree(project_root: Path, job_id: str) -> Path:
+    """Create branch janitor/<job_id> and its worktree at HEAD; return the worktree path."""
+    _check_job_id(job_id)
+    path = worktree_root(project_root) / job_id
+    branch = f"janitor/{job_id}"
+    if path.exists():
+        raise LaunchRefused(f"worktree path already exists: {path}")
+    exists = subprocess.run(
+        ["git", "-C", str(project_root), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}"],
+        capture_output=True,
+        text=True,
+    )
+    if exists.returncode == 0:
+        raise LaunchRefused(f"branch already exists: {branch}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    added = subprocess.run(
+        ["git", "-C", str(project_root), "worktree", "add", "-b", branch, str(path), "HEAD"],
+        capture_output=True,
+        text=True,
+    )
+    if added.returncode != 0:
+        raise RuntimeError(f"git worktree add failed (exit {added.returncode}): {added.stderr.strip()}")
+    return path
+
+
+def _discard_worktree(project_root: Path, job_id: str, wt: Path) -> Path | None:
+    """Remove a worktree and branch whose launch failed; return the log kept outside it, if any.
+
+    Without this, the leftover path and branch make every retry of the same job_id refuse with
+    "already exists", turning one failed launch into a permanent block (TRDD-JM1U649N)."""
+    kept: Path | None = None
+    log = wt / ".janitor-launch.log"
+    if log.is_file():
+        # Timestamped (with offset) so a repeated failure of the same job_id does not overwrite it.
+        stamp = time.strftime("%Y%m%d_%H%M%S%z")
+        kept = launchd_keepalive.data_dir() / "bg-launch-failed" / f"{job_id}-{stamp}.log"
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(log), str(kept))  # move, not replace: DATA dir and worktree root may differ in filesystem
+    # A failed removal must not be silent: a leftover path or branch re-creates the retry block.
+    for cmd in (
+        ["git", "-C", str(project_root), "worktree", "remove", "--force", str(wt)],
+        ["git", "-C", str(project_root), "branch", "-D", f"janitor/{job_id}"],
+    ):
+        done = subprocess.run(cmd, capture_output=True, text=True)
+        if done.returncode != 0:
+            raise LaunchRefused(f"cleanup after failed launch failed ({done.args}): {done.stderr.strip()}; log kept at {kept}")
+    return kept
+
+
+def live_sessions() -> list[str]:
+    """Names starting with SESSION_PREFIX among the sessions `claude agents --json` reports live.
+
+    Raises on a failed command or unparseable JSON: returning [] on error would read as "no
+    live sessions" and bypass the cap (TRDD-JM1U649N)."""
+    result = subprocess.run(
+        [_claude_bin(), "agents", "--json"],
+        capture_output=True,
+        text=True,
+        timeout=_AGENTS_TIMEOUT_S,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"claude agents --json failed (exit {result.returncode}): {result.stderr.strip()}")
+    entries = json.loads(result.stdout)
+    if not isinstance(entries, list):
+        raise ValueError(f"claude agents --json returned {type(entries).__name__}, expected a list")
+    names: list[str] = []
+    for entry in entries:
+        name = entry.get("name")
+        if isinstance(name, str) and name.startswith(SESSION_PREFIX) and entry.get("state") not in _FINISHED_STATES:
+            names.append(name)
+    return names
+
+
+def launch(project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool) -> dict[str, object]:
+    """Start one `claude --bg` session for job_id; return {"name", "cwd", "returncode"}."""
+    _check_job_id(job_id)
+    # Kill-switch: a background session skips the global-stop reminder (bg_session guard), so
+    # the launcher itself must honor a machine-wide STOP (TRDD-JM1U649N).
+    if global_state.kill_switch_present():
+        raise LaunchRefused("kill-switch is set")
+    state_dir = global_state.init_global_state()
+    # Cap race: hold one exclusive flock across check AND launch, or two launchers can both
+    # read "1 live" and both start a session, exceeding MAX_CONCURRENT (TRDD-JM1U649N).
+    lock_fd = os.open(str(state_dir / "bg-launch.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        live = live_sessions()
+        if len(live) >= MAX_CONCURRENT:
+            raise LaunchRefused(f"{len(live)} janitor background sessions live, cap is {MAX_CONCURRENT}")
+        if worktree:
+            cwd = make_worktree(project_root, job_id)
+        else:
+            cwd = scratch_dir(job_id)
+            cwd.mkdir(parents=True, exist_ok=True)
+        name = SESSION_PREFIX + job_id
+        # Recursion: the marker makes SessionStart and the dispatcher inside the launched
+        # session do no heartbeat work, so a background session cannot arm the heartbeat and
+        # dispatch more sessions (TRDD-JM1U649N). Never -p: the owner ordered --bg --agent.
+        env = {**os.environ, ENV_VAR: "1"}
+        log_path = cwd / ".janitor-launch.log"
+        try:
+            with open(log_path, "w") as log:
+                proc = subprocess.run(
+                    [_claude_bin(), "--bg", "--agent", agent, "-n", name, prompt],
+                    cwd=cwd,
+                    env=env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    timeout=LAUNCH_TIMEOUT_S,
+                )
+        except subprocess.TimeoutExpired as exc:
+            # A timed-out claude --bg may already have registered a session in this cwd, so the
+            # worktree is KEPT: removing it under a live session is destructive (TRDD-JM1U649N).
+            raise LaunchRefused(f"claude --bg timed out after {LAUNCH_TIMEOUT_S}s, session state unknown; cwd left in place: {cwd}") from exc
+        except OSError:
+            # The binary could not be started (e.g. FileNotFoundError): no session exists, so the
+            # worktree this call created is discarded to keep a retry of the same job_id possible.
+            if worktree:
+                _discard_worktree(project_root, job_id, cwd)
+            raise
+        if proc.returncode != 0:
+            if worktree:
+                try:
+                    log_path = _discard_worktree(project_root, job_id, cwd) or log_path
+                except LaunchRefused as exc:
+                    raise LaunchRefused(f"claude --bg exited {proc.returncode}; {exc.reason}") from exc
+            raise LaunchRefused(f"claude --bg exited {proc.returncode}, see {log_path}")
+        return {"name": name, "cwd": str(cwd), "returncode": proc.returncode}
+    finally:
+        os.close(lock_fd)  # closing the fd releases the flock
