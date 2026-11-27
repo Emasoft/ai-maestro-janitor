@@ -277,8 +277,9 @@ _PYTEST_CMD = ["uv", "run", "--extra", "dev", "pytest", "tests/", "-x", "-q", "-
 _CPV_TIMEOUT_SEC = 3600
 
 # The hooks/ mods whose tests the release gate runs, one `run_secret_shield_tests.py --mod <mod>` each
-# (TRDD-3GP0D06D secret-shield, TRDD-KADV0ZO6 liveness). A mod added here also needs a floor in that script.
-_MOD_TESTS = ("secret-shield", "liveness")
+# (TRDD-3GP0D06D secret-shield, TRDD-KADV0ZO6 liveness, TRDD-3092LQ5N janitor-agent). A mod added
+# here also needs a floor in that script.
+_MOD_TESTS = ("secret-shield", "liveness", "janitor-agent")
 
 # Wall-clock bound PER MOD for the hooks/ mod tests (scripts/run_secret_shield_tests.py).
 # The secret-shield suite takes ~5 s (841 tests, measured 2026-11-14), liveness ~0.3 s (15 tests); the

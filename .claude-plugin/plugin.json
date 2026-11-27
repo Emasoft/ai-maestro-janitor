@@ -1066,6 +1066,27 @@
       "type": "boolean",
       "default": false,
       "sensitive": false
+    },
+    "janitor_agent_enabled": {
+      "title": "janitor-agent tool",
+      "description": "Off by default. When on, offers the janitor-agent tool, which launches a subagent in the background with any agent-definition field (tools, model, effort, permissionMode, skills, hooks, mcpServers, memory, isolation, system prompt and the rest) set for that one launch, over the agent file and the settings defaults. Not active yet: the mod is not wired into hooks/hooks.json. Set with /plugin configure (pluginConfigs).",
+      "type": "boolean",
+      "default": false,
+      "sensitive": false
+    },
+    "janitor_agent_max_permission": {
+      "title": "janitor-agent: highest permission mode a launch may ask for",
+      "description": "The most permissive permissionMode a janitor-agent launch may set: plan, dontAsk, default, acceptEdits, auto or bypassPermissions. A launch asking for more is refused. Default default, so no launch can raise a subagent above a default-mode parent until you raise this; the model writes the launch and cannot raise it. A launch that sets hooks or an inline MCP server (both run commands with no permission check) is refused unless this is bypassPermissions. Not active yet. Set with /plugin configure (pluginConfigs).",
+      "type": "string",
+      "default": "default",
+      "sensitive": false
+    },
+    "subagent_permission_policy": {
+      "title": "Permission policy for every subagent",
+      "description": "off (default): subagents get Claude Code's own permission decisions. bypassPermissions: a subagent's call that would ask for permission is allowed instead, so subagents stop waiting on prompts; deny rules, explicit ask rules, option checks such as blockReadsOutsideWorkingDirectories, hooks and plugins that ask, and organisation limits still hold. dontAsk: every such ask is refused instead, so nothing waits. A janitor-agent launch that sets its own permissionMode keeps it. Not active yet. Set with /plugin configure (pluginConfigs).",
+      "type": "string",
+      "default": "off",
+      "sensitive": false
     }
   },
   "cpv": {

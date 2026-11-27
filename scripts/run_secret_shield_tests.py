@@ -52,9 +52,10 @@ _DEFAULT_TIMEOUT_SEC = 300
 # silently not collected inside a file: both still exit 0 with fewer passes. secret-shield 800 catches a
 # large loss (~40+ tests); a single small file removed from the repo can still pass. liveness 15 is its
 # exact count (one file, so any removed or uncollected test is caught); a removed liveness test must
-# lower it in the same commit. Lower a floor in the same commit that removes tests, never to make a red
-# run green.
-_MIN_PASSED = {"secret-shield": 800, "liveness": 15}
+# lower it in the same commit. janitor-agent 42 is its exact count too (one file,
+# TRDD-3092LQ5N). Lower a floor in the same commit that removes tests, never to make a red run
+# green.
+_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42}
 
 _PASS_RE = re.compile(r"^\s*(\d+) pass\s*$", re.MULTILINE)
 _FAIL_RE = re.compile(r"^\s*(\d+) fail\s*$", re.MULTILINE)
