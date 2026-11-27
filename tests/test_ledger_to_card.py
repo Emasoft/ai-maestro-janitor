@@ -263,6 +263,6 @@ def test_a_raise_issue_failure_is_printed_and_recorded_at_high(project: Path, mo
 
 
 def test_janitor_detectors_missing_from_the_measured_table_map_to_janitor() -> None:
-    """orphaned-resume-flag and trashcan-purge are janitor machinery (ledger diff 2026-11-27), never PROJECT proposals."""
+    """orphaned-resume-flag and trashcan-purge are janitor machinery: they must map to JANITOR, not the PROJECT default."""
     for src in ("orphaned-resume-flag", "trashcan-purge"):
         assert mod._group_of(src) == mod.JANITOR
