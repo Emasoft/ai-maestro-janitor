@@ -4,7 +4,7 @@ title: Janitor mod extracts memories from every turn with a local llm-ext model 
 column: backburner
 status: tasked
 created: 2026-11-27T11:09:42+0100
-updated: 2026-11-27T11:13:00+0100
+updated: 2026-11-27T11:14:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -47,3 +47,7 @@ Design questions for the mods agent:
 ## Approval log
 
 - 2026-11-27T11:09:42+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Owner correction 2026-11-27
+
+Owner (verbatim): "Correction: just using the llm-ext is not enough, because the content of the previous turn may not be available to the mod at all times. so in case the mod were not able to read the content of the last turn to distill into memories, you should add the automatic parsing of the last turn of the agent (or subagent) from the claude transcript files of the session (the jsonl files under ~/.claude/projects/<path-slug..>/<session hash>/etc...)". Requirement added: when the mod event does not carry the last turn text, the mod reads that turn from the session transcript JSONL under ~/.claude/projects/<project-slug>/ (the main session file, and the subagent transcript files for a subagent turn), from the last user prompt to the end of the turn. Design question 6 for the mods agent: the exact transcript paths for main and subagent turns on the current Claude Code build, how to find the turn boundary, and how to read a file still being written (read to the last complete line).
