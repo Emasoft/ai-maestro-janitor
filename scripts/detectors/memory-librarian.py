@@ -550,6 +550,24 @@ def _rel_token(path_token: str, memdir: Path) -> str:
         return p.as_posix()
 
 
+def _owned_note(path_token: str, memdir: Path) -> bool:
+    """True iff a memgrep-emitted path is a note THIS memory root owns.
+
+    `memory_scopes.is_note_file` is path-only, so it accepts a symlink whose target lives in
+    another scope. memgrep walks the root and emits that symlink as an ordinary page, which made
+    a PROJECT page published into USER memory read as a USER page: its legal PROJECT-to-PROJECT
+    links were reported as downward links to remove, and its orphan and one-sided findings were
+    repeated here. A page belongs to its real home scope alone, the rule that
+    `memory_scopes.iter_note_files` already applies through escapes_root. So every parser of
+    memgrep output that reports on the links a page holds must apply it at the source.
+    """
+    p = Path(path_token.strip())
+    if not memory_scopes.is_note_file(p):
+        return False
+    absolute = p if p.is_absolute() else memdir / p
+    return not memory_scopes.escapes_root(absolute, memdir)
+
+
 def _slug_words(note_basename: str) -> str:
     """Topic words from a note's filename stem (`feedback_oauth_rotator` → words).
 
@@ -587,7 +605,7 @@ def _parse_index(stdout: str, memdir: Path) -> dict[str, NoteMeta]:
             # SSOT note test on the FULL token: rejects the index/proposal files
             # AND any path that recursed into the PRIVATE user-mem/ store (defence
             # in depth — we also never pass user-mem to memgrep).
-            if not memory_scopes.is_note_file(token.strip()):
+            if not _owned_note(token.strip(), memdir):
                 current = None
                 continue
             current = _rel_token(token, memdir)
@@ -654,7 +672,7 @@ def _parse_links_directed(stdout: str, memdir: Path) -> set[tuple[str, str]]:
             continue
         a = _rel_token(m.group("from"), memdir)
         b = _rel_token(m.group("to"), memdir)
-        if a == b or not memory_scopes.is_note_file(a) or not memory_scopes.is_note_file(b):
+        if a == b or not _owned_note(a, memdir) or not memory_scopes.is_note_file(b):
             continue
         pairs.add((a, b))
     return pairs
@@ -1496,7 +1514,7 @@ def _parse_broken_links(stdout: str, memdir: Path, scope: str, corpus: CorpusInd
         if not m:
             continue
         src = _rel_token(m.group("from"), memdir)  # F20: rel path, not basename
-        if not memory_scopes.is_note_file(src):
+        if not _owned_note(src, memdir):
             continue
         if rank is None:
             # Unknown scope label ⇒ no direction to reason about. Report the raw
@@ -1531,7 +1549,7 @@ def _parse_orphans(stdout: str, memdir: Path, scope: str, corpus: CorpusIndex) -
         if not m:
             continue
         name = _rel_token(m.group("path"), memdir)  # F20: rel path, not basename
-        if not memory_scopes.is_note_file(name):
+        if not _owned_note(name, memdir):
             continue
         # "Orphan" from memgrep means "no inbound edge INSIDE THIS ROOT" — but a
         # page linked from a LOWER scope (a legal upward reference) is not
