@@ -829,20 +829,6 @@
       "default": 1000000,
       "sensitive": false
     },
-    "postcompact_push_enabled": {
-      "title": "Post-Compact Resume Push Enabled",
-      "description": "ON by default (TRDD-HI0BGQGJ). After a context compaction the `post-compact-resume` hook records WHAT to resume in a flag, but the WAKE was pull-only: only the next heartbeat cron fire reads that flag, and on an idle session the cron has demoted to the SLOW ~30-min floor \u2014 so nothing was written for up to 30 minutes (the exact 'agent stalled after compaction' failure). When true, the hook ALSO fires a detached `resume_trigger.py` that types /janitor-resume into this session's own iTerm/tmux pane, so the resume runs in seconds instead of waiting for the slow cron. Gated to UNATTENDED sessions only (see postcompact_push_attended_grace_s): a recently-active user is left alone and resumed by the cron path as before, so keystrokes are never typed into a live input line. Fully fail-safe \u2014 a non-automatable terminal (plain Terminal.app / VS Code / CI) degrades to the cron path with no regression, and any push fault never affects the compaction. Set to false to opt OUT and keep only the cron-driven resume.",
-      "type": "boolean",
-      "default": true,
-      "sensitive": false
-    },
-    "postcompact_push_attended_grace_s": {
-      "title": "Post-Compact Resume Push - Attended Grace (seconds)",
-      "description": "Seconds of recency that count a session as ATTENDED for the post-compact resume push (default 180). If a GENUINE user prompt (the cross-plugin user-presence breadcrumb's last_user_input_epoch, bumped only by real input \u2014 never by a cron heartbeat) landed within this window, the push is SKIPPED and the session is resumed by the normal cron path instead, so the janitor never types /janitor-resume into a live input line. A larger value is more conservative (treats the user as present for longer \u2014 fewer pushes); a smaller value pushes sooner after the last keystroke. Only consulted when postcompact_push_enabled is true.",
-      "type": "number",
-      "default": 180,
-      "sensitive": false
-    },
     "clear_resume_max_age_s": {
       "title": "Abandoned Pre-/clear Resume Flag Max Age (seconds)",
       "description": "Default 86400 (24h). `/janitor-handoff-and-clear` writes `resume-after-clear.flag` BEFORE firing /clear, and ONLY the post-clear resume phase may consume it \u2014 no other phase may, because it describes an event that has not happened yet. That correctness property has a cost: a /clear the user never actually runs leaves the flag on disk forever, and the NEXT real /clear would then resume against an abandoned handoff's directive. This is the bound. A deferral of minutes-to-hours is legitimate (the USER_PRESENT path waits on a human); an unarmed flag older than this is an abandoned clear and is swept on the next heartbeat. Set 0 to disable the sweep and keep an unarmed flag indefinitely.",

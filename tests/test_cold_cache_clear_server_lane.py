@@ -1,11 +1,10 @@
-"""TRDD-9ZPU69UC — the server lane's argv-only entry into the cold-cache-clear beat.
+"""TRDD-9ZPU69UC, then TRDD-5AFVXQKS — the server lane's argv-only entry into the cold-cache-clear beat.
 
-The ai-maestro server fires `<DATA>/dispatcher-stub.py --run-cold-cache-clear` and must get
-the newest verified cached version's beat, with zero janitor imports server-side. Two
-contracts pin that:
+The ai-maestro server fires `<DATA>/dispatcher-stub.py --run-cold-cache-clear`. The beat was
+removed (TRDD-5AFVXQKS); two contracts remain pinned:
 
-  * `dispatch.py --run-cold-cache-clear` runs the beat AND ONLY the beat — no heartbeat
-    fire stamp, no phases, no markers — and passes the beat's return code through.
+  * `dispatch.py --run-cold-cache-clear` is refused with exit 2 and a stderr line — no heartbeat
+    fire stamp, no phases, no markers — never silently turned into a full heartbeat fire.
   * the dispatcher stub passes argv through to the dispatch.py it execs (the auto-roll +
     integrity walk are the stub's own tested machinery; this file pins only the argv leg
     the server lane depends on).
@@ -39,34 +38,29 @@ def _dispatch():
     return mod
 
 
-def test_dispatch_flag_runs_the_beat_only_and_passes_the_rc_through(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_dispatch_flag_is_refused_with_exit_2_and_runs_no_fire(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The flag branch must (a) delegate to the ONE beat implementation, (b) return its
-    rc, and (c) touch NOTHING heartbeat-shaped — a chore invocation that stamped
-    heartbeat-fires.log would corrupt the cadence-jitter telemetry (TRDD-LI7ENU2A)."""
+    """TRDD-5AFVXQKS (D2): the cold-cache-clear beat was removed, but the ai-maestro server
+    may still shell out to `--run-cold-cache-clear`. WHY it must exit 2 and not fall through:
+    an unknown argv left alone makes main() run a FULL heartbeat fire on every server call.
+    The refusal must come before anything heartbeat-shaped (no fire stamp, no phases, no
+    stdout markers) and must name the removal on stderr."""
     proj = tmp_path / "proj"
     proj.mkdir()
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(proj))
     monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(tmp_path / "gs"))
     d = _dispatch()
-    calls = {"n": 0}
-
-    def fake_run_once() -> int:
-        calls["n"] += 1
-        return 7  # a distinctive rc proves pass-through, not a hardcoded 0
-
-    # The flag branch imports the module by name; it resolves to THIS already-imported
-    # instance via sys.modules, so patching the attribute here is patching what runs.
-    monkeypatch.setattr(cold_cache_clear_task, "run_once", fake_run_once)
     monkeypatch.setattr(d.sys, "argv", ["dispatch.py", "--run-cold-cache-clear"])
 
     rc = d.main()
 
-    assert rc == 7, "the beat's return code must pass through"
-    assert calls["n"] == 1, "exactly one beat, nothing else"
+    out = capsys.readouterr()
+    assert rc == 2, "the removed flag must be refused with a non-zero exit"
+    assert "removed" in out.err and "TRDD-5AFVXQKS" in out.err
+    assert out.out == "", "a refused chore call must print no heartbeat markers"
     fires = proj / ".janitor" / "logs" / "heartbeat-fires.log"
-    assert not fires.exists(), "a chore invocation must never stamp a heartbeat fire"
+    assert not fires.exists(), "a refused chore call must never stamp a heartbeat fire"
 
 
 def test_the_stub_passes_argv_through_to_the_dispatch_it_execs(tmp_path: Path) -> None:

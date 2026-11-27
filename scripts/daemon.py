@@ -61,7 +61,6 @@ sys.path.insert(0, str(_HERE / "lib"))
 sys.path.insert(0, str(_HERE / "oauth_rotator"))
 
 import cache_prune as cp  # noqa: E402  # plugin-cache prune (TRDD-a6d2fdaf, Fix A)
-import cold_cache_clear_task  # noqa: E402  # the ONE cold-cache-clear beat impl (TRDD-9ZPU69UC)
 import cross_project_issue as cpi  # noqa: E402  # file a finding on the repo it belongs to (Rule 4)
 import daemon_path  # noqa: E402  # restore a usable tool PATH under launchd (TRDD-VQ4LX7ND)
 import dedupe  # noqa: E402  # emit_once — S6 refused-runaway alert dedupe (TRDD-1T53EKTN)
@@ -263,22 +262,6 @@ _INTERVAL_FLEET_STOP = _env_interval(
 #  the opt-in (CLAUDE_PLUGIN_OPTION_FLEET_STOP_ENABLED=1) is on. A responsive cadence so
 #  a global /janitor-global-disarm reaches every already-armed session within ~1 min,
 #  with no human — the reach-every-session half of the self-disarm story (RQ9FIFX6).
-_INTERVAL_COLD_CACHE_CLEAR = _env_interval(
-    "CLAUDE_PLUGIN_OPTION_DAEMON_COLD_CACHE_CLEAR_INTERVAL", 300
-)  # 5 min — shrink a session whose prompt cache has gone cold, BEFORE its next cron fire
-#  pays for it (owner directive 2026-08-13: "if at any chron beat by any chance the cache is
-#  expired, doing the compact before running the chron turn, that would burn all tokens").
-#
-#  THE DAEMON HAS TO OWN THIS, and it is the whole reason this task exists: a cron fire's cost
-#  is incurred the moment the turn STARTS, and the dispatcher stub runs INSIDE that turn — by
-#  the time any in-session code could notice the cold cache, the full-price re-read is already
-#  billed. The daemon is the only actor on the machine running outside every turn, so it is the
-#  only one that can act BEFORE one. The SessionStart hook covers the other window (a session
-#  reloaded after being away); together they cover both ways a cold cache gets paid for.
-#
-#  A cadence just under the common `*/5` heartbeat, so a session that goes cold is normally
-#  reached within one beat of its own next fire. Steady state is cheap: a ps scan plus, per
-#  candidate, a local transcript-age read — the expensive probe only runs once those pass.
 # One fleet-wide notification fetch per GitHub poll window (TRDD-079778RM). 60 s is the
 # `X-Poll-Interval` GitHub returns for `GET /notifications`, and because this is now the
 # ONLY caller on the host, the account's poll rate equals this interval no matter how many
@@ -3252,18 +3235,6 @@ def task_fleet_stop() -> None:
         _fire_fleet_stop(by_pid.get(p["pid"]), p, flag_state, now)
 
 
-def task_cold_cache_clear() -> None:
-    """Shrink every running session whose prompt cache has gone cold, before its next fire pays.
-
-    Thin delegate since TRDD-9ZPU69UC: the whole beat (window rationale, one-candidate-per-beat,
-    the safety gates, the watcher spawn) MOVED verbatim to `lib/cold_cache_clear_task.run_once`
-    so the ai-maestro server's absorbed lane can run the SAME code via the auto-rolling
-    dispatcher stub (`dispatcher-stub.py --run-cold-cache-clear`) instead of porting it —
-    a port is exactly the vendored-copy version-skew the stub pattern exists to kill.
-    """
-    cold_cache_clear_task.run_once()
-
-
 def task_oauth_recovery() -> None:
     """Finish a 429 recovery the session hook started and may not have completed.
 
@@ -3827,7 +3798,6 @@ def _build_tasks() -> list[Task]:
              background=True),
         Task("session-liveness", _INTERVAL_SESSION_LIVENESS, task_session_liveness),
         Task("fleet-stop", _INTERVAL_FLEET_STOP, task_fleet_stop),
-        Task("cold-cache-clear", _INTERVAL_COLD_CACHE_CLEAR, task_cold_cache_clear),
         Task("gh-notify-inbox", _INTERVAL_GH_NOTIFY_INBOX, task_gh_notify_inbox),
         # NOT background: one stat-walk plus at most one `gh` call, and it must not queue
         # behind a 20-minute marketplace refresh in the bulk lane — the whole point is that

@@ -82,7 +82,6 @@ def test_the_registry_still_holds_the_chores_it_must() -> None:
         "oauth-rotator-supervisor",
         "cache-prune",
         "session-liveness",
-        "cold-cache-clear",
     ):
         assert required in names, f"chore {required!r} is missing from the registry"
 

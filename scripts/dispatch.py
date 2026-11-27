@@ -5592,16 +5592,19 @@ def _pressure_announce_episode(deferred: list[str], pressure: Any) -> None:
 
 
 def main() -> int:
-    # SERVER-LANE ENTRY (TRDD-9ZPU69UC): `dispatcher-stub.py --run-cold-cache-clear`
-    # reaches here through the stub's auto-roll + C2/C3 verify walk (the stub execs the
-    # newest verified dispatch.py with argv passed through), so the ai-maestro server can
-    # fire the cold-cache-clear beat with ZERO janitor code imported server-side and no
-    # vendored copy to skew. Handled BEFORE anything heartbeat-shaped: this invocation is
-    # a chore, not a fire — no fire stamp, no phases, no markers on stdout.
+    # REMOVED SERVER-LANE ENTRY (TRDD-5AFVXQKS, decision D2): `dispatcher-stub.py
+    # --run-cold-cache-clear` used to run the cold-cache-clear beat here. The beat is gone
+    # (owner order 2026-11-27), but the ai-maestro server may still shell out to this argv.
+    # WHY it must refuse instead of simply dropping the branch: the stub execs this file with
+    # argv passed through, and with no branch main() would ignore the unknown flag and run a
+    # FULL heartbeat fire (phases, markers on stdout, fire stamp) on every server call. Exit 2
+    # with one stderr line, before anything heartbeat-shaped, keeps the call visible and inert.
     if "--run-cold-cache-clear" in sys.argv[1:]:
-        import cold_cache_clear_task  # noqa: PLC0415 — only this entry path needs it
-
-        return cold_cache_clear_task.run_once()
+        sys.stderr.write(
+            "ai-maestro-janitor: --run-cold-cache-clear was removed (TRDD-5AFVXQKS); "
+            "the janitor no longer clears or compacts a cold-cache session\n"
+        )
+        return 2
 
     # A janitor-launched background session (`claude --bg`, JANITOR_BG_SESSION=1) must
     # never fire heartbeat phases or dispatch: doing so would launch more background

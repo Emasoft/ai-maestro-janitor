@@ -1351,19 +1351,6 @@ def test_unreachable_decline_finding_says_unreachable_not_unavailable(tmp_path, 
     assert "endpoint unavailable" not in captured[0]
 
 
-def test_hooks_json_registers_the_new_hook_with_timeout_90():
-    """`hooks/hooks.json` must register this hook under SessionStart with `timeout: 90`."""
-    data = json.loads((_PROJECT_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-    matches = [
-        entry
-        for group in data["hooks"]["SessionStart"]
-        for entry in group["hooks"]
-        if "on-session-start-post-clear-compact.py" in entry.get("command", "")
-    ]
-    assert len(matches) == 1, matches
-    assert matches[0]["timeout"] == 90
-
-
 def test_a_model_authored_handoff_before_the_clear_is_named_in_the_injection(tmp_path, monkeypatch):
     """Card 5 injection-caps review (TRDD-RAEGS1D5, chain-hardening §7): a handoff the MODEL
     itself wrote just before a reload-shrink clear (the skill prompts it to, at high context)

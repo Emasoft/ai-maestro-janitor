@@ -103,13 +103,9 @@ def test_unabsorbed_chores_are_pinned_by_name() -> None:
     server actually executes it is a server-side question this repo cannot answer from
     here.
 
-    `cold-cache-clear` joined on 2026-08-13 as the EIGHTH, and it is added here by the same
-    discipline: the tripwire fired, and the honest answer is that ai-maestro's server does
-    not advertise it either. That matters more than the others, because this chore is the
-    ONLY actor that can shrink a cold-cache session before its next cron fire pays full
-    price — so if the server ever takes it over, the exact expense the chore exists to
-    prevent goes unprevented. The SessionStart half still fires there (it is a hook, not a
-    daemon task), so the blackout costs the running-session window, not the whole feature.
+    `cold-cache-clear` (the EIGHTH to join) left the roster on 2026-11-27 (TRDD-5AFVXQKS): the
+    beat was removed, so it is no longer pinned. The ordinals in this docstring and the comments
+    below record the ORDER OF JOINING, not the current member count.
 
     So R3 ("keep every project's plugins updated") is satisfied on a standalone host, and
     on a server host it is the server's to run, not the janitor's. That is a cross-repo
@@ -147,7 +143,7 @@ def test_unabsorbed_chores_are_pinned_by_name() -> None:
         # github-config-audit moved to SERVER_ABSORBED_TASKS 2026-08-18
         # (janitor#274, ratified rev 8) — the server executes and stamps it.
         "session-liveness", "fleet-stop",
-        "fleet-plugins-update", "cold-cache-clear",
+        "fleet-plugins-update",
         # `gh-notify-inbox` joined 2026-08-20 as the NINTH (TRDD-079778RM), by the same
         # discipline: the tripwire fired and the honest answer is that the server does not
         # claim it — it is a brand-new lane the server has never heard of. Unlike the others

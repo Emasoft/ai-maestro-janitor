@@ -197,21 +197,6 @@ def test_the_summary_deadline_allows_more_than_one_attempt() -> None:
     assert ec.DEFAULT_SUMMARY_DEADLINE_S % ec.LLM_EXT_TIMEOUT_S != 0
 
 
-def test_the_blocking_sessionstart_hook_timeout_covers_the_summary_deadline() -> None:
-    """`hooks.json`'s cold-cache-clear entry must outlast `ec.DEFAULT_SUMMARY_DEADLINE_S`, or
-    Claude Code tears the hook down before the fallback compose gets to run."""
-    hooks_path = Path(__file__).resolve().parent.parent / "hooks" / "hooks.json"
-    hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
-    matches = [
-        h
-        for entry in hooks["hooks"]["SessionStart"]
-        for h in entry["hooks"]
-        if "on-session-start-cold-cache-clear.py" in h.get("command", "")
-    ]
-    assert len(matches) == 1, "expected exactly one cold-cache-clear SessionStart hook entry"
-    assert matches[0]["timeout"] > ec.DEFAULT_SUMMARY_DEADLINE_S
-
-
 # ---------- the progress-observed retry gate (option B, TRDD-YOZ9TS3W) ---------------------
 
 
