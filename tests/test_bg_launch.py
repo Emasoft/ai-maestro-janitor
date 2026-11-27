@@ -191,7 +191,7 @@ def test_launch_passes_exact_argv_cwd_and_env(env: dict[str, Path]) -> None:
     """A successful launch runs claude --bg --agent -n in the worktree with JANITOR_BG_SESSION=1, no -p."""
     result = bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)
     rec = json.loads(env["record"].read_text())
-    assert rec["argv"] == ["--bg", "--agent", "plug:agent", "-n", "janitor-job1", "do it"]
+    assert rec["argv"] == ["--bg", "--dangerously-skip-permissions", "--agent", "plug:agent", "-n", "janitor-job1", "do it"]
     assert "-p" not in rec["argv"]
     wt = bg_launch.worktree_root(env["repo"]) / "job1"
     assert Path(rec["cwd"]).resolve() == wt.resolve()

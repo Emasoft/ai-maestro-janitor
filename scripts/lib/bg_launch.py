@@ -181,12 +181,14 @@ def launch(project_root: Path, agent: str, job_id: str, prompt: str, *, worktree
         # Recursion: the marker makes SessionStart and the dispatcher inside the launched
         # session do no heartbeat work, so a background session cannot arm the heartbeat and
         # dispatch more sessions (TRDD-JM1U649N). Never -p: the owner ordered --bg --agent.
+        # An unattended background session has nobody to answer a permission prompt, so it runs
+        # with --dangerously-skip-permissions (owner order 2026-11-27, TRDD-JM1U649N).
         env = {**os.environ, ENV_VAR: "1"}
         log_path = cwd / ".janitor-launch.log"
         try:
             with open(log_path, "w") as log:
                 proc = subprocess.run(
-                    [_claude_bin(), "--bg", "--agent", agent, "-n", name, prompt],
+                    [_claude_bin(), "--bg", "--dangerously-skip-permissions", "--agent", agent, "-n", name, prompt],
                     cwd=cwd,
                     env=env,
                     stdout=log,
