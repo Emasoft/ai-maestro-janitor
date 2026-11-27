@@ -30,11 +30,13 @@ _AGENTS_TIMEOUT_S = 30
 # A git call stuck on a lock must not hang the launcher while it holds the flock, so every git call is bounded.
 # 300 s, not less, because a large checkout must not be cut short by the limit.
 _GIT_TIMEOUT_S = 300
-# `claude agents --json` (without --all) lists active sessions only; a background entry carries
+# `claude agents --json` (without --all) lists recent sessions, finished ones included; a background entry carries
 # `state`, and the values that mean FINISHED are done, failed and stopped (measured from
 # `claude agents --json --all`, 2026-11-27: 4 done, 5 failed, 3 stopped). Interactive entries
-# have `status` and no `state`. The active background state values were not observed, so a
-# denylist of finished values is used: an unknown state counts as live and errs toward the cap.
+# have `status` and no `state`. Measured 2026-11-27 with a real launch: a live background entry
+# shows state "working" and a finished one "done", and finished entries stay in this default
+# listing, so the denylist is required. An unknown state still counts as live and errs toward
+# the cap.
 _FINISHED_STATES = frozenset({"done", "failed", "stopped"})
 
 

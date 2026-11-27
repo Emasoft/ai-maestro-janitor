@@ -123,6 +123,24 @@ def test_cap_refuses_at_two_live_sessions(env: dict[str, Path]) -> None:
     assert not env["record"].exists()
 
 
+def test_cap_counts_working_sessions_as_live(env: dict[str, Path]) -> None:
+    """Two janitor sessions in the measured live state "working" fill the cap and the launch is refused."""
+    env["agents"].write_text(
+        json.dumps(
+            [
+                {"kind": "background", "name": "janitor-a", "state": "working"},
+                {"kind": "background", "name": "janitor-b", "state": "done"},
+                {"kind": "background", "name": "janitor-c", "state": "working"},
+                {"kind": "background", "name": "other", "state": "working"},
+            ]
+        )
+    )
+    assert bg_launch.live_sessions() == ["janitor-a", "janitor-c"]
+    with pytest.raises(bg_launch.LaunchRefused):
+        bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
+    assert not env["record"].exists()
+
+
 def test_failed_launch_leaves_no_worktree_or_branch(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     """A fake claude exiting 1 leaves no worktree and no branch, and the same job_id can be retried."""
     monkeypatch.setenv("FAKE_CLAUDE_EXIT", "1")
