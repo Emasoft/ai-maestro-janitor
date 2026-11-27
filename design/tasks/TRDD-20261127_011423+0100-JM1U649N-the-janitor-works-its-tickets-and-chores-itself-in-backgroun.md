@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T02:51:04+0100
+updated: 2026-11-27T03:13:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -93,3 +93,4 @@ Live-launch log, read by a worker (evidence secondhand: the log shows review tex
 Verified 2026-11-27 from the probe session own log (bg-scratch/live1/.janitor/logs/session-start.log): `entered (plugin_root=.../cache/ai-maestro-plugins/ai-maestro-janitor/3.9.9)`, and its state dir holds cron-liveness-nudged.session, so the installed 3.9.9 SessionStart ran the arm nudge there. Its dispatch.log line comes from the SessionStart TRDD-state hook, not from a heartbeat fire. Wording correction: the probe left no evidence of touching a ticket (a zero-hit search of a garbled log); that is not proof it touched none.
 Decision 8 is the main agent reading of the two owner orders, open to owner veto. Until the daemon wiring lands, a ticket of the new kind is still worked by a janitor-repair-agent spawned inside the main session through the heartbeat [janitor-ticket] token, the overlap the owner forbade; the wiring increment removes it.
 Re-measured about 30 min after janitor-live1 finished: plain `claude agents --json` (no --all) still lists it. Finished background sessions stay in the default listing for at least 30 minutes, so the finished-state denylist in live_sessions() is required. Comment and value test landed in 20f195e8b; mypy, ruff and pyright clean on bg_launch.py.
+Observed 2026-11-27 03:11: the T-A6K0ZP8Y repair agent, running inside the main session, ran git commit while the main agent had 3 secret-shield files staged; its card commit b589a65b1 swept them in under its own message. The main agent split it back (soft reset, recoverable from the reflog) into a9c6eea4f (card) and e3f0db83e (secret-shield). A second git writer in the main checkout is exactly what this card removes; until then, the main agent must not stage files while a ticket agent runs.

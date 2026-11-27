@@ -4,7 +4,7 @@ title: Extract the secrets-shield core engine into an independent Rust project t
 column: dev
 status: tasked
 created: 2026-11-26T21:12:47+0100
-updated: 2026-11-27T01:00:14+0100
+updated: 2026-11-27T03:13:06+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-26T21:12:47+0100
+implementation-commits: [e3f0db83e]
 ---
 
 # Extract the secrets-shield core engine into an independent Rust project that the janitor and reports-sanitizer plugins both install
@@ -37,3 +38,4 @@ Open questions before design: (1) port the whole core to Rust, or ship the TypeS
 
 - 2026-11-26T21:12:47+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-27T01:00:14+0100 — column → dev. owner asked whether the core is published; phase 1 starts now
+2026-11-27 03:13: e3f0db83e devitalizes the hooks/secret-shield lines trufflehog read as GitLab tokens (14 findings to 0 in that tree), so the vendored copies in the sanitizer and secrets-shield-core stop tripping their trufflehog gates after a re-sync. Core v0.1.0 (published before this) still carries the old lines; v0.1.1 must copy from e3f0db83e.
