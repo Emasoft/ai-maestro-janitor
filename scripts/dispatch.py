@@ -3674,6 +3674,7 @@ def _attention_gate(sd: Path, ids_signature: str) -> bool:
         if every <= 0:
             every = _ATTENTION_EVERY_DEFAULT
         last_ids = last_ids_file.read_text(encoding="utf-8").strip() if last_ids_file.is_file() else None
+        # ubs:ignore -- a change-detection signature, not a secret
         ids_changed = last_ids is not None and last_ids != ids_signature
         due = first_fire or (count % every == 0) or ids_changed
         if due:
@@ -3935,6 +3936,7 @@ def _board_nudge_signature_changed(
     except (OSError, ValueError):
         pass
     first_time = prev_signature is None
+    # ubs:ignore -- a change-detection signature, not a secret
     signature_changed = not first_time and prev_signature != signature
     prompt_advanced = prompt_epoch is not None and (
         prev_prompt_epoch is None or prompt_epoch > prev_prompt_epoch

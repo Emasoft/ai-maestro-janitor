@@ -3226,6 +3226,7 @@ def test_attention_summary_is_empty_on_a_clean_board(env_isolation: dict) -> Non
     _card(tasks, "AAAA1111", "todo")
     clause, signature = dispatch._attention_summary()
     assert clause == ""
+    # ubs:ignore -- a change-detection signature, not a secret
     assert signature == ""
 
 
