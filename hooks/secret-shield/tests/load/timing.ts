@@ -84,7 +84,7 @@ export const measureLinear = (
     once(smallText)
     once(bigText)
   }
-  const trajectory: Round[] = []
+  let trajectory: Round[] = []
   let small = Infinity
   let big = Infinity
   let verdict: Verdict | undefined
@@ -99,6 +99,24 @@ export const measureLinear = (
       }
     }
     trajectory.push({ small, big })
+    // WHY grow here too (release-gate flake 2026-11-28, ratio 7.57 after 1 round at 32-256 KB): the growth precheck can be fooled the
+    // other way, when load inflates every one of its samples so the sizes stay small and the calmer rounds then time the big text under
+    // ESCAPE_MS. That is a size too small to time, not an escape, so grow and start the rounds over; 'escaped' then means only that the
+    // scan is still too fast at SIZE_CAP. Bounded: every restart multiplies bigSize by step.
+    if (big < ESCAPE_MS && bigSize * step <= SIZE_CAP) {
+      smallSize = bigSize
+      bigSize *= step
+      smallText = bigText
+      bigText = make(bigSize)
+      once(smallText)
+      once(bigText)
+      trajectory = []
+      small = Infinity
+      big = Infinity
+      verdict = undefined
+      round = 0
+      continue
+    }
     const decided = judge(trajectory, step, factor)
     if (decided !== undefined && verdict === undefined) verdict = decided
     if (verdict !== undefined && options.stopEarly !== false) break
