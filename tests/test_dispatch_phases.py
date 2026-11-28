@@ -4004,28 +4004,21 @@ def test_run_detector_filters_a_memory_chore_marker_when_cooldown_active(
     )
 
 
-def test_keep_going_nudge_leads_with_the_owners_last_message_when_a_record_exists(
+def test_keep_going_nudge_leads_with_the_owners_last_message_from_the_transcript(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Issue 338: a lineage record for the current session puts the owner's newest message first;
-    without one the nudge is unchanged."""
+    """Issue 338: an owner message in the session's transcript is quoted first; without one the
+    nudge is unchanged."""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-now")
     dispatch = _import_dispatch()
-    import session_continuity
     import state
 
     state.init_state()
     _make_idle_and_stale(state)
     plain = _capture_stdout(dispatch._phase_keep_going_nudge)
     assert "owner's last message" not in plain
-    state.atomic_write(
-        state.state_dir() / "owner-messages" / "sess-now.json",
-        json.dumps({
-            "messages": [{"text": "[janitor-resume] fix 338 now", "ts": ""}],
-            "own_reply": "ok", "origin_session": "sess-old", "recorded_at": "",
-        }),
-    )
-    assert session_continuity.owner_record(state.state_dir(), "sess-now") is not None
+    transcript = _session_transcript_file(Path.home(), env_isolation["project"], "sess-now")
+    transcript.write_text(json.dumps(_typed_row("", "[janitor-resume] fix 338 now")) + "\n", encoding="utf-8")
     out = _capture_stdout(dispatch._phase_keep_going_nudge)
     note = out.splitlines()[1]
     assert note.startswith("continue your pending task (keep-going mode) — owner's last message (time unknown): «")
@@ -4043,34 +4036,22 @@ def test_keep_going_nudge_collapses_a_multiline_owner_message_to_one_line(
 
     state.init_state()
     _make_idle_and_stale(state)
-    state.atomic_write(
-        state.state_dir() / "owner-messages" / "sess-now.json",
-        json.dumps({
-            "messages": [{"text": "line one\nline two\n\nline three", "ts": ""}],
-            "own_reply": "ok", "origin_session": "sess-old", "recorded_at": "",
-        }),
-    )
+    transcript = _session_transcript_file(Path.home(), env_isolation["project"], "sess-now")
+    transcript.write_text(json.dumps(_typed_row("", "line one\nline two\n\nline three")) + "\n", encoding="utf-8")
     out = _capture_stdout(dispatch._phase_keep_going_nudge)
     note = out.splitlines()[1]
     assert "line one line two line three" in note
     assert "\n" not in note
 
 
-def _owner_nudge_setup(env_isolation: dict, monkeypatch: pytest.MonkeyPatch, rows: list[dict], *, record_ts: str):
-    """TRDD-6IFL3OXG: a stale lineage record + the session's real transcript file made of `rows`; returns the nudge note."""
+def _owner_nudge_setup(env_isolation: dict, monkeypatch: pytest.MonkeyPatch, rows: list[dict]):
+    """TRDD-6IFL3OXG: the session's real transcript file made of `rows`; returns the nudge note."""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-now")
     dispatch = _import_dispatch()
     import state
 
     state.init_state()
     _make_idle_and_stale(state)
-    state.atomic_write(
-        state.state_dir() / "owner-messages" / "sess-now.json",
-        json.dumps({
-            "messages": [{"text": "OLD RECORD GOAL", "ts": record_ts}],
-            "own_reply": "ok", "origin_session": "sess-old", "recorded_at": "",
-        }),
-    )
     transcript = _session_transcript_file(Path.home(), env_isolation["project"], "sess-now")
     transcript.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     return _capture_stdout(dispatch._phase_keep_going_nudge).splitlines()[1]
@@ -4098,17 +4079,15 @@ def _heartbeat_row(ts: str) -> dict:
     }
 
 
-def test_keep_going_nudge_quotes_the_transcript_message_newer_than_the_record(
+def test_keep_going_nudge_quotes_the_transcripts_owner_message(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """TRDD-6IFL3OXG: the owner typed after the clear; the days-old record must not be quoted as the last message."""
+    """TRDD-6IFL3OXG: the owner's typed message in the session transcript is quoted verbatim."""
     note = _owner_nudge_setup(
         env_isolation, monkeypatch,
         [_typed_row("2026-11-18T22:46:21.123Z", "what are you waiting for?")],
-        record_ts="2026-11-15T10:00:00+00:00",
     )
     assert "«what are you waiting for?»" in note
-    assert "OLD RECORD GOAL" not in note
 
 
 def test_keep_going_nudge_quotes_a_mid_turn_queued_owner_message(
@@ -4118,29 +4097,26 @@ def test_keep_going_nudge_quotes_a_mid_turn_queued_owner_message(
     note = _owner_nudge_setup(
         env_isolation, monkeypatch,
         [_queued_row("2026-11-18T19:30:14.443Z", "before adding them make sure that to fix the bug")],
-        record_ts="2026-11-15T10:00:00+00:00",
     )
     assert "«before adding them make sure that to fix the bug»" in note
-    assert "OLD RECORD GOAL" not in note
 
 
-def test_keep_going_nudge_keeps_the_record_when_the_transcript_has_no_owner_message(
+def test_keep_going_nudge_omits_the_owner_bit_when_the_transcript_has_no_owner_message(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """TRDD-6IFL3OXG: a freshly cleared session (nothing typed yet) still carries the lineage record."""
+    """TRDD-6IFL3OXG: no owner row in the transcript means no "owner's last message" clause."""
     note = _owner_nudge_setup(
         env_isolation, monkeypatch,
         [{"type": "assistant", "timestamp": "2026-11-18T22:00:00.000Z",
           "message": {"role": "assistant", "content": [{"type": "text", "text": "working"}]}}],
-        record_ts="2026-11-15T10:00:00+00:00",
     )
-    assert "«OLD RECORD GOAL»" in note
+    assert "owner's last message" not in note
 
 
 def test_keep_going_nudge_does_not_quote_a_newer_heartbeat_prompt_as_the_owner(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """TRDD-6IFL3OXG: a janitor heartbeat or a task-notification newer than the record is not the owner."""
+    """TRDD-6IFL3OXG: a janitor heartbeat or a task-notification row is not the owner."""
     note = _owner_nudge_setup(
         env_isolation, monkeypatch,
         [
@@ -4148,16 +4124,15 @@ def test_keep_going_nudge_does_not_quote_a_newer_heartbeat_prompt_as_the_owner(
             {"type": "user", "timestamp": "2026-11-18T23:03:00.000Z", "origin": {"kind": "task-notification"},
              "message": {"role": "user", "content": "<task-notification><task-id>x</task-id></task-notification>"}},
         ],
-        record_ts="2026-11-15T10:00:00+00:00",
     )
-    assert "«OLD RECORD GOAL»" in note
-    assert "heartbeat" not in note.split("owner's last message", 1)[1].split("»", 1)[0]
+    assert "owner's last message" not in note
+    assert "heartbeat" not in note
 
 
 def test_keep_going_nudge_does_not_quote_a_bare_resume_or_a_system_reminder_as_the_owner(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """TRDD-6IFL3OXG: a bare "continue" and a hidden (isMeta) system-reminder row newer than the record are not owner words."""
+    """TRDD-6IFL3OXG: a bare "continue" and a hidden (isMeta) system-reminder row are not owner words."""
     note = _owner_nudge_setup(
         env_isolation, monkeypatch,
         [
@@ -4165,9 +4140,8 @@ def test_keep_going_nudge_does_not_quote_a_bare_resume_or_a_system_reminder_as_t
             {"type": "user", "timestamp": "2026-11-18T23:01:00.000Z", "isMeta": True,
              "message": {"role": "user", "content": "<system-reminder>\nthe task tools have not been used\n</system-reminder>"}},
         ],
-        record_ts="2026-11-15T10:00:00+00:00",
     )
-    assert "«OLD RECORD GOAL»" in note
+    assert "owner's last message" not in note
     assert "system-reminder" not in note
 
 
@@ -4181,41 +4155,15 @@ def test_keep_going_nudge_skips_a_newer_bare_resume_and_quotes_the_older_owner_m
             _typed_row("2026-11-18T21:00:00.000Z", "finish the secret shield card first"),
             _typed_row("2026-11-18T23:00:00.000Z", "resume"),
         ],
-        record_ts="2026-11-15T10:00:00+00:00",
     )
     assert "«finish the secret shield card first»" in note
     assert "«resume»" not in note
-    assert "OLD RECORD GOAL" not in note
 
 
-def test_keep_going_nudge_keeps_a_record_newer_than_the_transcript_message(
+def test_keep_going_nudge_ignores_a_leftover_lineage_record(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """TRDD-6IFL3OXG: the later timestamp wins in both directions, so a fresh record beats an older typed row."""
-    note = _owner_nudge_setup(
-        env_isolation, monkeypatch,
-        [_typed_row("2026-11-10T08:00:00.000Z", "ancient typed message")],
-        record_ts="2026-11-15T10:00:00+00:00",
-    )
-    assert "«OLD RECORD GOAL»" in note
-    assert "ancient typed message" not in note
-
-
-def test_keep_going_nudge_prefers_a_transcript_message_whose_timestamp_is_unusable(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """TRDD-6IFL3OXG: a live owner row with no parsable timestamp still beats the stale record."""
-    note = _owner_nudge_setup(
-        env_isolation, monkeypatch,
-        [_typed_row("", "the live message with no timestamp")],
-        record_ts="2026-11-15T10:00:00+00:00",
-    )
-    assert "«the live message with no timestamp»" in note
-    assert "OLD RECORD GOAL" not in note
-
-
-def _mandate_setup(env_isolation: dict, monkeypatch: pytest.MonkeyPatch, cards: list[tuple[str, str, str]]):
-    """Real owner record + idle/stale fixture + a real design/tasks corpus of (uid, column, extra frontmatter)."""
+    """TRDD-5AFVXQKS step B: an owner record left on disk by the removed clear path is never quoted."""
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-now")
     dispatch = _import_dispatch()
     import state
@@ -4225,10 +4173,36 @@ def _mandate_setup(env_isolation: dict, monkeypatch: pytest.MonkeyPatch, cards: 
     state.atomic_write(
         state.state_dir() / "owner-messages" / "sess-now.json",
         json.dumps({
-            "messages": [{"text": "keep going", "ts": ""}],
+            "messages": [{"text": "OLD RECORD GOAL", "ts": "2026-11-15T10:00:00+00:00"}],
             "own_reply": "ok", "origin_session": "sess-old", "recorded_at": "",
         }),
     )
+    note = _capture_stdout(dispatch._phase_keep_going_nudge).splitlines()[1]
+    assert "OLD RECORD GOAL" not in note
+    assert "owner's last message" not in note
+
+
+def test_keep_going_nudge_prefers_a_transcript_message_whose_timestamp_is_unusable(
+    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TRDD-6IFL3OXG: a live owner row with no parsable timestamp is still quoted, aged "time unknown"."""
+    note = _owner_nudge_setup(
+        env_isolation, monkeypatch,
+        [_typed_row("", "the live message with no timestamp")],
+    )
+    assert "«the live message with no timestamp»" in note
+
+
+def _mandate_setup(env_isolation: dict, monkeypatch: pytest.MonkeyPatch, cards: list[tuple[str, str, str]]):
+    """A real transcript owner message + idle/stale fixture + a real design/tasks corpus of (uid, column, extra frontmatter)."""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-now")
+    dispatch = _import_dispatch()
+    import state
+
+    state.init_state()
+    _make_idle_and_stale(state)
+    transcript = _session_transcript_file(Path.home(), env_isolation["project"], "sess-now")
+    transcript.write_text(json.dumps(_typed_row("", "keep going")) + "\n", encoding="utf-8")
     tasks = env_isolation["project"] / "design" / "tasks"
     tasks.mkdir(parents=True, exist_ok=True)
     for uid, column, extra in cards:

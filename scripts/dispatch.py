@@ -3406,7 +3406,7 @@ def _owner_mandate_bit(cards: list[tuple[str, str, str]]) -> str:
     Best-effort: any fault yields "" (one log line) and never raises.
     """
     try:
-        import session_continuity  # noqa: PLC0415 -- sibling lib, lazy like the keep-going phase
+        import owner_message  # noqa: PLC0415 -- sibling lib, lazy like the keep-going phase
         import trdd_common  # noqa: PLC0415 - lazy, mirrors the sibling helpers here
 
         found: list[tuple[datetime, str]] = []
@@ -3425,7 +3425,7 @@ def _owner_mandate_bit(cards: list[tuple[str, str, str]]) -> str:
         when, uid = found[0]
         # `when` is a naive local midnight; astimezone() makes it an aware ISO string, so the age uses the same
         # clock basis as the owner bit's `age_words(ts)` (naive ts would be read as UTC).
-        age = session_continuity.age_words(when.astimezone().isoformat())
+        age = owner_message.age_words(when.astimezone().isoformat())
         more = f" (+{len(found) - 1} more)" if len(found) > 1 else ""
         return (
             f"a card records an owner mandate: TRDD-{uid} ({when.date().isoformat()}, {age}) — read its STATE for "
@@ -4018,45 +4018,23 @@ def _board_nudge_lease_acquire(sd: Path, now: int) -> bool:
         return True
 
 
-def _newest_owner_message(sd: Path) -> dict[str, str] | None:
-    """The owner's newest message as `{"text", "ts"}`: the session's own transcript or the
-    lineage record, whichever is later; `None` when neither holds one.
+def _newest_owner_message() -> dict[str, str] | None:
+    """The owner's newest message as `{"text", "ts"}` from the session's own transcript; `None`
+    when it holds none or cannot be read (fail-open: the nudge must never be silenced).
 
-    TRDD-6IFL3OXG. The record (`session_continuity.owner_record`) is a snapshot taken at a
-    janitor clear and never sees what the owner types afterwards, so quoting it alone presented a
-    days-old message as "the owner's last" and steered the resumed session off its real goal.
-    The live transcript is the authority; the record only carries messages across a clear while
-    the new transcript has none yet (or an older one). Each source fails open on its own: an
-    unreadable transcript still leaves the record, and vice versa.
+    TRDD-6IFL3OXG: the live transcript is the authority. TRDD-5AFVXQKS step B: the lineage
+    record that used to be compared against it was written only at a janitor clear, which no
+    longer exists, so it is no longer read.
     """
-    import external_clear  # noqa: PLC0415 -- sibling lib, lazy like the other phase imports
-    import session_continuity  # noqa: PLC0415
+    import owner_message  # noqa: PLC0415 -- sibling lib, lazy like the other phase imports
 
-    newest: dict[str, str] | None = None
-    try:
-        rec = session_continuity.owner_record(sd, os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip())
-        if rec:
-            newest = rec["messages"][-1]
-    except Exception as exc:  # noqa: BLE001 -- a broken record must never silence the nudge
-        state.log_line("dispatch", f"keep-going: owner record unavailable: {exc!r}")
     try:
         transcript = _session_transcript_path()
-        live = external_clear.newest_owner_message(transcript) if transcript else None
+        live = owner_message.newest_owner_message(transcript) if transcript else None
     except Exception as exc:  # noqa: BLE001 -- an unreadable transcript must never silence the nudge
         state.log_line("dispatch", f"keep-going: transcript owner message unavailable: {exc!r}")
-        live = None
-    if live is None:
-        return newest
-    live_msg = {"ts": live[0], "text": live[1]}
-    if newest is None:
-        return live_msg
-    live_at = session_continuity.ts_epoch(live_msg["ts"])
-    record_at = session_continuity.ts_epoch(newest["ts"])
-    # A live row with no usable timestamp cannot be compared, but the transcript is the authority:
-    # falling back to the record there would quote the days-old message again (TRDD-6IFL3OXG).
-    if live_at is None or record_at is None:
-        return live_msg
-    return live_msg if live_at > record_at else newest
+        return None
+    return {"ts": live[0], "text": live[1]} if live else None
 
 
 def _phase_keep_going_nudge() -> None:
@@ -4178,21 +4156,20 @@ def _phase_keep_going_nudge() -> None:
     # Both probes are fail-open (a broken pointer must never silence the nudge — the
     # nudge IS the night-survival pulse).
     bits: list[str] = []
-    # Issue 338: FIRST, the owner's newest message, so a session that stood down after a clear
-    # is re-anchored on what the owner actually said. TRDD-6IFL3OXG: the newest of the live
-    # transcript and the lineage record (see `_newest_owner_message`); the record alone went
-    # stale the moment the owner typed anything after the clear. Fail-open like the probes below.
+    # Issue 338: FIRST, the owner's newest message, so a session that stood down is re-anchored
+    # on what the owner actually said, read off the session's own transcript (TRDD-6IFL3OXG,
+    # `_newest_owner_message`). Fail-open like the probes below.
     try:
-        import session_continuity  # noqa: PLC0415 -- sibling lib, lazy like the other phase imports
+        import owner_message  # noqa: PLC0415 -- sibling lib, lazy like the other phase imports
 
-        newest = _newest_owner_message(sd)
+        newest = _newest_owner_message()
         if newest:
-            # TRDD-0TSG80CL: collapse whitespace BEFORE _clean (it keeps newlines, which split the
-            # one-line [janitor-resume] payload across stdout lines; the 160 cap then counts collapsed text).
+            # TRDD-0TSG80CL: collapse whitespace BEFORE quoting (newlines would split the one-line
+            # [janitor-resume] payload across stdout lines; the 160 cap then counts collapsed text).
             owner_text = " ".join(newest["text"].split())
             bits.append(
-                f"owner's last message ({session_continuity.age_words(newest['ts'])}): "
-                f"«{session_continuity._clean(owner_text, 160)}»"
+                f"owner's last message ({owner_message.age_words(newest['ts'])}): "
+                f"«{owner_message.quote(owner_text, 160)}»"
             )
     except Exception as exc:  # noqa: BLE001 -- a broken message must never silence the nudge
         state.log_line("dispatch", f"keep-going: owner message unavailable: {exc!r}")
