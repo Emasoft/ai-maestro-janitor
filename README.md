@@ -68,7 +68,7 @@ Since v0.50.0 the same plugin detects at runtime whether it is running inside an
 [ai-maestro](https://github.com/Emasoft/ai-maestro) harness agent and switches to a
 **thin** mode there: the per-workdir detectors keep running, but the plugin spawns **no
 global daemon** and performs **no writes outside the agent's own project** — session
-continuity (rate-limit resume, compaction resume) is delegated to the ai-maestro server,
+continuity (rate-limit resume) is delegated to the ai-maestro server,
 which acts as the daemon for its agents. Outside the harness nothing changes (full mode,
 as described above). A standalone janitor daemon on the same machine detects
 server-managed agents and leaves them strictly alone, and machine-wide once-only chores
@@ -285,39 +285,12 @@ read directly by the daemon — set them in your project's
   CLAUDE_PLUGIN_OPTION_PKG_MANAGER_HOOK_ALLOW_USER_OVERRIDE=true to confirm
   per call, or raise CLAUDE_PLUGIN_OPTION_PKG_MANAGER_MIN_RELEASE_AGE_MINUTES
   if the threshold is wrong.`
-- **Context-compact watchdog** — `PreToolUse` `pre-tool-context-usage.py` +
-  `PostCompact` `post-compact-resume.py` (DEFAULT-ON; `context_watchdog_enabled =
-  true`). Claude Code's native auto-compact is unreliable on the 1M window —
-  sessions run past the threshold, sometimes to ~999k where `/compact` itself
-  can no longer run (forcing a total-loss `/clear`). The watchdog puts the
-  agent in the loop instead, as a four-stage cycle:
-  - **Producer** — your statusline writes the live context % to a project-local
-    `<project>/.claude/janitor/context-usage.<session>.json` (throttled ≤ 1/10 s).
-  - **Consumer** — `pre-tool-context-usage` (`PreToolUse`, all tools) reads that
-    snapshot and injects `Context window: NN% …` into the agent's context before
-    every tool call. In its advisory tier it emits **no `permissionDecision`**, so
-    the tool's normal permission flow is untouched: at/above `context_compact_suggest_pct`
-    (default 60) it appends a nudge to run `/janitor-compact-context`. Near the cap
-    (at/above `context_hardstop_pct`, default 85, gated by `context_autocompact_enabled`)
-    it switches to **enforcement** — it queues the compaction itself and **denies** the
-    tool call so the turn ends cleanly for `/compact`, after which `post-compact-resume`
-    continues at a reduced context. Fail-open: no automatable terminal or any error
-    degrades back to the advisory, never a stuck deny.
-  - **Trigger** — the agent invokes `/janitor-compact-context`, which records a
-    one-shot resume directive then fires a detached ESC→`/compact` at ONLY its
-    own iTerm pane (matched by `$ITERM_SESSION_ID` UUID — never other panes; the
-    UUID is strictly validated before it reaches `osascript`).
-  - **Resume** — `post-compact-resume` (`PostCompact`) reads the directive and
-    writes `resume-after-compact.flag`; the next heartbeat emits
-    `[janitor-resume] …continue TRDD-xxxx…` and the agent resumes the work.
-
-  This closes the loop so an unattended overnight session compacts itself before
-  the wall and resumes — instead of stalling idle. **Off by default** (the
-  consumer fires on every tool call). The self-trigger is iTerm-only; outside
-  iTerm the skill still records the resume directive and asks you to run
-  `/compact`. Note: two sessions sharing the *exact same* working directory
-  share the resume flag (worktrees are already isolated); the per-session
-  context snapshot is always session-keyed.
+- **Compaction** — Claude Code's own auto-compact, unchanged. Since 3.10.0 the janitor
+  no longer compacts, clears, hands off or resumes after a compaction: that machinery
+  (the context watchdog, the PreCompact/PostCompact hooks, the idle and cold-cache
+  clears, `/janitor-compact-context`, `/janitor-write-handoff`) was removed
+  (TRDD-5AFVXQKS). `[janitor-resume]` remains for rate-limit recovery and the
+  keep-going nudge.
 
 ### Secret shield (vendored, not active yet)
 
@@ -439,27 +412,8 @@ with `CLAUDE_PLUGIN_OPTION_SECURITY_AGENT_HINT=false`.
   `/reports_dev/` gitignored and `/reports/` NOT gitignored, plugin.json valid) and prints
   a unicode-bordered table with fix hints for any failures. Read-only —
   safe to run during any session, including paused or disarmed.
-- `/janitor-compact-context` — agent-invocable Jev compaction, on demand: the
-  same `/clear` + Jev-compacted-context-injection chain the janitor's automatic
-  levers fire on their own schedule (TRDD-RAEGS1D5), triggered right now instead
-  of waiting. Backed by `scripts/external_handoff_clear.py`; the janitor no
-  longer types `/compact` at all, so this skill has no `--hard`/`--handoff`
-  modes — see the skill's own SKILL.md.
-- `/janitor-write-handoff` — writes a rich session handoff to
-  `<project>/.janitor/state/agent-handoff-<session>-<ts>-<pid>.md` (the semantic
-  layer — the plan, the next concrete action, the traps already hit) that
-  COMPLEMENTS the always-on, zero-cost `pre-compact-handoff.py` mechanical handoff.
-  It is composed OUT OF PROCESS by `scripts/compose_agent_handoff.py` through the
-  `llm-ext` CLI, at zero model cost — the model authors none of it (owner directive
-  2026-09-03). The fixed `agent-handoff.md` path is retired: it had several
-  independent writers and no coordination, so one silently destroyed another
-  (TRDD-5RXBI65T). Usually run by
-  `/janitor-compact-context --handoff` (which passes `--then-compact`, so the skill
-  chains to `/compact` when done); a bare `/janitor-write-handoff` writes the
-  handoff and stops. Opt-in because authoring it costs tokens — reserve it for
-  delicate junctures.
-- `/janitor-reload-plugins` — agent-invocable `/reload-plugins --force` trigger
-  (the analogue of `/janitor-compact-context` for reloads). Types a detached
+- `/janitor-reload-plugins` — agent-invocable `/reload-plugins --force` trigger.
+  Types a detached
   `/reload-plugins --force` at this session's own iTerm pane (same
   `$ITERM_SESSION_ID` UUID matching, strictly validated) so the running session
   picks up freshly auto-updated PLUGIN hooks/skills without the human typing the
@@ -931,10 +885,6 @@ scope) directly.
 | `pkg_manager_hook_allow_user_override` | false | When false (default), the `pre-tool-pkg-guard` hook hard-denies every detected bypass. When true, it downgrades to `ask` — per-call user confirmation instead of a block. Every block is logged regardless to `<global-state>/pkg-manager-guard.log`. |
 | `pkg_manager_policy_enabled` | true | When true (default), the `package-manager-policy` detector scans the project's package-manager config for missing or weak safety knobs and flags when no install-time malware firewall is on PATH. |
 | `pkg_manager_policy_interval` | 21600 | Min seconds between `package-manager-policy` scans. 6 h by default — package-manager config rarely changes, and the detector content-hashes the files anyway so an unchanged-config fire costs only file stats. |
-| `context_watchdog_enabled` | true | When true (DEFAULT), the `pre-tool-context-usage` `PreToolUse` hook fires on EVERY tool call and guards the per-turn context-size token bleed (every turn re-reads the WHOLE context, so a session near the 1M cap burns ~its size per turn). It reads the live occupancy from the statusline snapshot, or falls back to the transcript's latest assistant input+cache occupancy over `context_window_tokens`. Two-tiered. ADVISORY (at/above `context_compact_suggest_pct`, default 60): a `/janitor-compact-context` nudge via `additionalContext` with no `permissionDecision`, so the tool flow is untouched. ENFORCEMENT (at/above `context_hardstop_pct`, default 85, gated by `context_autocompact_enabled`): queues the compaction itself and DENIES the tool call so the turn ends cleanly for `/compact`, then `post-compact-resume` continues at a reduced context. Fail-open everywhere (no terminal or any error degrades to the advisory, never a stuck deny). DEFAULT-ON because the bleed it prevents cost a month of tokens; set false to disable both tiers, or `context_autocompact_enabled=false` to keep only the advisory. |
-| `context_compact_suggest_pct` | 60 | Context-window usage % at/above which the watchdog's `PreToolUse` hook appends a suggestion to run `/janitor-compact-context`. Default 60 leaves ~40% headroom so `/compact` can still run (wait too long — e.g. to ~999k on the 1M window — and `/compact` itself fails). Only consulted when `context_watchdog_enabled` is true. This is the soft WARN level; the hard ENFORCE level is `context_hardstop_pct`. |
-| `context_hardstop_pct` | 85 | Context-window % at/above which the ENFORCEMENT tier queues a compaction on this pane and DENIES the tool call so the turn ends cleanly for `/compact` (then `post-compact-resume` continues at reduced context). 85 is high enough to be rare, low enough that `/compact` still succeeds. Gated by `context_autocompact_enabled`; fires at most once per episode (180s dedupe) and ONLY when a compaction can actually be queued (iTerm/tmux); otherwise it degrades to the advisory, never a stuck deny. Set 0 to disable enforcement by threshold. |
-| `context_autocompact_enabled` | true | When true (default), the ENFORCEMENT tier is active (auto-compact + deny at/above `context_hardstop_pct`). When false, the guard is advisory-only: it still nudges at `context_compact_suggest_pct` but NEVER denies a tool call. Set false to never let the guard interrupt a turn. |
 | `context_window_tokens` | 1000000 | The window size used to compute the usage % from the TRANSCRIPT fallback (no statusline snapshot). Default 1000000. Ignored when the statusline snapshot is present (it carries the real window). Set to your model's window if you run a non-1M context and rely on the transcript fallback. |
 | `secret_shield_enabled` | true | Hide API keys, tokens, private keys and passwords in known formats in tool output before Claude or the session transcript sees them. Not active yet: see [Secret shield](#secret-shield-vendored-not-active-yet). |
 | `secret_shield_block_files` | false | Also refuse Read, Edit, Write and NotebookEdit on files that usually hold secrets (`.env`, `*.pem`, `id_rsa`, `~/.aws/credentials`, `.npmrc`). `.env.example` and similar stay readable. Bash can still read these files, so this is not complete protection. |
