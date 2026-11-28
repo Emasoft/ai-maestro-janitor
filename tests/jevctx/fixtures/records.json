@@ -1,5 +1,0 @@
-[
-  {"id": 1, "name": "alpha", "status": "active"},
-  {"id": 2, "name": "beta", "status": "suspended"},
-  {"id": 3, "name": "gamma", "status": "active"}
-]

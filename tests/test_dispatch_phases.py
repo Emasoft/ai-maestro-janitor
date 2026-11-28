@@ -303,31 +303,6 @@ def test_phase_plugin_reload_per_project_no_starvation(env_isolation: dict) -> N
 # ---------- Phase 1.6: the reload never reads the context size (TRDD-5AFVXQKS) ------------
 
 
-def test_phase_plugin_reload_emits_without_reading_the_context_size(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The former context-size guard logged a warning above a token threshold and then emitted
-    anyway; it went away with the shrink-before-reload chain (TRDD-5AFVXQKS). The phase must
-    emit on the first fire without touching the transcript reader at all, so a reader that
-    raises (or reports a near-wall context) changes nothing."""
-    dispatch = _import_dispatch()
-    import cold_cache_compact
-    import global_state as gs
-    import state
-
-    def _must_not_be_called(*_a, **_k):
-        raise AssertionError("the reload phase must not read the context size")
-
-    gs.init_global_state()
-    gs.set_reload_flag("plugin@mp")
-    monkeypatch.setattr(cold_cache_compact, "context_tokens_for", _must_not_be_called)
-    monkeypatch.setattr(cold_cache_compact, "newest_transcript", _must_not_be_called)
-
-    out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", f"the reload must emit on the first fire, got {out!r}"
-    assert (state.state_dir() / "reload-acked.ts").is_file(), "an emitted fire must advance the per-project ack"
-
-
 # ---------- Phase 1.61: reload relevance gate (janitor#290 §2, TRDD-38PB1B86) ----------
 
 
@@ -3058,32 +3033,6 @@ def test_main_stamps_fire_time_even_on_the_earliest_early_return(
 # --------------------------------------------------------------------------- #
 # Idle handoff-and-clear — the phase FIRES the command, it does not ask for it
 # --------------------------------------------------------------------------- #
-
-
-def test_cadence_active_waiting_vetoes_on_a_pending_recovery_flag(env_isolation: dict) -> None:
-    """Card 1 item 5 (TRDD-L32WC0H7; owner: "beware of ... truncating other operations, like
-    resuming after api error or model expired time limit window"). `_cadence_active_waiting`
-    reads the post-consumption `last-resume.ts` stamp, but the external-clear watcher borrows it
-    from a SEPARATE process with no phase-order guarantee, so the PENDING rate-limit flag must
-    veto directly too.
-
-    TRDD-5AFVXQKS: `resume-after-compact.flag` and `resume-after-clear.flag` no longer veto —
-    the compact and clear resume machinery that wrote them is gone, so a leftover file must
-    not hold a session "actively waiting" forever."""
-    dispatch = _import_dispatch()
-    sd = dispatch.state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    now = int(time.time())
-    assert dispatch._cadence_active_waiting(sd, now) is False, "nothing pending -> not waiting"
-    flag = sd / "rate-limited.flag"
-    flag.write_text("x", encoding="utf-8")
-    assert dispatch._cadence_active_waiting(sd, now) is True, "rate-limited.flag must veto"
-    flag.unlink()
-    for flag_name in ("resume-after-compact.flag", "resume-after-clear.flag"):
-        leftover = sd / flag_name
-        leftover.write_text("x", encoding="utf-8")
-        assert dispatch._cadence_active_waiting(sd, now) is False, f"{flag_name} must no longer veto"
-        leftover.unlink()
 
 
 def test_a_non_executable_detector_is_FIXED_not_reported(tmp_path, monkeypatch):

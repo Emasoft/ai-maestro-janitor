@@ -1,5 +1,0 @@
-{
-  "database": {"host": "db.internal", "port": 5432},
-  "cache": {"ttl": 300},
-  "features": ["a", "b", "c"]
-}

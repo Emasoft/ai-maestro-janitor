@@ -859,64 +859,16 @@ def test_pending_external_excludes_only_janitor_agents(iso) -> None:
     assert len(pa.pending(now=1000)) == 3  # pending() itself is unchanged (resume still lists all)
 
 
-def test_cadence_probe_ignores_a_lone_janitor_memory_agent(iso) -> None:
-    """THE fix (TRDD-CI6ZTNB9): with a janitor memory agent in flight and NO other
-    FAST signal, the session is NOT active-waiting → no promotion to FAST → no re-arm
-    churn. Removing the filter (counting the janitor agent) fails this test.
-
-    Seed at wall-clock now: the dispatch counters call `pending()` with the real
-    clock, so an ancient ts=1000 entry would be swept by the 7-day age gate."""
-    state, pa = iso["state"], iso["pa"]
-    now = int(time.time())
-    pa.add("mem-1", "janitor-memory-subconscious-agent", now=now)
-    dispatch = _import_dispatch()
-    assert dispatch._fresh_external_agent_count(now) == 0
-    assert dispatch._pending_agent_count() == 1  # the resume path still sees it
-    assert dispatch._cadence_active_waiting(state.state_dir(), now) is False
-
-
-def test_cadence_probe_still_flips_for_a_user_agent(iso) -> None:
-    """The opposite failure guard (DERIVED task 3): a USER-spawned background agent
-    IS a time-sensitive wait, so it must still promote the tier to FAST."""
-    state, pa = iso["state"], iso["pa"]
-    now = int(time.time())
-    pa.add("user-fork", "a real background task", now=now)
-    dispatch = _import_dispatch()
-    assert dispatch._fresh_external_agent_count(now) == 1
-    assert dispatch._cadence_active_waiting(state.state_dir(), now) is True
-
-
-def test_cadence_probe_ignores_a_long_dead_agent(iso) -> None:
-    """A STALE manifest entry must NOT pin the FAST tier. Nothing clears an entry except
-    the 7-day sweep — the documented SubagentStop payload has no agent_id — so before the
-    age bound a single agent that died mid-run held the session at `*/5` for a WEEK.
-
-    Measured 2026-08-04: 12 workflow-subagents spawned two days earlier kept this session
-    FAST for 111 consecutive fires (~12 no-op wake-ups/hour re-reading a 180k context)
-    until the window-burn-rate alarm named the host as the fleet's top consumer at 2.6x
-    linear pace.
-
-    UPDATED (janitor#253): a `dead-fork` this old has also NEVER been nudged (only
-    `directive_lines()` — the rate-limit/compact resume phases — spends a nudge; the
-    `_pending_agent_count()` probe used by the cadence controller never does). Before
-    #253 that meant a never-surfaced ghost rode the full 7-day MAX_AGE_S backstop,
-    costing a turn per heartbeat fire the whole time — the exact defect #253 fixes. It
-    is now correctly swept by UNNUDGED_MAX_AGE_S well before this test's 2-day mark, so
-    the resume path no longer lists it either."""
-    state, pa = iso["state"], iso["pa"]
+def test_a_long_dead_never_nudged_agent_is_swept_from_the_resume_listing(iso) -> None:
+    """janitor#253: a background agent that died two days ago and was never nudged is swept by
+    UNNUDGED_MAX_AGE_S, well before the 7-day MAX_AGE_S backstop, so the resume listing no longer
+    names a ghost that would cost a turn per heartbeat fire. (The cadence probe this test also
+    covered went with TRDD-5AFVXQKS.)"""
+    pa = iso["pa"]
     now = int(time.time())
     pa.add("dead-fork", "a background task that died", now=now - 2 * 24 * 3600)
     dispatch = _import_dispatch()
-    assert dispatch._fresh_external_agent_count(now) == 0
-    assert dispatch._cadence_active_waiting(state.state_dir(), now) is False, (
-        "a two-day-dead agent still pins FAST — the idle-burn defect is back"
-    )
-    # ...and it is no longer listed: a never-nudged ghost this old is swept (#253).
     assert dispatch._pending_agent_count() == 0
-    # Boundary, so the window cannot be silently widened.
-    pa.add("fresh-fork", "a live background task", now=now - (dispatch._RESUME_RECENCY_WINDOW_S - 60))
-    assert dispatch._fresh_external_agent_count(now) == 1
-    assert dispatch._cadence_active_waiting(state.state_dir(), now) is True
 
 
 # ---------- respawn recovery (resume-first, respawn-fallback) -----------------

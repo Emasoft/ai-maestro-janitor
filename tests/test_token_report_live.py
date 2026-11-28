@@ -370,59 +370,6 @@ def test_live_json_no_prediction_when_env_unset(tmp_path: Path) -> None:
     assert json.loads(r.stdout)["compact_prediction"] is None
 
 
-# ---------- pre-tool-context-usage.py PREPARE tier (C1) ----------------------
-
-_HOOK = _PROJECT_ROOT / "scripts" / "hooks" / "pre-tool-context-usage.py"
-assert _HOOK.is_file(), f"hook not found at {_HOOK}"
-
-_HOOK_ENV_KEYS = (
-    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
-    "CLAUDE_PLUGIN_OPTION_COMPACT_SUMMARY_TOKENS",
-    "CLAUDE_PLUGIN_OPTION_CONTEXT_PREPARE_TOKENS",
-    "CLAUDE_PLUGIN_OPTION_CONTEXT_COMPACT_SUGGEST_PCT",
-    "CLAUDE_PLUGIN_OPTION_CONTEXT_HARDSTOP_PCT",
-    "CLAUDE_PLUGIN_OPTION_CONTEXT_WATCHDOG_ENABLED",
-    "CLAUDE_PLUGIN_OPTION_CONTEXT_AUTOCOMPACT_ENABLED",
-)
-
-
-def _run_context_hook(env: dict[str, str], payload: dict) -> subprocess.CompletedProcess[str]:
-    full_env = os.environ.copy()
-    for k in _HOOK_ENV_KEYS:  # hermetic vs the dev's real context-watchdog tuning
-        full_env.pop(k, None)
-    full_env.update(env)
-    return subprocess.run(
-        [sys.executable, str(_HOOK)],
-        input=json.dumps(payload),
-        env=full_env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-
-
-def _snapshot_only(proj: Path, sid: str, *, pct: int, tokens: int) -> None:
-    snapdir = proj / ".claude" / "janitor"
-    snapdir.mkdir(parents=True)
-    (snapdir / f"context-usage.{sid}.json").write_text(json.dumps({"pct": pct, "tokens": tokens, "window": 1_000_000, "ts": 10_000_000_000}), encoding="utf-8")
-
-
-def test_context_hook_prepare_fires_in_zone(tmp_path: Path) -> None:
-    """Within CONTEXT_PREPARE_TOKENS of the predicted auto-compact point, the hook emits the
-    PREPARE alert (TRDD-TKNSTP82 C1)."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    sid = "hook-1"
-    _snapshot_only(proj, sid, pct=64, tokens=640_000)  # until = 666000 - 640000 = 26000 <= 30000
-    r = _run_context_hook(
-        {"CLAUDE_PROJECT_DIR": str(proj), "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "700000"},
-        {"session_id": sid, "cwd": str(proj), "transcript_path": ""},
-    )
-    assert r.returncode == 0
-    ctx = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert "PREPARE for auto-compact" in ctx
-
-
 # ---------- Deliverable 1: the weekly heartbeat-cost rollup (TRDD-ZCODD6YS) --------
 
 
@@ -497,20 +444,6 @@ def test_report_heartbeat_week_json_fields(tmp_path: Path) -> None:
     data = json.loads(r.stdout)
     assert data["heartbeat_7d_weighted"] == 1000, "beats only"
     assert data["heartbeat_7d_usd"] is None
-
-
-def test_context_hook_prepare_silent_out_of_zone(tmp_path: Path) -> None:
-    """Well before the auto-compact point (and below the % advisory band), no PREPARE alert."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    sid = "hook-2"
-    _snapshot_only(proj, sid, pct=50, tokens=500_000)  # until = 166000 > 30000; pct 50 < suggest 60
-    r = _run_context_hook(
-        {"CLAUDE_PROJECT_DIR": str(proj), "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "700000"},
-        {"session_id": sid, "cwd": str(proj), "transcript_path": ""},
-    )
-    assert r.returncode == 0
-    assert "PREPARE" not in r.stdout
 
 
 def test_live_row_names_the_sample_age() -> None:

@@ -397,52 +397,6 @@ def test_terminal_pane_key_namespaces_by_source_and_sanitizes():
     assert state.terminal_pane_key({"TMUX_PANE": "%3"}) != state.terminal_pane_key({"KITTY_WINDOW_ID": "3"})
 
 
-def test_clear_sidecar_writer_and_reader_compute_the_same_pane_key():
-    """TRDD-RAEGS1D5 card 5: the clear-chain writers -- `clear_trigger.spawn_shrink_chain`
-    (`terminal_trigger.self_terminal(os.environ)`) and `external_handoff_clear.py`
-    (`external_clear.terminal_from_record(fleet_restart.recorded_terminal(...))`) -- and the
-    fresh-session readers (`on-session-start-post-clear-compact.py`, `on-session-start.py`,
-    `summarize_previous_session.py`, all `pane_key_from_terminal(self_terminal(os.environ))`)
-    must resolve the SAME sidecar name for the same pane, through `pane_key_from_terminal` on
-    every side."""
-    import terminal_trigger
-    from external_clear import terminal_from_record
-
-    # iTerm: reader and writer 2 must agree, from a raw w0t1p0:-prefixed env var / fleet record.
-    uuid = "04F9A16F-04B3-42A0-9B20-C1E08CFE1D36"
-    raw = f"w0t1p0:{uuid}"
-    reader_key = state.pane_key_from_terminal(
-        terminal_trigger.self_terminal({"ITERM_SESSION_ID": raw})
-    )
-    writer2_key = state.pane_key_from_terminal(terminal_from_record({"iterm_session_id": raw}))
-    assert reader_key == writer2_key == f"iterm-{uuid}"
-
-    # tmux inside iTerm: both writer 2 and the reader prefer tmux when both ids are present.
-    reader_key_tmux = state.pane_key_from_terminal(
-        terminal_trigger.self_terminal({"TMUX_PANE": "%3", "ITERM_SESSION_ID": raw})
-    )
-    writer2_key_tmux = state.pane_key_from_terminal(
-        terminal_from_record({"tmux_pane": "%3", "iterm_session_id": raw})
-    )
-    assert reader_key_tmux == writer2_key_tmux == "tmux-3"
-
-    # Hand-built dict normalisation: a raw and an already-stripped session_id yield one key --
-    # the defence for a dict built elsewhere that has not gone through self_terminal/
-    # terminal_from_record and so may still carry the raw prefix.
-    assert (
-        state.pane_key_from_terminal({"kind": "iterm", "session_id": raw})
-        == state.pane_key_from_terminal({"kind": "iterm", "session_id": uuid})
-        == f"iterm-{uuid}"
-    )
-
-    # Unknown/unresolvable terminal, or a missing/empty dict, -> None (matches
-    # `terminal_pane_key`s own "no per-pane id" contract) — never a half-built key.
-    assert state.pane_key_from_terminal({"kind": "unknown"}) is None
-    assert state.pane_key_from_terminal(None) is None
-    assert state.pane_key_from_terminal({}) is None
-    assert state.pane_key_from_terminal({"kind": "tmux", "pane": ""}) is None
-
-
 def test_genuine_prompt_writes_per_pane_breadcrumb(tmp_path):
     """A genuine prompt with a pane id stamps BOTH the global breadcrumb AND this pane's own file."""
     home = tmp_path / "home"

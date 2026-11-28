@@ -113,7 +113,7 @@ def test_every_walking_detector_is_classified() -> None:
         "memory-librarian.py", "trdd-drift.py", "trdd-reminder.py",
         "trdd-state-reconciliation.py", "memgrep-index-health.py", "wikimem-syntax.py",
         "memorize-nudge.py", "project-map-drift.py", "why-in-commits.py",
-        "orphaned-resume-flag.py", "ticket-dispatch.py", "mcp-rugpull.py",
+        "ticket-dispatch.py", "mcp-rugpull.py",
         "workflow-security.py", "provenance-audit.py", "package-manager-policy.py",
         "project-memory-tracked.py",
         # hook-timeout-scan.py glob()s the session-transcript folder under ~/.claude/projects —

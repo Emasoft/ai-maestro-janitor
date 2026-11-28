@@ -59,12 +59,6 @@ def test_trdd_state_hook_matches_v2_columns(tmp_path: Path) -> None:
     assert "TRDD-20260518_000000+0200-cccc3333-done.md" not in picked  # terminal skipped
 
 
-def test_post_compact_resume_preserves_id_case() -> None:
-    """The newest-TRDD fallback must not lowercase v2 UPPERCASE base36 ids."""
-    text = (_ROOT / "scripts" / "hooks" / "post-compact-resume.py").read_text(encoding="utf-8")
-    assert "m.group(1).lower()" not in text
-
-
 def test_map_drift_detector_confirms_with_structure_hash() -> None:
     """A digest mismatch alone must not nudge — the structure probe gates it."""
     text = (_ROOT / "scripts" / "detectors" / "project-map-drift.py").read_text(encoding="utf-8")

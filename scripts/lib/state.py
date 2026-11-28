@@ -71,15 +71,13 @@ RATE_LIMITED_FLAG = "rate-limited.flag"
 # not swallowed) — TRDD-X07E7HTN, D1 v1.
 RATE_LIMITED_SINCE_FILE = "rate-limited-since.ts"
 
-# Daemon-owned rate-limit RESUME wake (TRDD-X07E7HTN, D1 v1). The name lives HERE
-# (SSOT) because it is a CONTRACT spanning two processes: the DAEMON (writer,
-# daemon._resume_wake_pass) stamps DAEMON_WAKE_COVERED_FILE = now each beat it is
-# covering an injectable, rate-limited pane's resume; dispatch (reader,
-# _daemon_wake_covered_fresh) reads it as the MF4 handshake proof that the pane's
-# resume is daemon-covered, so the rate-limit window may demote off the FAST cron.
-# ABSENT/STALE ⇒ un-injectable / never-scanned / #J / feature-off ⇒ the cron stays the
-# trigger (the safe default). DAEMON_RESUME_WAKE_FILE is the daemon's own once-per-window
-# inject dedupe (never read by dispatch).
+# Daemon-owned rate-limit RESUME wake (TRDD-X07E7HTN, D1 v1). The names live HERE (SSOT)
+# because they are a CONTRACT between the daemon and the heartbeat: the DAEMON (writer,
+# daemon._resume_wake_pass) stamps DAEMON_WAKE_COVERED_FILE = now each beat it covers an
+# injectable, rate-limited pane's resume. Its one reader, dispatch's active-waiting probe,
+# went with TRDD-5AFVXQKS, so nothing reads the stamp now; retiring the write is a follow-up
+# recorded on that card. DAEMON_RESUME_WAKE_FILE is the daemon's own once-per-window inject
+# dedupe (never read by dispatch).
 DAEMON_WAKE_COVERED_FILE = "daemon-wake-covered.ts"
 DAEMON_RESUME_WAKE_FILE = "daemon-resume-wake.ts"
 # daemon._rotation_esc_pass's once-per-rotation dedupe: holds the rotation epoch whose ESC

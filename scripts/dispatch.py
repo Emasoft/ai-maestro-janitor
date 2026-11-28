@@ -1890,48 +1890,11 @@ def _pending_agent_count() -> int:
     corpse is still worth naming, which is exactly why this count must not drive the
     cadence). An entry a session deliberately `TaskStop`-killed is excluded (TRDD-PGN5XSHA
     — a corpse is worth naming, a decision the session just made is not).
-    The CADENCE probe uses `_fresh_external_agent_count` instead (TRDD-CI6ZTNB9)."""
+    """
     try:
         import pending_agents  # noqa: PLC0415 - lazy: fail-open when lib is absent
 
         return len(pending_agents.load_pending())
-    except Exception:  # noqa: BLE001
-        return 0
-
-
-def _fresh_external_agent_count(now: int, state_dir: Path | None = None) -> int:
-    """Background agents that are EXTERNAL and RECENT — the count the cadence FAST
-    probe must use.
-
-    EXTERNAL (TRDD-CI6ZTNB9 / issue #89): a janitor-spawned memory/security agent is
-    housekeeping the janitor queued, not a time-sensitive wait. Counting it makes the
-    controller react to a signal it produces — two wasted re-arm turns per memory
-    chore. A USER-spawned background agent still counts.
-
-    RECENT (2026-08-04): reported within `_RESUME_RECENCY_WINDOW_S`. Without the age
-    bound a DEAD agent is indistinguishable from a working one for a full week,
-    because nothing clears a manifest entry except the 7-day sweep — see
-    `_cadence_active_waiting` for the measurement that forced this.
-
-    Fail-open 0 — a controller that cannot read the manifest must fall back to the
-    CHEAP tier, never pin the expensive one.
-
-    `state_dir` pins WHOSE manifest is counted. None = the ambient session (the
-    in-session cadence controller counting its own agents — the original consumer).
-    A caller judging a DIFFERENT project (the external-clear watcher, the future
-    daemon fleet walk) must pass that project's state dir: the ambient default here
-    let THIS session's in-flight review-workflow agents flip an unrelated fixture
-    project's clear verdict to active-waiting and block a release at the test gate
-    (2026-08-08). The resume/directive branches of `_cadence_active_waiting` always
-    took `sd` — this count was the one branch that ignored it."""
-    try:
-        import pending_agents  # noqa: PLC0415 - lazy: fail-open when lib is absent
-
-        return sum(
-            1
-            for e in pending_agents.pending_external(now, state_dir=state_dir)
-            if 0 <= now - int(e.get("ts", 0)) < _RESUME_RECENCY_WINDOW_S
-        )
     except Exception:  # noqa: BLE001
         return 0
 
@@ -4343,9 +4306,8 @@ def _phase_user_presence_breadcrumb() -> None:
 
 
 _LAST_RESUME_FILE = "last-resume.ts"
-# A session that emitted a [janitor-resume] cue within this window counts as
-# ACTIVELY WAITING (`_active_waiting_signal`) and its keep-going nudge is de-duplicated
-# against the cue (`_keep_going_muted_by_recent_resume`). The stamp, not the flag, is what
+# A session that emitted a [janitor-resume] cue within this window has its keep-going nudge
+# de-duplicated against the cue (`_keep_going_muted_by_recent_resume`). The stamp, not the flag, is what
 # survives: the rate-limit phase UNLINKS its flag and early-returns from main() in the same
 # fire (TRDD-5AFVXQKS removed the compact and clear resume phases that used to share this).
 # A post-resume session doing unattended work writes no user-presence breadcrumb, so without
@@ -4353,161 +4315,9 @@ _LAST_RESUME_FILE = "last-resume.ts"
 _RESUME_RECENCY_WINDOW_S = 1800  # 30 min
 
 
-def _daemon_wake_coverage_window_s() -> int:
-    """How fresh `daemon-wake-covered.ts` must be to authorize a rate-limit demotion (MF4).
-
-    The daemon re-stamps it EVERY liveness beat while it is covering an injectable, rate-limited
-    pane's resume, so freshness must track that beat period: 3× tolerates two missed daemon
-    beats before a covered session falls back to FAST. Reads the SAME knob the daemon's beat
-    period uses, so the reader (this cadence phase) and the writer (the daemon) can never
-    disagree about how long a stamp stays 'fresh'."""
-    interval = state.coerce_int(
-        os.environ.get("CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_LIVENESS_INTERVAL"), 120
-    )
-    return max(60, 3 * interval)
-
-
-def _daemon_wake_covered_fresh(sd: Path, now: int) -> bool:
-    """True iff the daemon recently PROVED it can wake THIS pane's rate-limit resume for free
-    (MF4, TRDD-X07E7HTN, D1 v1). A fresh `daemon-wake-covered.ts` means the daemon injected
-    `/janitor-resume` into this pane within the coverage window, so the paid FAST poll is
-    redundant and the rate-limit window may demote. STALE/ABSENT ⇒ un-injectable / never-scanned
-    / #J harness / feature-off ⇒ keep FAST (the cron stays the trigger — the safe default).
-
-    Gated on the SAME DEFAULT-OFF opt-in the daemon writes the stamp under, so a leftover stamp
-    can never demote a session while the feature is disabled: the default strictly preserves
-    today's cron-owned FAST-poll behavior."""
-    if not state.is_truthy_env("CLAUDE_PLUGIN_OPTION_DAEMON_RATELIMIT_WAKE_ENABLED", False):
-        return False
-    covered = state.read_int_state(sd / state.DAEMON_WAKE_COVERED_FILE, 0)
-    return covered > 0 and 0 <= now - covered < _daemon_wake_coverage_window_s()
-
-
-def _active_waiting_signal(sd: Path, now: int) -> tuple[str, str] | None:
-    """The time-sensitive wait this session is in, if any: a pending resume recovery flag, a
-    RECENT resume cue (rate-limit), a pending directive resume, or in-flight
-    background agents. Fail-open (any read error -> the pending agents probe, itself fail-open).
-
-    Returns (kind, expiry_text) for the first signal that holds, or None. kind is one of
-    "recovery-flag" (no timer: clears when the resume is consumed), "resume-stamp",
-    "resume-directive" (both 30-minute windows) or "agents" (a count of fresh external
-    agents, never their ids). The expiry text is for diagnostics only and is a single token
-    with no spaces or commas, so a caller can embed `kind:expiry` in a key=value log line:
-    "<seconds>s" for the two windows, "on-consume" for the recovery flag, "<N>-running" for agents.
-
-    `now` governs the stamp comparisons only -- the directive's age is read from the real clock,
-    so this is not evaluable as-of an arbitrary time.
-
-    Formerly the FAST-tier signal for a since-removed dynamic-cadence controller
-    (TRDD-0QQX9H0G, retired by TRDD-BRHJHWW0 -- mid-session tier flips were re-arming the cron
-    on every flip, several times an hour). What survives is the boolean itself, for callers that
-    need "is this session waiting on something" (the idle-clear phase that used it was removed
-    by TRDD-5AFVXQKS; `external_handoff_clear` still imports it until that module goes). The
-    three signals below are all genuinely per-session.
-
-    The resume signal is the `last-resume.ts` STAMP, not the `rate-limited.flag` /
-    `resume-after-compact.flag` files: those are unlinked by their own phase, which
-    then early-returns from main() before either idle phase runs, so testing them here
-    would always read False. The stamp survives the flag, so the fire after a resume cue
-    still reads as actively-waiting.
-
-    MF4 handshake (TRDD-X07E7HTN, D1 v1): a fresh `daemon-wake-covered.ts` is the SOLE
-    condition that lets a rate-limit resume stop counting as active-waiting -- the daemon owns
-    the wake for free, so there is nothing left to poll for. It suppresses ONLY the resume-stamp
-    reason: the coverage stamp (not `active_waiting` itself) is what authorizes that, and the
-    directive / pending-agents reasons below still hold True on their own. Absent the feature
-    (or its stamp) this collapses to the exact pre-existing behavior.
-    """
-    try:
-        # RECOVERY GUARD, card 1 item 5 (TRDD-L32WC0H7; owner: "beware of ... truncating other
-        # operations, like resuming after api error or model expired time limit window").
-        # WHY only rate-limited.flag (TRDD-5AFVXQKS): this used to ask
-        # `external_clear.recovery_pending`, which also counted resume-after-compact.flag and
-        # resume-after-clear.flag. The compact and clear resume machinery is removed, so those
-        # two flags are never written any more; the rate-limit recovery flag is the only pending
-        # recovery left, and it must still read as "waiting" for a watcher in another process
-        # that can race the heartbeat.
-        if (sd / "rate-limited.flag").is_file():
-            return ("recovery-flag", "on-consume")
-        last_resume = state.read_int_state(sd / _LAST_RESUME_FILE, 0)
-        resume_recent = last_resume > 0 and 0 <= now - last_resume < _RESUME_RECENCY_WINDOW_S
-        if resume_recent and not _daemon_wake_covered_fresh(sd, now):
-            return ("resume-stamp", f"{last_resume + _RESUME_RECENCY_WINDOW_S - now}s")
-        # AGE-BOUNDED, like the resume stamp above -- and for the same reason, which this
-        # signal did not originally have. `resume-directive.txt` is unlinked by exactly ONE
-        # consumer, `post-compact-resume.py` ("one-shot per compact"). If that compaction
-        # never lands -- the soft `/compact` is only ENQUEUED, so a session that never ends
-        # its turn, or is restarted first, never runs it -- the pointer is never consumed and
-        # this branch pins the session to the FAST `*/5` tier FOREVER.
-        #
-        # Measured 2026-08-02: an idle session held FAST for 2.9 h on a directive written
-        # TWO DAYS earlier (Jul 31), which agentlensPro then reported as the fleet's #1
-        # IDLE_FLEET_KEEPWARM culprit inside a ~$200 window. 6x the fires, indefinitely,
-        # for a wait that ended two days ago.
-        #
-        # Bounding the CADENCE signal does NOT delete or ignore the file: the directive is
-        # still read as CONTENT by the resume phases and the nudge (dispatch.py:1712). Only
-        # its claim to mean "actively waiting RIGHT NOW" expires -- which is precisely the
-        # distinction the stamp already made and this branch conflated.
-        directive = sd / "resume-directive.txt"
-        if directive.is_file() and directive.stat().st_size > 0:
-            # Against `time.time()`, NOT the passed `now`: the branch above compares a RECORDED
-            # STAMP (caller's frame, correct), this compares a FILESYSTEM MTIME (not the caller's
-            # frame). A directive written after `now` was sampled is fresher than `now` knows, so
-            # `now - mtime` went negative and `0 <=` rejected the freshest possible signal --
-            # measured: reddened the 12-min suite, passed standalone in 2 s. A future-dated
-            # mtime (skew) still fails `0 <=`, which is deliberate; see TRDD-2640RYR5.
-            age = time.time() - directive.stat().st_mtime
-            if 0 <= age < _RESUME_RECENCY_WINDOW_S:
-                return ("resume-directive", f"{int(_RESUME_RECENCY_WINDOW_S - age)}s")
-    except OSError:
-        pass
-    # EXTERNAL agents only (TRDD-CI6ZTNB9): a janitor-spawned memory/security agent
-    # is housekeeping the janitor queued, not a time-sensitive wait -- counting it
-    # here would make this controller react to its own output and re-arm twice per
-    # memory chore. The resume/directive signals above are legitimate and unchanged;
-    # only this pending-agent term was self-perturbing.
-    #
-    # AGE-BOUNDED for exactly the reason the directive branch above is, which this
-    # branch was missing. A manifest entry CANNOT be cleared by SubagentStop -- the
-    # documented payload carries no `agent_id` (pinned by
-    # test_stop_hook_without_id_is_a_noop) -- so the only cleanup is the 7-day
-    # MAX_AGE_S sweep. An agent that died mid-run therefore keeps asserting "in
-    # flight" for a WEEK, and this branch turned that stale assertion into a FAST
-    # `*/5` pin for the same week.
-    #
-    # Measured 2026-08-04: 12 workflow-subagents spawned 2026-08-02 (none of whose
-    # SubagentStop fired) held this session at FAST for 111 consecutive fires -- ~12
-    # no-op wake-ups per hour re-reading a 180k context -- until the window-burn-rate
-    # alarm surfaced this host as the fleet's top consumer at 2.6x linear pace on the
-    # 7d window, projecting exhaustion 104h before reset.
-    #
-    # A genuinely in-flight agent still pins FAST: the bound is the SAME window the
-    # resume and directive branches use, and no polling cadence helps an agent that
-    # stopped reporting half a day ago. Like those branches this bounds only the
-    # CADENCE claim -- the entries are still listed by the nudge and still resumable.
-    # `sd` MUST flow through here: this predicate is borrowed by the external-clear
-    # watcher for OTHER projects, and an ambient manifest read leaks the calling
-    # session's agents into their verdicts (see _fresh_external_agent_count).
-    # Count only, never ids: the caller surfaces this text in a log line.
-    n_agents = _fresh_external_agent_count(now, sd)
-    return ("agents", f"{n_agents}-running") if n_agents > 0 else None
-
-
-def _cadence_active_waiting(sd: Path, now: int) -> bool:
-    """True iff this session is waiting on something time-sensitive: a RECENT resume cue
-    (rate-limit), a pending directive resume, or in-flight background agents.
-    Fail-open (any read error -> the pending agents probe, itself fail-open).
-
-    The boolean view of `_active_waiting_signal`, which owns the signals and their rationale.
-    Its only caller is `external_handoff_clear`, which TRDD-5AFVXQKS deletes in a later step.
-    """
-    return _active_waiting_signal(sd, now) is not None
-
-
 def _stamp_resume(sd: Path, now: int) -> None:
-    """Record that a [janitor-resume] cue was emitted now — the idle phases' only
-    view of a resume (see _cadence_active_waiting). Best-effort: a stamp failure must
+    """Record that a [janitor-resume] cue was emitted now, so the keep-going nudge can tell a
+    fresh resume from an idle session. Best-effort: a stamp failure must
     never break the resume cue itself, which is the survival-critical part."""
     try:
         state.atomic_write(sd / _LAST_RESUME_FILE, str(now))

@@ -22,25 +22,6 @@ import memory_scopes  # noqa: E402
 import user_mem_lib  # noqa: E402
 
 
-def _hook_uid_re(name: str) -> re.Pattern[str]:
-    """Extract _UID_RE from a hook module (hooks aren't importable as modules — dashed
-    names — so read the compiled pattern by executing just its definition line)."""
-    text = (Path(__file__).resolve().parent.parent / "scripts" / "hooks" / name).read_text(encoding="utf-8")
-    m = re.search(r"_UID_RE = re\.compile\(r\"(.+)\"\)", text)
-    assert m is not None, f"_UID_RE not found in {name}"
-    return re.compile(m.group(1))
-
-
-def test_compaction_hooks_match_base36_and_hex_trdd_ids() -> None:
-    """v2 UPPERCASE base36 ids AND legacy hex ids must both match in BOTH hooks."""
-    for hook in ("post-compact-resume.py", "pre-compact-handoff.py"):
-        pat = _hook_uid_re(hook)
-        m2 = pat.search("TRDD-20260702_162052+0200-0NRVNDSZ-window-aligned.md")
-        m1 = pat.search("TRDD-20260518_232400+0200-a58a02c4-maintainer-title.md")
-        assert m2 is not None and m2.group(1) == "0NRVNDSZ", hook
-        assert m1 is not None and m1.group(1) == "a58a02c4", hook
-
-
 def test_project_slug_dashes_every_non_alphanumeric() -> None:
     """The harness dashes dots and underscores too (verified on disk), not just '/'."""
     assert memory_scopes.project_slug("/Users/x/foo.bar/2.2.2") == "-Users-x-foo-bar-2-2-2"
