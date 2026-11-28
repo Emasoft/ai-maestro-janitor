@@ -2036,7 +2036,7 @@ def task_session_liveness(fleet: list | None = None) -> None:
             signature is unchanged, so a STEADY unreachable state is recorded once, not
             once per cooldown window."""
             sig = f"{outcome}:{rung or '-'}"
-            changed = _st.get("last_audit") != sig
+            changed = _st.get("last_audit") != sig  # ubs:ignore -- sig is an audit dedupe key "<outcome>:<rung>", not a secret
             # WHEN this signature first appeared — the field the duration is measured from.
             # Reset it whenever the signature CHANGES (a decline that flips shape is a fresh
             # situation and deserves a fresh clock) and carry it forward untouched otherwise.
@@ -2221,7 +2221,7 @@ def task_session_liveness(fleet: list | None = None) -> None:
                 f"session-liveness: {tag} AWAITING USER (unanswered tool_use at the "
                 f"transcript tail) — would {action}; leaving it for the human",
             )
-            if st.get("last_audit") != sig:
+            if st.get("last_audit") != sig:  # ubs:ignore -- sig is an audit dedupe key, not a secret
                 _audit(inst, "declined_awaiting_user", action, None)
             try:
                 notify.push(
