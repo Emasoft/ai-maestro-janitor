@@ -19,6 +19,7 @@ sys.path.insert(0, str(REPO / "scripts" / "lib"))
 
 import bg_launch  # noqa: E402
 import global_state  # noqa: E402
+from exe_path import exe  # noqa: E402
 
 FAKE_CLAUDE = """#!{python}
 import json, os, sys
@@ -37,7 +38,7 @@ sys.exit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
 
 
 def _git(repo: Path, *args: str) -> str:
-    out = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=True)
+    out = subprocess.run([exe("git"), "-C", str(repo), *args], capture_output=True, text=True, check=True)
     return out.stdout.strip()
 
 
@@ -228,5 +229,5 @@ def test_git_timeout_refuses_worktree(env: dict[str, Path], monkeypatch: pytest.
 def test_claude_bin_override_only_under_pytest(monkeypatch: pytest.MonkeyPatch) -> None:
     """JANITOR_CLAUDE_BIN is ignored outside pytest, so a user shell cannot redirect the launcher."""
     monkeypatch.delenv("PYTEST_CURRENT_TEST")
-    monkeypatch.setenv("JANITOR_CLAUDE_BIN", "/tmp/not-claude")
+    monkeypatch.setenv("JANITOR_CLAUDE_BIN", "/nonexistent/not-claude")
     assert bg_launch._claude_bin() == "claude"

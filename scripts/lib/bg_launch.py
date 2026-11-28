@@ -20,6 +20,7 @@ from pathlib import Path
 import global_state  # sibling in scripts/lib/; kill switch + global-state dir
 import launchd_keepalive  # sibling in scripts/lib/; data_dir() honors JANITOR_DATA_DIR
 from bg_session import ENV_VAR  # sibling in scripts/lib/; the recursion-guard env var
+from exe_path import exe  # sibling in scripts/lib/; resolves git on the call's own PATH (bandit B607)
 
 MAX_CONCURRENT = 2
 SESSION_PREFIX = "janitor-"
@@ -73,7 +74,7 @@ def _git(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         return subprocess.run(
-            ["git", "-C", str(project_root), *args],
+            [exe("git", env), "-C", str(project_root), *args],
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT_S,
