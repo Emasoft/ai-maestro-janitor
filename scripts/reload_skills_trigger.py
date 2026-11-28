@@ -12,8 +12,8 @@ skills/commands bundled INSIDE a plugin; a standalone skill or command dropped
 into `~/.claude/skills`, `.claude/skills`, `~/.claude/commands`, etc. (local /
 project / user scope, not part of any plugin) is picked up by `/reload-skills`
 instead. The Skill tool refuses built-in slash commands, so — exactly like the
-compact and reload triggers — the only working path is to type the command
-into this session's own pane.
+reload trigger — the only working path is to type the command into this session's
+own pane.
 
 Like the reload trigger there is NO resume directive: /reload-skills reloads standalone
 skills/commands in place and does NOT discard the conversation, so nothing needs to be
@@ -41,9 +41,6 @@ from pathlib import Path
 
 _SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_SCRIPTS / "lib"))
-sys.path.insert(0, str(_SCRIPTS))  # sibling triggers (clear_trigger) live here, not in lib/
-import clear_trigger  # noqa: E402  -- the verified /clear chain we reuse for --shrink
-import reload_shrink  # noqa: E402  -- the shrink POLICY, shared with reload_trigger
 import state  # noqa: E402  -- the skills-reload ack rollback (janitor#257)
 import terminal_trigger  # noqa: E402
 
@@ -86,20 +83,6 @@ def main() -> int:
         "a skills reload is rarely that urgent, so this is opt-in",
     )
     ap.add_argument(
-        "--shrink",
-        choices=reload_shrink.SHRINK_MODES,
-        default="auto",
-        help="shrink context (/clear + bootstrap) BEFORE reloading, so the cache-prefix "
-        "break lands on a near-floor context. auto (default) = only above the reload-guard "
-        "threshold; force = always; never = never. --hard implies never.",
-    )
-    ap.add_argument(
-        "--directive",
-        default="",
-        help="one-line resume pointer recorded for the post-clear auto-resume (shrink path "
-        "only; defaults to a pointer at the injected SessionStart handoff summary)",
-    )
-    ap.add_argument(
         "--dry-run",
         action="store_true",
         help="print the plan, but do NOT fire osascript (for tests)",
@@ -109,56 +92,6 @@ def main() -> int:
     # command ENQUEUES and runs at the turn boundary — no in-flight work is lost.
     esc_first = args.hard
 
-    # SHRINK-THEN-RELOAD — the same policy as reload_trigger, from the SAME module, because
-    # these two are documented siblings that must "keep the two in step" and had already
-    # drifted once (the plugins path grew a context guard; this one never had ANY, so a
-    # skills reload on a 500k session paid the full re-cache with nothing even deferring it).
-    #
-    # NOTE the evidence asymmetry, recorded rather than glossed: the cache-prefix break is
-    # MEASURED for /reload-plugins and only REASONED for /reload-skills (a skill's
-    # description is injected into the system prompt, so reloading the set mutates the
-    # cached prefix). `auto` bounds the cost of that inference being wrong — it only ever
-    # clears sessions already above the threshold, where a reload is expensive regardless.
-    # WHY (TRDD-8ZY3JU2H): the shrink gate measures THIS session's OWN transcript (from its
-    # CLAUDE_CODE_SESSION_ID), never the project's newest -- a big sibling session must not
-    # decide that this one gets `/clear`ed. Unknown session -> None -> ctx None -> `should_shrink`
-    # refuses in `auto` (the reload itself still runs); `--shrink force` is unchanged. The same
-    # path feeds the chain payload below, so gate and payload name one file.
-    own_transcript = clear_trigger.session_transcript_path()
-    ctx = reload_shrink.context_tokens(own_transcript) if args.shrink == "auto" else None
-    threshold = reload_shrink.shrink_threshold()
-    if reload_shrink.should_shrink(
-        args.shrink, context_tokens=ctx, threshold=threshold, hard=args.hard
-    ):
-        then = [RELOAD_SKILLS_CMD, *clear_trigger.BOOTSTRAP_CMDS]
-        if args.dry_run:
-            print(f"DRY_RUN would chain /clear then {' -> '.join(then)} (context={ctx})")
-            return 0
-        directive = args.directive.strip() or reload_shrink.resume_directive("Standalone skills")
-        spawned, why = clear_trigger.spawn_shrink_chain(
-            then=then,
-            directive=directive,
-            delay=args.delay,
-            settle_between_s=reload_shrink.RELOAD_SETTLE_S,
-            # a reload shrink is not an automatic compaction; must not suppress a real one
-            count_toward_cooldown=False,
-            # Owner addendum (post-2f463d3b review): a reload shrink types /clear and destroys
-            # context exactly like a compaction, so the fresh session's post-clear-compact hook
-            # needs THIS session's own transcript to Jev-compact -- None (no CLAUDE_CODE_SESSION_ID
-            # resolvable, or no matching transcript on disk) writes no sidecar rather than guess.
-            transcript_path=str(own_transcript or "") or None,
-        )
-        if spawned:
-            state.log_line(
-                "reload-skills-trigger",
-                f"shrink-then-reload chain spawned (context={ctx}, threshold={threshold})",
-            )
-            print("RELOAD_SKILLS_SHRINK_CHAIN_SPAWNED")
-            return 0
-        # Unreadable pane: the chain cannot verify its own /clear. Reload directly rather
-        # than clearing blind — an expensive reload is recoverable, a blind /clear is not.
-        state.log_line("reload-skills-trigger", f"shrink unavailable ({why}) — reloading directly")
-
     # send_self_command drives both tmux and iTerm directly (TRDD-db169d9e R3); only a
     # channel it cannot resolve at all falls through to `_undeliverable` below.
     # NO PRESENCE CANCEL (owner directive 2026-08-02, migrated here 2026-08-13 — janitor#257).
@@ -166,7 +99,7 @@ def main() -> int:
     # pane (8 s per keystroke, never stops trying) instead of cancelling here, so this send is
     # never refused for presence and `USER_PRESENT` cannot come back.
     sent = terminal_trigger.send_self_command(
-        "/reload-skills",
+        RELOAD_SKILLS_CMD,
         delay_s=args.delay,
         esc_first=esc_first,
         dry_run=args.dry_run,

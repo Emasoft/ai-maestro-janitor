@@ -9,21 +9,9 @@ PASSIVE — it is text the model can ignore, and did: a compacted session re-der
 a plan two durable artifacts already contained, because nothing FORCED a read of
 the TRDD's authoritative `## STATE` head block. This HOOK is ACTIVE enforcement.
 
-On every SessionStart it scans `<project>/design/tasks/` for `status: in-progress`
-TRDDs and injects a reminder into the first turn's context:
-
-- `source == "compact"` + a FRESH `precompact-handoff.md` (the common case — the
-  PreCompact hook wrote it seconds earlier): inject a one-line warning + a pointer
-  to the handoff + a one-line-per-TRDD digest. The handoff ALREADY carries these
-  TRDDs' STATE blocks verbatim (plus git truth + verbatim recent turns) and the
-  resume loop steers the next turn to read it — injecting the same blocks here
-  DOUBLED the post-compact context (35.3 KB measured, TRDD-498LEWZ4).
-- `source == "compact"` with NO fresh handoff (the janitor PreCompact hook is
-  disabled, failed, or a foreign compaction path): inject each in-progress TRDD's
-  FULL `## STATE` block (capped), prefixed as AUTHORITATIVE and SUPERSEDING any
-  conflicting compaction-summary claim — failures fall toward MORE grounding.
-- any other source (startup / resume / clear): list the in-progress TRDDs + paths
-  and direct the model to read their STATE blocks before touching that work.
+On every SessionStart it scans `<project>/design/tasks/` for in-progress TRDDs and
+injects a reminder into the first turn's context: the TRDDs and their paths, with
+a direction to read their STATE blocks before touching that work.
 
 Silent when the project has no in-progress TRDD (zero noise for projects without
 active design work). Best-effort and fully isolated: ANY failure prints nothing
@@ -45,15 +33,6 @@ MAX_TRDDS = 4              # cap how many in-progress TRDDs we surface
 MAX_STATE_LINES = 140      # cap injected STATE lines per TRDD so context stays lean
 _FRONT = 4000              # bytes of head to scan for frontmatter fields
 
-# The PreCompact hook (pre-compact-handoff.py) writes this file seconds before a
-# SessionStart:compact fires. When it is FRESH, it is THIS compaction's handoff and
-# already carries the in-flight TRDDs' STATE blocks verbatim — so this hook injects a
-# pointer + digest instead of a duplicate copy (TRDD-498LEWZ4). A file older than the
-# window belongs to a PREVIOUS compaction: pointing the model at it would re-ground on
-# outdated truth, so staleness falls back to the full STATE injection.
-_HANDOFF_RELPATH = Path(".janitor") / "state" / "precompact-handoff.md"
-_HANDOFF_FRESH_S = 900
-
 # Matches the STATE head heading: "## ⏵ STATE …" or "## STATE …" (⏵ = U+23F5).
 _STATE_HEADING = re.compile(r"^##\s+(?:⏵\s*)?STATE\b")
 
@@ -62,8 +41,8 @@ def _git_toplevel(cwd: str) -> Path | None:
     """`git rev-parse --show-toplevel` of cwd; None when cwd is not inside a repo or git cannot answer.
 
     A linked worktree answers with ITSELF (not the main checkout). Read-only: GIT_OPTIONAL_LOCKS=0
-    so it never takes .git/index.lock (janitor#245). Same helper as post-compact-resume.py (both
-    hooks are standalone scripts, and the board root must resolve identically in both).
+    so it never takes .git/index.lock (janitor#245). Standalone script: the board root is resolved here,
+    not through a shared helper.
     """
     # scripts/ is this file's own grandparent; CLAUDE_PLUGIN_ROOT may be unset at this point.
     scripts = str(Path(__file__).resolve().parent.parent)
@@ -84,9 +63,9 @@ def _git_toplevel(cwd: str) -> Path | None:
     return Path(out) if proc.returncode == 0 and out else None
 
 
-def _read_input() -> tuple[Path, str]:
-    """Return (project_dir, source) from the hook's stdin JSON, with fallbacks."""
-    cwd, source = "", ""
+def _read_input() -> Path:
+    """Return project_dir from the hook's stdin JSON, with fallbacks."""
+    cwd = ""
     try:
         # A TTY would block on read(); only consume stdin when piped (the real
         # hook path always pipes JSON + EOF, so this never hangs in production).
@@ -95,7 +74,6 @@ def _read_input() -> tuple[Path, str]:
             if raw.strip():
                 data = json.loads(raw)
                 cwd = str(data.get("cwd", "")).strip()
-                source = str(data.get("source", "")).strip()
     # why: main() calls _read_input unguarded, so this is a fail-open boundary: an input that
     # cannot be read (isatty, read, json.loads RecursionError, data.get on non-object JSON) must
     # not crash the SessionStart hook, so the catch stays broad.
@@ -109,8 +87,8 @@ def _read_input() -> tuple[Path, str]:
             pass
     if cwd:
         # WHY (TRDD-4K7V0GFW, issue 365): the board is the worktree the session runs in, so the payload cwd goes to
-        # its git toplevel (a linked worktree stays itself); same order as post-compact-resume.py. Fail open: a
-        # failed probe (e.g. lib.exe_path unimportable) keeps the raw cwd, since main() calls this unguarded.
+        # its git toplevel (a linked worktree stays itself). Fail open: a failed probe (e.g. lib.exe_path
+        # unimportable) keeps the raw cwd, since main() calls this unguarded.
         try:
             cwd = str(_git_toplevel(cwd) or cwd)
         except Exception:  # noqa: BLE001 - fail open, see the WHY above
@@ -122,7 +100,7 @@ def _read_input() -> tuple[Path, str]:
                 pass
     else:
         cwd = os.environ.get("CLAUDE_PROJECT_DIR", "").strip() or os.getcwd()
-    return Path(cwd), source
+    return Path(cwd)
 
 
 def _log_migration(project_dir: Path, line: str) -> None:
@@ -323,45 +301,12 @@ def _state_block(text: str) -> str | None:
     return "\n".join(block).strip()
 
 
-def _preamble(*, after_compact: bool, inject_full: bool, n_trdds: int) -> str:
-    """The injection's leading paragraph for the three modes (full / digest / list)."""
-    if inject_full:
-        return (
-            "⚠️ [janitor-trdd] A context COMPACTION just occurred — the summary is "
-            "lossy and may carry WRONG technical conclusions. The AUTHORITATIVE `## STATE` "
-            "block(s) of this project's in-progress TRDD(s) are injected below; they SUPERSEDE "
-            "any conflicting claim in the compaction summary. Read them before acting."
-        )
-    if after_compact:
-        return (
-            "⚠️ [janitor-trdd] A context COMPACTION just occurred — the summary is "
-            "lossy and may carry WRONG technical conclusions. The authoritative "
-            "re-grounding (git truth, the in-progress TRDD `## STATE` blocks VERBATIM, "
-            "the verbatim recent turns) is `.janitor/state/precompact-handoff.md` — "
-            "READ IT FIRST, before acting on any summary claim. In-progress TRDDs:"
-        )
+def _preamble(n_trdds: int) -> str:
+    """The injection's leading paragraph."""
     return (
         f"[janitor-trdd] {n_trdds} in-progress TRDD(s) in this project. Before touching "
-        "their work, read the `## STATE` block of each (a compaction summary is not a "
-        "substitute). Files:"
+        "their work, read the `## STATE` block of each. Files:"
     )
-
-
-def _fresh_handoff(project_dir: Path) -> Path | None:
-    """The precompact handoff written by THIS compaction, or None.
-
-    Freshness (mtime within `_HANDOFF_FRESH_S`) is what ties the file to the
-    compaction that just ended — the PreCompact hook writes it moments before this
-    hook fires. Any doubt (missing, stale, unreadable) returns None so the caller
-    falls back to full injection: failures fall toward MORE grounding, not less.
-    """
-    p = project_dir / _HANDOFF_RELPATH
-    try:
-        if p.is_file() and (time.time() - p.stat().st_mtime) <= _HANDOFF_FRESH_S:
-            return p
-    except OSError:
-        pass
-    return None
 
 
 def _trdd_paths(project_dir: Path) -> list[Path]:
@@ -430,7 +375,7 @@ def _trdd_paths(project_dir: Path) -> list[Path]:
 
 
 # `updated:` carries its UTC offset (`date +%Y-%m-%dT%H:%M:%S%z`); compared as an instant, never as text,
-# because the board mixes +0100 and +0200 (same rule as post-compact-resume._updated_epoch).
+# because the board mixes +0100 and +0200.
 _UPDATED_FMT = "%Y-%m-%dT%H:%M:%S%z"
 
 
@@ -486,21 +431,14 @@ def _display(p: Path, project_dir: Path) -> str:
 
 
 def main() -> int:
-    project_dir, source = _read_input()
+    project_dir = _read_input()
     _migrate_local_design(project_dir)
 
     trdds = _in_progress(_trdd_paths(project_dir))[:MAX_TRDDS]
     if not trdds:
         return 0
 
-    after_compact = source == "compact"
-    # Inject full STATE blocks ONLY when there is no fresh handoff to point at —
-    # the handoff already carries them verbatim, and one copy in context is enough.
-    inject_full = after_compact and _fresh_handoff(project_dir) is None
-
-    parts: list[str] = [
-        _preamble(after_compact=after_compact, inject_full=inject_full, n_trdds=len(trdds))
-    ]
+    parts: list[str] = [_preamble(len(trdds))]
 
     for p in trdds:
         try:
@@ -509,20 +447,9 @@ def main() -> int:
             continue
         title = _title(text[:_FRONT], p.name)
         shown = _display(p, project_dir)
-        if inject_full:
-            block = _state_block(text)
-            if block:
-                parts.append(f"\n--- {shown} — {title} ---\n{block}")
-            else:
-                parts.append(
-                    f"\n--- {shown} — {title} "
-                    "(no ## STATE block — read the file top-to-bottom) ---"
-                )
-        else:
-            # Digest line — shared by the post-compact pointer mode AND the
-            # startup/resume list: path + title + whether a STATE block exists.
-            tag = "has ## STATE block" if _state_block(text) else "NO ## STATE block — read top-to-bottom"
-            parts.append(f"  • {shown} — {title} ({tag})")
+        # Digest line: path + title + whether a STATE block exists.
+        tag = "has ## STATE block" if _state_block(text) else "NO ## STATE block — read top-to-bottom"
+        parts.append(f"  • {shown} — {title} ({tag})")
 
     # Stdout from a SessionStart hook becomes additional context for the first turn.
     print("\n".join(parts))

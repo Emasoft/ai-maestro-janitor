@@ -189,11 +189,10 @@ def test_all_automatic_context_emitters_use_the_exclusion_boundary(monkeypatch) 
         "heartbeat-stdout": dispatch._run_detector,
         "findings-ledger": dispatch._quiet_filter,
         "session-start": dispatch.findings_ledger.surface_block,
-        "handoff": dispatch._phase_clear_resume,
         "resume": dispatch._emit_decision,
     }
     assert set(emitters) == {
-        "heartbeat-stdout", "findings-ledger", "session-start", "handoff", "resume"
+        "heartbeat-stdout", "findings-ledger", "session-start", "resume"
     }
     for detector, text in (
         ("oauth-login-needed", "owner telemetry"),

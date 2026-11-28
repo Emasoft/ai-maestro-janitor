@@ -335,12 +335,12 @@ def test_env_override_tunes_the_window(tmp_path: Path, sdir: Path) -> None:
 _CLEAR_CMDS = ["/clear", "/janitor-arm", "/janitor-resume"]  # clear_trigger._ALL_CMDS
 
 
-def test_the_user_typing_handoff_and_clear_is_not_refused_for_being_present(
+def test_the_user_typing_clear_is_not_refused_for_being_present(
     tmp_path: Path, sdir: Path
 ) -> None:
     """THE REPORTED BUG, end to end.
 
-    The user typed `/janitor-handoff-and-clear` at their own keyboard and the trigger answered
+    The user typed `/clear` at their own keyboard and the trigger answered
     `USER_PRESENT` and did nothing — telling the person who issued the command to go away and try
     again when they are not there.
 
@@ -350,7 +350,7 @@ def test_the_user_typing_handoff_and_clear_is_not_refused_for_being_present(
     was nothing to check the intent against. A missing verb does not fail closed in a safe
     direction — it removes the only channel through which consent can be expressed at all."""
     home = _pane_presence(tmp_path, NOW - 5)
-    user_intent.record_intent_from_prompt("/janitor-handoff-and-clear", state_dir=sdir, now=NOW)
+    user_intent.record_intent_from_prompt("/clear", state_dir=sdir, now=NOW)
     allowed, why = user_intent.injection_allowed(
         _CLEAR_CMDS, state_dir=sdir, home=home, now=NOW, env=PANE_A
     )
@@ -388,7 +388,7 @@ def test_one_clear_request_authorizes_exactly_one_clear(tmp_path: Path, sdir: Pa
     """Consumed, like every other verb. `/clear` is irreversible, so a standing licence would be
     the worst possible token to leave lying around for 10 minutes."""
     home = _pane_presence(tmp_path, NOW - 5)
-    user_intent.record_intent_from_prompt("/janitor-handoff-and-clear", state_dir=sdir, now=NOW)
+    user_intent.record_intent_from_prompt("/clear", state_dir=sdir, now=NOW)
     assert user_intent.injection_allowed(_CLEAR_CMDS, state_dir=sdir, home=home, now=NOW, env=PANE_A)[0]
     allowed, why = user_intent.injection_allowed(
         _CLEAR_CMDS, state_dir=sdir, home=home, now=NOW, env=PANE_A

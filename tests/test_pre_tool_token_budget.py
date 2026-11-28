@@ -20,7 +20,6 @@ import importlib.util as _u
 import json
 import os
 import subprocess
-import time
 from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -42,8 +41,6 @@ def _import_hook():
 _ENABLED = "CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_ENABLED"
 _BUDGET_HARD = "CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_TURN_OUTPUT_HARD"
 _CACHE_HARD = "CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_TURN_CACHE_CREATION_HARD"
-# Names the env var once (a dict key beside a string value trips bandit B105 on the word token).
-_COMPACT_GRACE = "CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_COMPACT_GRACE_S"
 _ENFORCE = "CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_ENFORCE"
 _REPEAT = "CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_REPEAT_S"
 _ALL_VARS = (_ENABLED, _BUDGET_HARD, _CACHE_HARD, _ENFORCE, _REPEAT)
@@ -291,81 +288,6 @@ def test_no_turn_boundary_silent(tmp_path: Path) -> None:
     → silent (don't guess)."""
     t = _write_transcript(tmp_path, _assistant(999, tool=True))
     assert _run(str(t)).stdout.strip() == ""
-
-
-def _write_resume_ts(project_dir: Path, ts: int) -> None:
-    sd = project_dir / ".janitor" / "state"
-    sd.mkdir(parents=True, exist_ok=True)
-    (sd / "resume-after-compact.ts").write_text(str(ts), encoding="utf-8")
-
-
-def test_fresh_compact_grace_suppresses_cache_miss(tmp_path: Path) -> None:
-    """TRDD-TKNSTP82 A2: a FRESH resume-after-compact.ts + high cache_creation + low
-    output → silent (the post-compact re-cache window). Forced to a value that would
-    otherwise trip the HARD cache tier (janitor#246: the cache-miss ADVISORY tier no
-    longer exists at all, so only the HARD tier is left to exercise grace suppression)."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _write_resume_ts(proj, int(time.time()))
-    t = _write_transcript(tmp_path, _user("do real work"), _assistant(20, tool=True, cache_creation=30_000))
-    r = _run(str(t), env_extra={_CACHE_HARD: "25000"}, project_dir=str(proj))
-    assert r.stdout.strip() == ""
-
-
-def test_stale_compact_ts_does_not_suppress(tmp_path: Path) -> None:
-    """A STALE resume-after-compact.ts (older than the grace window) → unchanged
-    behavior — the cache-miss HARD trip still fires (regression). Forced to the HARD
-    tier (janitor#246: the advisory-only cache-miss trip no longer exists at all — see
-    `test_cache_miss_advisory_is_never_emitted` — so this compact-grace regression check
-    needs a tier that still fires to be meaningful)."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _write_resume_ts(proj, int(time.time()) - 10_000)  # far older than the 600s default grace
-    t = _write_transcript(tmp_path, _user("do real work"), _assistant(20, tool=True, cache_creation=30_000))
-    ctx = _ctx(_run(str(t), env_extra={_CACHE_HARD: "25000"}, project_dir=str(proj)))
-    assert ctx is not None
-    assert "cache-miss" in ctx and "~30k" in ctx  # bucketed (TRDD-YRPUSIFY)
-
-
-def test_absent_compact_ts_does_not_suppress(tmp_path: Path) -> None:
-    """No resume-after-compact.ts at all (normal turn, no compaction) → unchanged
-    behavior — the cache-miss HARD trip still fires. Forced to the HARD tier (see the
-    janitor#246 note on `test_stale_compact_ts_does_not_suppress`)."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    t = _write_transcript(tmp_path, _user("do real work"), _assistant(20, tool=True, cache_creation=30_000))
-    ctx = _ctx(_run(str(t), env_extra={_CACHE_HARD: "25000"}, project_dir=str(proj)))
-    assert ctx is not None and "cache-miss" in ctx
-
-
-def test_compact_grace_zero_disables_suppression(tmp_path: Path) -> None:
-    """CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_COMPACT_GRACE_S=0 disables the grace window even
-    with a fresh resume-after-compact.ts. Forced to the HARD tier (see the janitor#246
-    note on `test_stale_compact_ts_does_not_suppress`)."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _write_resume_ts(proj, int(time.time()))
-    t = _write_transcript(tmp_path, _user("do real work"), _assistant(20, tool=True, cache_creation=30_000))
-    ctx = _ctx(
-        _run(
-            str(t),
-            env_extra={_CACHE_HARD: "25000", _COMPACT_GRACE: "0"},
-            project_dir=str(proj),
-        )
-    )
-    assert ctx is not None and "cache-miss" in ctx
-
-
-def test_compact_grace_never_suppresses_output_signal(tmp_path: Path) -> None:
-    """The grace window is cache_creation-SCOPED only: an output-hard trip still fires
-    the STOP nudge even inside a fresh compact-grace window."""
-    proj = tmp_path / "proj"
-    proj.mkdir()
-    _write_resume_ts(proj, int(time.time()))
-    t = _write_transcript(tmp_path, _user("do real work"), _assistant(50_000, tool=True))
-    ctx = _ctx(_run(str(t), env_extra={_BUDGET_HARD: "40000"}, project_dir=str(proj)))
-    assert ctx is not None
-    assert "TOKEN RUNAWAY" in ctx and "TaskStop" in ctx
 
 
 def test_cache_miss_only_wording_omits_compact_recommendation(tmp_path: Path) -> None:

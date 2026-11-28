@@ -16,7 +16,7 @@ watches the TWO cost signals the user named:
     re-read is NOT billed here — only the miss-driven WRITE, which is what the user asked
     to catch ("any cache write caused by cache miss").
 
-Two tiers (mirrors the context-watchdog `pre-tool-context-usage`):
+Two tiers:
   * advisory — `additionalContext` nudge naming the tripped signal(s); be terse / wrap up.
   * hard     — a STRONG stop nudge (end the step, `TaskStop` background subagents,
                `/compact`). AND, when the tool being called is a SUBAGENT SPAWNER
@@ -103,12 +103,6 @@ _MAX_OUTPUT_BASELINE_SAMPLES = 200
 # worst case is ONE extra full read, and only on a log so heartbeat-dominated that the
 # alternative is a permanently dead advisory tier.
 _BASELINE_TAIL_WINDOWS = (64 * 1024, 1_024 * 1024)
-# TRDD-TKNSTP82 A2 — window (seconds) after a compaction during which cache_creation is
-# EXPECTED to spike (the one-time full-prefix re-cache) and is therefore ignored by the
-# classifier. A bit more generous than the ~5-min heartbeat cadence that clears the
-# resume-after-compact.ts flag, so a slow heartbeat tick never leaves a gap. 0 disables
-# (restores unconditional cache_creation classification).
-_DEFAULT_COMPACT_GRACE_S = 600
 
 # The tools that SPAWN a subagent — the biggest token multiplier. `Task` is Claude Code's
 # built-in; `Agent` is the same capability in the AI-Maestro harness. A hard-tier spawn of
@@ -251,29 +245,6 @@ def _bucket_tokens(n: int) -> str:
     if b >= 1_000_000:
         return f"~{b / 1_000_000:.1f}M"
     return f"~{b // 1_000}k"
-
-
-def _resume_after_compact_ts_path(project_dir: str) -> Path:
-    return Path(project_dir) / ".janitor" / "state" / "resume-after-compact.ts"
-
-
-def _in_compact_grace(project_dir: str, now: int, grace_s: int) -> bool:
-    """True iff `post-compact-resume.py` wrote `resume-after-compact.ts` within the last
-    `grace_s` seconds — the window where a large `cache_creation` is EXPECTED (the
-    one-time full-prefix re-cache after a compaction), not a runaway signal.
-
-    `project_dir` empty (no `CLAUDE_PROJECT_DIR` and no payload `cwd`) or `grace_s <= 0`
-    → always False (never silently resolve a relative path from the process cwd — that
-    would be non-deterministic depending on where the hook happens to be invoked from).
-    Mirrors `pre-tool-context-usage.py`'s `_recently_compacted` dedupe pattern.
-    """
-    if not project_dir or grace_s <= 0:
-        return False
-    try:
-        ts = int(_resume_after_compact_ts_path(project_dir).read_text(encoding="utf-8").strip() or "0")
-    except (FileNotFoundError, OSError, ValueError):
-        return False
-    return 0 <= (now - ts) < grace_s
 
 
 def _token_meter_log_path(project_dir: str) -> Path:
@@ -472,16 +443,9 @@ def main() -> int:
         # rather than guess (correctness-by-omission, same as the meter + context guard).
         return 0
 
-    # TRDD-TKNSTP82 A2 — suppress the cache_creation signal for one grace window right
-    # after a compaction, where a big one-time full-prefix re-cache write is EXPECTED
-    # (not a runaway). project_dir mirrors pre-tool-context-usage.py's resolution order
-    # (CLAUDE_PROJECT_DIR env, else the payload's cwd).
+    # Same project_dir resolution order as the meter log below: CLAUDE_PROJECT_DIR env, else the
+    # payload's cwd.
     project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip() or str(payload.get("cwd", "") or "")
-    grace_s = _coerce_int(
-        os.environ.get("CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_COMPACT_GRACE_S"),
-        _DEFAULT_COMPACT_GRACE_S,
-    )
-    ignore_cache_creation = _in_compact_grace(project_dir, int(time.time()), grace_s)
 
     output_hard = _coerce_int(
         os.environ.get("CLAUDE_PLUGIN_OPTION_TOKEN_BUDGET_TURN_OUTPUT_HARD"),
@@ -500,7 +464,6 @@ def main() -> int:
             _DEFAULT_TURN_CACHE_CREATION_HARD,
         ),
         output_baseline_history=_load_output_baseline(project_dir) if baseline_can_matter else [],
-        ignore_cache_creation=ignore_cache_creation,
     )
     # TRDD-BEA87JS1 (janitor#342 item 5c) — absolute floor under the advisory tier. It MUST sit
     # here, before `_track_tier`: a floored call has to be RECORDED as "ok", otherwise the stamp

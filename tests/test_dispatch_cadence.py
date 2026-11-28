@@ -202,14 +202,15 @@ def test_armed_cron_within_threshold_does_not_renew(proj: Path, monkeypatch: pyt
 
 
 # --------------------------------------------------------------------------- #
-# TRDD-BRHJHWW0 acceptance: a compact-resume path never renews either.
+# TRDD-BRHJHWW0 acceptance: a rate-limit resume path never renews either.
 # --------------------------------------------------------------------------- #
 
 
-def test_post_compact_resume_fire_never_renews(proj: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A post-compact resume returns early with [janitor-resume] (never [janitor-renew]),
+def test_rate_limit_resume_fire_never_renews(proj: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A rate-limit resume returns early with [janitor-resume] (never [janitor-renew]),
     and — with no tier controller left to react to the stamp it leaves behind — the very next
-    fire stays renew-free too."""
+    fire stays renew-free too. (TRDD-5AFVXQKS removed the post-compact resume this once
+    covered.)"""
     import time
 
     dispatch = _import_dispatch()
@@ -222,13 +223,13 @@ def test_post_compact_resume_fire_never_renews(proj: Path, monkeypatch: pytest.M
     monkeypatch.setattr(dispatch, "_run_detector", lambda *a, **k: None)
     sd = _state(proj)
     sd.mkdir(parents=True, exist_ok=True)
-    dispatch.state.atomic_write(sd / "resume-after-compact.ts", str(int(time.time())))
-    dispatch.state.atomic_write(sd / "resume-after-compact.flag", "continue TRDD-SOMETHING")
+    dispatch.state.atomic_write(sd / "rate-limited-since.ts", str(int(time.time())))
+    dispatch.state.atomic_write(sd / "rate-limited.flag", "1")
 
     out1 = _run_main(dispatch)
     assert out1.startswith("[janitor-resume]")
     assert "[janitor-renew]" not in out1
-    assert not (sd / "resume-after-compact.flag").exists()
+    assert not (sd / "rate-limited.flag").exists()
 
     out2 = _run_main(dispatch)
     assert "[janitor-renew]" not in out2

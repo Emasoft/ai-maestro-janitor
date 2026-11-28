@@ -1,6 +1,6 @@
 ---
 name: janitor-reload-skills
-description: Run /reload-skills for this session so freshly installed STANDALONE (non-plugin) skills and commands take effect — /reload-plugins reloads ONLY plugin-bundled ones. Invoke on a [janitor-reload-skills] marker (from /janitor-global-reload-skills), or when a standalone skill changed on disk. Above 350k context it shrinks FIRST automatically, since the reload breaks the prompt cache. Trigger with /janitor-reload-skills [--hard] [--shrink auto|never|force].
+description: Run /reload-skills for this session so freshly installed STANDALONE (non-plugin) skills and commands take effect — /reload-plugins reloads ONLY plugin-bundled ones. Invoke on a [janitor-reload-skills] marker (from /janitor-global-reload-skills), or when a standalone skill changed on disk. Trigger with /janitor-reload-skills [--hard].
 ---
 
 # Janitor reload-skills
@@ -19,8 +19,8 @@ Claude Code has two reload commands, and they cover different things:
 So after you install or edit a standalone (non-plugin) skill or command, the
 running session won't see it until `/reload-skills` runs. The agent can't run a
 built-in slash command via the Skill tool (it refuses `/reload-skills`,
-`/reload-plugins`, `/compact`, `/clear`), so — exactly like the compact and
-reload-plugins triggers — this skill types `/reload-skills` into this session's
+`/reload-plugins`, `/compact`, `/clear`), so — exactly like the reload-plugins trigger —
+this skill types `/reload-skills` into this session's
 own terminal pane (iTerm via osascript, or tmux via `send-keys`).
 
 Reloading skills does NOT discard the conversation — it swaps skill/command
@@ -35,37 +35,6 @@ definitions in place — so there is no resume directive and nothing is lost.
 - The user asks you to reload skills.
 
 Use `/janitor-reload-plugins` instead when the skill/command lives inside a plugin.
-
-## High context shrinks FIRST — automatically (TRDD-VHPYSN56)
-
-`/reload-skills` swaps skill/command definitions in place, and a skill's description
-is injected into the system prompt — so reloading the set **breaks the prompt-cache
-prefix** and the next turn re-caches the ENTIRE conversation at full write price
-(~1.25× the cheap 0.1× cache-read). Negligible at a low context; a large cost at
-≥350k tokens.
-
-This is no longer a rule you have to remember. `reload_skills_trigger.py` defaults to
-`--shrink auto` and shares its policy with `/janitor-reload-plugins` (one module,
-`lib/reload_shrink.py`, so the two cannot drift): above the reload-guard threshold it
-clears first and reloads into the near-empty context, ordered **`/clear` →
-`/reload-skills` → `/janitor-arm` → `/janitor-resume`**. The reload sits first because
-between `/clear` and the first API turn no cache has been written yet, so it
-invalidates nothing.
-
-**Evidence note, stated rather than glossed:** the cache-prefix break is MEASURED for
-`/reload-plugins` (`token_meter.py`, wikimem `claude-code-hook-types`) but only
-REASONED for `/reload-skills` — nobody has run the measurement. `auto` bounds the cost
-of that inference being wrong: it only ever clears sessions already above the
-threshold, where a reload is expensive anyway. To settle it, note `cache_read`/
-`cache_write` on a warm turn, run `/reload-skills`, and compare the next turn.
-
-**The shrink path runs `/clear`, which is UNRECOVERABLE**, so author the link-only
-handoff (`/janitor-write-handoff`) before invoking it at high context. The script warns
-(`HANDOFF_MISSING`) but does not refuse — refusing would leave the session on stale
-definitions, trading a recoverable loss for an invisible one.
-
-`--hard` never shrinks. Add `--shrink never` to force a direct reload, or
-`--shrink force` to clear even below the threshold.
 
 ## Instructions
 
@@ -110,11 +79,6 @@ keystroke sender (osascript in iTerm, `tmux send-keys` in tmux) that types
 This skill fires once and ends the turn — it never loops or polls. Complete when
 ONE of these holds:
 
-- [ ] **RELOAD_SKILLS_SHRINK_CHAIN_SPAWNED** — context was above the threshold, so the
-  verified `/clear` → `/reload-skills` → `/janitor-arm` → `/janitor-resume` chain is
-  queued instead. The conversation WILL be cleared and then auto-resumed from your
-  handoff. Say so in one line and END THE TURN IMMEDIATELY — ending the turn is what
-  lets the enqueued `/clear` run. STOP.
 - [ ] **RELOAD_SKILLS_FIRED** — `reload_skills_trigger.py` queued the detached
   reload at this pane: emit one short line and END THE TURN IMMEDIATELY. STOP.
 - [ ] **NO_ITERM** — not in an automatable terminal (iTerm/tmux), or `osascript`

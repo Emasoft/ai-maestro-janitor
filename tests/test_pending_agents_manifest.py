@@ -446,18 +446,6 @@ def test_rate_limit_recovery_lists_pending_agents(iso, capsys) -> None:
     assert "resume background agent via SendMessage: fork-A — wikimem rename" in out
 
 
-def test_compact_resume_lists_pending_agents(iso, capsys) -> None:
-    """The post-compact resume turn also re-attaches to background agents."""
-    state, pa = iso["state"], iso["pa"]
-    pa.add("fork-B", now=int(time.time()))
-    (state.state_dir() / "resume-after-compact.flag").write_text("continue TRDD-X", encoding="utf-8")
-    dispatch = _import_dispatch()
-    assert dispatch._phase_compact_resume() is True
-    out = capsys.readouterr().out
-    assert "[janitor-resume]" in out
-    assert "resume background agent via SendMessage: fork-B" in out
-
-
 def test_resume_phases_survive_empty_manifest(iso, capsys) -> None:
     """No manifest → the resume emission is byte-identical to the pre-W1 shape
     (no agent lines, no note) — the survival path never depends on the manifest."""
@@ -475,8 +463,8 @@ def test_resume_phases_survive_empty_manifest(iso, capsys) -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_keep_going_nudge_points_at_pending_agents_and_directive(iso, capsys) -> None:
-    """The nudge names the directive file AND the agent count."""
+def test_keep_going_nudge_points_at_pending_agents(iso, capsys) -> None:
+    """The nudge names the agent count and the manifest file; a leftover resume-directive.txt is no longer cited (TRDD-5AFVXQKS)."""
     state, pa = iso["state"], iso["pa"]
     (state.state_dir() / "resume-directive.txt").write_text("finish TRDD-82OP4EN9\n", encoding="utf-8")
     pa.add("fork-C", now=int(time.time()))
@@ -484,7 +472,7 @@ def test_keep_going_nudge_points_at_pending_agents_and_directive(iso, capsys) ->
     dispatch._phase_keep_going_nudge()
     out = capsys.readouterr().out
     assert "[janitor-resume]" in out
-    assert "resume-directive.txt" in out
+    assert "resume-directive.txt" not in out
     assert "1 background agent(s) pending" in out
     assert "pending-agents.json" in out
 

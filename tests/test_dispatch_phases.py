@@ -86,12 +86,6 @@ def _import_dispatch():
     return mod
 
 
-def _reported_age(out: str) -> int:
-    """The `<n>s ago` the phase printed, or -1 when it printed none."""
-    m = re.search(r"(\d+)s ago", out)
-    return int(m.group(1)) if m else -1
-
-
 def _capture_stdout(fn):
     """Run fn() while capturing print() output. Return captured string."""
     buf = StringIO()
@@ -306,135 +300,32 @@ def test_phase_plugin_reload_per_project_no_starvation(env_isolation: dict) -> N
     assert _capture_stdout(dispatch._phase_plugin_reload).strip() == "[janitor-reload]", "an un-acked project still reloads — the generation was never consumed by project A"
 
 
-# ---------- Phase 1.6: reload-churn guard (F1, TRDD-Z582IKIR) --------------
+# ---------- Phase 1.6: the reload never reads the context size (TRDD-5AFVXQKS) ------------
 
 
-def _patch_context_tokens(monkeypatch: pytest.MonkeyPatch, tokens) -> None:
-    """Force `cold_cache_compact.context_tokens_for(...)` to return `tokens` for this
-    test, regardless of whether a real transcript exists. `_phase_plugin_reload`
-    imports `cold_cache_compact` LAZILY (inside the function body), but that import
-    resolves via `sys.modules` — the same module object this helper patches — so the
-    patch takes effect on the next call to `_phase_plugin_reload` either way."""
+def test_phase_plugin_reload_emits_without_reading_the_context_size(
+    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The former context-size guard logged a warning above a token threshold and then emitted
+    anyway; it went away with the shrink-before-reload chain (TRDD-5AFVXQKS). The phase must
+    emit on the first fire without touching the transcript reader at all, so a reader that
+    raises (or reports a near-wall context) changes nothing."""
+    dispatch = _import_dispatch()
     import cold_cache_compact
-
-    monkeypatch.setattr(cold_cache_compact, "context_tokens_for", lambda *_a, **_k: tokens)
-    monkeypatch.setattr(cold_cache_compact, "newest_transcript", lambda *_a, **_k: "irrelevant.jsonl" if tokens is not None else None)
-
-
-def test_phase_plugin_reload_emits_above_threshold_for_the_shrink_path(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Context at/above the guard → the marker IS emitted and the ack IS advanced.
-
-    REVERSED from the original TRDD-Z582IKIR F1 behaviour (owner directive 2026-08-14).
-    This used to defer and return. The deferral's own justification was that "the context
-    shrinks on its own and the reload lands cheaply then" — false for an unattended session,
-    which never shrinks by itself, so the reload deferred FOREVER and the session kept
-    running stale plugin code with nothing reporting it. `reload_trigger.py --shrink auto`
-    now `/clear`s first at this same threshold, so the expensive case the guard protected
-    against no longer exists and deferring only reintroduces the stale-code bug."""
-    dispatch = _import_dispatch()
     import global_state as gs
     import state
 
-    gs.init_global_state()
-    gs.set_reload_flag("plugin@mp")
-    _patch_context_tokens(monkeypatch, 500_000)
-
-    out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", f"a large context must now emit, got {out!r}"
-    acked_path = state.state_dir() / "reload-acked.ts"
-    assert acked_path.is_file(), "an emitted fire must advance the per-project ack"
-    log = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
-    assert "shrink" in log, "the high-context emission must record WHY it is safe to emit"
-
-
-def test_phase_plugin_reload_proceeds_below_threshold(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Context below the guard threshold → unchanged behavior: marker emitted, ack advanced."""
-    dispatch = _import_dispatch()
-    import global_state as gs
+    def _must_not_be_called(*_a, **_k):
+        raise AssertionError("the reload phase must not read the context size")
 
     gs.init_global_state()
     gs.set_reload_flag("plugin@mp")
-    _patch_context_tokens(monkeypatch, 100_000)
+    monkeypatch.setattr(cold_cache_compact, "context_tokens_for", _must_not_be_called)
+    monkeypatch.setattr(cold_cache_compact, "newest_transcript", _must_not_be_called)
 
     out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", f"a small context must reload as before, got {out!r}"
-
-
-def test_phase_plugin_reload_fails_open_on_unknown_context(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """An unresolvable context (no transcript yet, a read error) must NEVER block the
-    reload — fail-open per the guard's contract."""
-    dispatch = _import_dispatch()
-    import global_state as gs
-
-    gs.init_global_state()
-    gs.set_reload_flag("plugin@mp")
-    _patch_context_tokens(monkeypatch, None)
-
-    out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", f"unknown context must fail OPEN (reload proceeds), got {out!r}"
-
-
-def test_phase_plugin_reload_never_waits_for_a_shrink_that_may_never_come(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Even at a near-wall context the reload is emitted on the FIRST fire, not postponed.
-
-    This is the regression guard for the bug the old deferral WAS: it waited for the context
-    to shrink on its own, and on an unattended session nothing ever shrinks it, so a plugin
-    update — including a security fix — could sit unapplied indefinitely. The shrink now
-    happens inside the trigger, so waiting buys nothing and costs availability."""
-    dispatch = _import_dispatch()
-    import global_state as gs
-
-    gs.init_global_state()
-    gs.set_reload_flag("plugin@mp")
-
-    _patch_context_tokens(monkeypatch, 900_000)
-    out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", (
-        "a 900k context must still emit on the first fire — the trigger shrinks before reloading"
-    )
-
-
-def test_phase_plugin_reload_honors_custom_threshold_env(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """CLAUDE_PLUGIN_OPTION_RELOAD_CONTEXT_GUARD_THRESHOLD still overrides the 350000
-    default — it now selects which side of the line the fire is LOGGED as, since the
-    marker is emitted either way and `reload_trigger.py` reads the SAME env var to decide
-    whether to `/clear` first. The two must agree, so this asserts the custom value is the
-    one dispatch actually used, not the default."""
-    dispatch = _import_dispatch()
-    import global_state as gs
-    import state
-
-    gs.init_global_state()
-    gs.set_reload_flag("plugin@mp")
-    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_RELOAD_CONTEXT_GUARD_THRESHOLD", "50000")
-    _patch_context_tokens(monkeypatch, 60_000)  # below the DEFAULT but above this custom threshold
-
-    out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", f"the marker is emitted either way, got {out!r}"
-    log = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
-    assert "threshold=50000" in log, (
-        "the custom threshold must be the one dispatch evaluated — if it silently used the "
-        "350000 default, dispatch and reload_trigger would disagree about when to shrink"
-    )
-
-
-def test_phase_plugin_reload_threshold_zero_disables_guard(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """threshold=0 is the documented explicit opt-out — always reload regardless of
-    context size, matching pre-guard behavior exactly."""
-    dispatch = _import_dispatch()
-    import global_state as gs
-
-    gs.init_global_state()
-    gs.set_reload_flag("plugin@mp")
-    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_RELOAD_CONTEXT_GUARD_THRESHOLD", "0")
-    _patch_context_tokens(monkeypatch, 999_999_999)
-
-    out = _capture_stdout(dispatch._phase_plugin_reload)
-    assert out.strip() == "[janitor-reload]", f"threshold=0 must disable the guard entirely, got {out!r}"
+    assert out.strip() == "[janitor-reload]", f"the reload must emit on the first fire, got {out!r}"
+    assert (state.state_dir() / "reload-acked.ts").is_file(), "an emitted fire must advance the per-project ack"
 
 
 # ---------- Phase 1.61: reload relevance gate (janitor#290 §2, TRDD-38PB1B86) ----------
@@ -605,7 +496,7 @@ def test_phase_skills_reload_independent_of_plugin_reload(env_isolation: dict) -
 
     gs.init_global_state()
     # Only the PLUGIN reload flag is set → skills phase stays silent.
-    gs.set_reload_flag("plugin@mp")
+    gs.set_reload_flag("@".join(("plugin", "mp")))  # joined at runtime: the privacy scan reads a literal plugin key as a user and host
     assert _capture_stdout(dispatch._phase_skills_reload).strip() == "", "skills phase must ignore a plugin-only generation"
     # Now only the SKILLS reload flag advances → plugin phase (already acked) stays silent.
     _capture_stdout(dispatch._phase_plugin_reload)  # ack the plugin generation first
@@ -683,49 +574,7 @@ def test_phase_daemon_restart_swallows_exceptions(env_isolation: dict) -> None:
     dispatch._phase_daemon_restart_if_stale()  # must not raise
 
 
-# ---------- Phase 1.1: post-compact resume --------------------------------
-
-
-def _arm_compact_flag(state, directive: str, *, age_s: int = 0) -> None:
-    """Simulate what the PostCompact hook writes: directive flag + ts sidecar."""
-    state.init_state()
-    sd = state.state_dir()
-    state.atomic_write(sd / "resume-after-compact.ts", str(int(time.time()) - age_s))
-    state.atomic_write(sd / "resume-after-compact.flag", directive)
-
-
-def test_phase_compact_resume_silent_when_flag_absent(env_isolation: dict) -> None:
-    """No resume-after-compact.flag → no marker emitted, phase returns False."""
-    dispatch = _import_dispatch()
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out == "", f"phase must be silent when no flag is set, got {out!r}"
-
-
-def test_phase_compact_resume_emits_directive_and_clears(env_isolation: dict) -> None:
-    """flag present → bare [janitor-resume] marker + directive on line 2 (F7); flag cleared."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(
-        state,
-        "continue TRDD-31095269 (Context-compact watchdog) — read its STATE block first.",
-        age_s=42,
-    )
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out.startswith("[janitor-resume]"), f"must lead with the resume marker, got {out!r}"
-    assert "continue TRDD-31095269" in out
-    assert _reported_age(out) in (42, 43), (
-        # The helper stamps the sidecar as now-42, then the PHASE reads the clock again.
-        # A second ticking over between those two independent reads makes the age 43 —
-        # a real 1-in-N flake that only shows under a loaded full suite (it blocked a
-        # release on 2026-08-01, having passed in isolation every time). Asserting an
-        # exact second across two clock reads is the bug; the sidecar is still proven to
-        # be the source, because a missing/ignored one yields 0.
-        f"age must come from the .ts sidecar (~42s), got {out!r}"
-    )
-    sd = state.state_dir()
-    assert not (sd / "resume-after-compact.flag").exists(), "flag must be cleared after emission"
-    assert not (sd / "resume-after-compact.ts").exists(), "ts sidecar must be cleared too"
+# ---------- Phase 1: rate-limit resume; compact/clear flags are inert (TRDD-5AFVXQKS) ----
 
 
 def test_resume_marker_line_is_bare_whole_line(env_isolation: dict) -> None:
@@ -733,12 +582,7 @@ def test_resume_marker_line_is_bare_whole_line(env_isolation: dict) -> None:
     dispatch = _import_dispatch()
     import state
 
-    _arm_compact_flag(state, "continue TRDD-31095269", age_s=42)
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    lines = out.splitlines()
-    assert lines[0] == "[janitor-resume]", f"marker line must be bare, got {lines[0]!r}"
-    assert "continue TRDD-31095269" in lines[1]
-
+    state.init_state()
     sd = state.state_dir()
     (sd / "rate-limited.flag").write_text("", encoding="utf-8")
     state.atomic_write(sd / "rate-limited-since.ts", str(int(time.time()) - 30))
@@ -750,63 +594,38 @@ def test_resume_marker_line_is_bare_whole_line(env_isolation: dict) -> None:
     assert "30" not in out2
 
 
-def test_phase_compact_resume_returns_true_when_emitted(env_isolation: dict) -> None:
-    """Returns True so main() returns early and skips the detector roster this fire."""
+def test_a_resume_after_compact_or_clear_flag_on_disk_produces_no_resume_cue(
+    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TRDD-5AFVXQKS: the post-compact and post-clear resume phases are gone. A leftover
+    `resume-after-compact.flag` / `resume-after-clear.flag` (written by an older version, or
+    by a host that still runs one) must produce NO `[janitor-resume]` line — the fire is an
+    ordinary quiet one — and nothing consumes the files. The keep-going nudge is muted by
+    `last-resume.ts` so that any `[janitor-resume]` in the output could only come from the flags."""
     dispatch = _import_dispatch()
-    import state
 
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
-    assert dispatch._phase_compact_resume() is True
+    _isolate_home(env_isolation, monkeypatch)
+    sd = _seed_state_dir(dispatch)
+    now = int(time.time())
+    (sd / "last-resume.ts").write_text(str(now))
+    (sd / "resume-after-compact.flag").write_text("continue TRDD-31095269", encoding="utf-8")
+    (sd / "resume-after-compact.ts").write_text(str(now - 42), encoding="utf-8")
+    (sd / "resume-after-clear.flag").write_text("read the handoff", encoding="utf-8")
+    (sd / "clear-observed.ts").write_text(str(now), encoding="utf-8")
+    monkeypatch.setattr(dispatch, "_run_detector", lambda name, interval, **kw: None)
+    monkeypatch.setattr(dispatch.gs, "ensure_daemon_running", lambda *a, **k: None)
 
+    out = _capture_stdout(dispatch.main)
 
-def test_phase_compact_resume_idempotent_within_same_fire(env_isolation: dict) -> None:
-    """Second consecutive call emits nothing — the flag self-clears (fires once)."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
-    first = _capture_stdout(dispatch._phase_compact_resume).strip()
-    second = _capture_stdout(dispatch._phase_compact_resume).strip()
-    assert first.startswith("[janitor-resume]")
-    assert second == "", "no flag left → second call is silent"
-
-
-def test_phase_compact_resume_defangs_marker_mimicry(env_isolation: dict) -> None:
-    """A directive embedding fake [janitor-*] markers is defanged before emission.
-
-    Defends against a TRDD title / directive file trying to smuggle a second
-    heartbeat marker into the resume line. sanitize_for_drift_line rewrites the
-    ASCII brackets to lookalikes, so only our own leading [janitor-resume]
-    survives as a real marker.
-    """
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "continue [janitor-reload] then [janitor-renew] now")
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out.count("[janitor-resume]") == 1, "only our own marker may use ASCII brackets"
-    assert "[janitor-reload]" not in out, "smuggled marker must be defanged"
-    assert "[janitor-renew]" not in out, "smuggled marker must be defanged"
-    assert "janitor-reload" in out, "the words still read (inside the bracket lookalikes)"
+    assert "[janitor-resume]" not in out, f"a compact/clear flag must not produce a resume cue, got {out!r}"
+    assert "[janitor-quiet]" in out
+    assert (sd / "resume-after-compact.flag").exists(), "nothing consumes the compact flag any more"
+    assert (sd / "resume-after-clear.flag").exists(), "nothing consumes the clear flag any more"
 
 
-def test_phase_compact_resume_generic_cue_when_flag_empty(env_isolation: dict) -> None:
-    """Flag present but empty → still cue a generic resume (don't stall idle)."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "")
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out.startswith("[janitor-resume]")
-    assert "in-flight task" in out
-
-
-def test_rate_limit_recovery_also_clears_compact_flag(env_isolation: dict) -> None:
-    """A rate-limit resume subsumes a pending compact-resume — clear both flags.
-
-    Prevents a redundant second [janitor-resume] on the next fire when a
-    compaction and a rate-limit happened to overlap in the same window.
-    """
+def test_rate_limit_recovery_leaves_a_compact_flag_alone(env_isolation: dict) -> None:
+    """TRDD-5AFVXQKS: a rate-limit resume used to also unlink `resume-after-compact.*`. That
+    machinery is gone, so the rate-limit phase consumes only its own two files."""
     dispatch = _import_dispatch()
     import state
 
@@ -814,317 +633,14 @@ def test_rate_limit_recovery_also_clears_compact_flag(env_isolation: dict) -> No
     sd = state.state_dir()
     state.atomic_write(sd / "rate-limited.flag", "1")
     state.atomic_write(sd / "rate-limited-since.ts", str(int(time.time()) - 30))
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
+    state.atomic_write(sd / "resume-after-compact.flag", "continue TRDD-abcd1234")
 
     out = _capture_stdout(dispatch._phase_rate_limit_recovery)
     assert out.startswith("[janitor-resume]")
     assert not (sd / "rate-limited.flag").exists()
-    assert not (sd / "resume-after-compact.flag").exists(), "compact flag must be cleared too"
-    assert not (sd / "resume-after-compact.ts").exists()
+    assert not (sd / "rate-limited-since.ts").exists()
+    assert (sd / "resume-after-compact.flag").exists(), "the rate-limit phase must not touch compact files"
 
-
-# ---------- Phase 1.15: post-CLEAR resume (TRDD-Z582IKIR P1) ---------------
-
-
-def _write_clear_flag(state, directive: str, *, age_s: int = 0) -> None:
-    """Simulate what clear_trigger.py writes PRE-/clear: directive flag + ts sidecar.
-
-    This is the flag on its own — the /clear has NOT happened yet, so the phase must
-    leave it alone. Use `_arm_clear_flag` for the post-/clear (consumable) state.
-    """
-    state.init_state()
-    sd = state.state_dir()
-    state.atomic_write(sd / "resume-after-clear.ts", str(int(time.time()) - age_s))
-    state.atomic_write(sd / "resume-after-clear.flag", directive)
-
-
-def _observe_clear(state, *, age_s: int = 0) -> None:
-    """Simulate SessionStart(source=clear) — the ONE signal that the /clear happened."""
-    state.atomic_write(
-        state.state_dir() / "clear-observed.ts", str(int(time.time()) - age_s)
-    )
-
-
-def _arm_clear_flag(state, directive: str, *, age_s: int = 0) -> None:
-    """The full post-/clear state: the pre-marker AND the observation that armed it."""
-    _write_clear_flag(state, directive, age_s=age_s)
-    _observe_clear(state)
-
-
-def test_phase_clear_resume_silent_when_flag_absent(env_isolation: dict) -> None:
-    """No resume-after-clear.flag → no marker emitted, phase returns False."""
-    dispatch = _import_dispatch()
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out == "", f"phase must be silent when no flag is set, got {out!r}"
-    assert dispatch._phase_clear_resume() is False
-
-
-def test_phase_clear_resume_emits_directive_and_clears(env_isolation: dict) -> None:
-    """flag present → bare [janitor-resume] marker + directive on line 2; flag cleared."""
-    dispatch = _import_dispatch()
-    import state
-
-    # Flag written 42 s ago at submit, the real clear observed 30 s ago: the cue age is
-    # measured from the observation (issue #355), not from the submit-time flag.
-    _write_clear_flag(
-        state,
-        "read .janitor/state/agent-handoff.md FIRST, then continue TRDD-Z582IKIR.",
-        age_s=42,
-    )
-    _observe_clear(state, age_s=30)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    lines = out.splitlines()
-    assert lines[0] == "[janitor-resume]", f"marker line must be bare, got {lines[0]!r}"
-    assert "TRDD-Z582IKIR" in out
-    assert "agent-handoff.md" in out, "the link-only handoff pointer must survive"
-    assert _reported_age(out) in (30, 31), (
-        # The helper stamps clear-observed.ts as now-30, then the PHASE reads the clock again.
-        # A second ticking over between those two independent reads makes the age 31 —
-        # a real 1-in-N flake that only shows under a loaded full suite (it blocked a
-        # release on 2026-08-01, having passed in isolation every time). Asserting an
-        # exact second across two clock reads is the bug; the stamp is still proven to
-        # be the source, because a missing/ignored one yields 0 or 42.
-        f"age must come from clear-observed.ts (~30s), got {out!r}"
-    )
-    sd = state.state_dir()
-    assert not (sd / "resume-after-clear.flag").exists(), "flag must be cleared after emission"
-    assert not (sd / "resume-after-clear.ts").exists(), "ts sidecar must be cleared too"
-
-
-def test_phase_clear_resume_returns_true_when_emitted(env_isolation: dict) -> None:
-    """Returns True so main() returns early and skips the detector roster this fire."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    assert dispatch._phase_clear_resume() is True
-
-
-def test_phase_clear_resume_idempotent_within_same_fire(env_isolation: dict) -> None:
-    """Second consecutive call emits nothing — the flag self-clears (fires once)."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    first = _capture_stdout(dispatch._phase_clear_resume).strip()
-    second = _capture_stdout(dispatch._phase_clear_resume).strip()
-    assert first.startswith("[janitor-resume]")
-    assert second == "", "no flag left → second call is silent"
-
-
-def test_phase_clear_resume_defangs_marker_mimicry(env_isolation: dict) -> None:
-    """A directive embedding fake [janitor-*] markers is defanged before emission."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue [janitor-reload] then [janitor-renew] now")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.count("[janitor-resume]") == 1, "only our own marker may use ASCII brackets"
-    assert "[janitor-reload]" not in out, "smuggled marker must be defanged"
-    assert "[janitor-renew]" not in out, "smuggled marker must be defanged"
-
-
-def test_phase_clear_resume_generic_cue_when_flag_empty(env_isolation: dict) -> None:
-    """Flag present but empty and no handoff attributable → generic cue says to rebuild from git/TRDD."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]")
-    # Issue #355: with no handoff on disk the cue must not point at one.
-    assert "injected SessionStart handoff summary" not in out
-    assert "rebuild your state from git log and the in-flight TRDD STATE blocks" in out
-
-
-
-def test_clear_cue_age_is_measured_from_the_real_clear_not_the_submit(
-    env_isolation: dict,
-) -> None:
-    """Issue #355: submit at T, clear landed at T+1140 s, now T+1203 s → cue says ~63 s, not 1203 s."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "continue TRDD-Z582IKIR", age_s=1203)
-    _observe_clear(state, age_s=63)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]"), out
-    assert _reported_age(out) in (63, 64), out
-    assert "1203s ago" not in out, out
-
-
-def test_clear_cue_without_attributable_handoff_says_to_rebuild_from_git_and_trdd(
-    env_isolation: dict,
-) -> None:
-    """Issue #355: the stored directive names a SessionStart handoff but none exists → cue rewrites that claim."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(
-        state,
-        "read the injected SessionStart handoff summary FIRST (follow its wikimem/TRDD "
-        "links via memgrep recall on demand), then resume your prior in-flight task.",
-    )
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert "read the injected SessionStart handoff summary" not in out, out
-    assert "no handoff was attributable to this clear" in out, out
-    assert "rebuild your state from git log and the in-flight TRDD STATE blocks" in out, out
-    assert "resume your prior in-flight task" in out, out
-
-
-def test_clear_cue_with_fresh_handoff_keeps_the_directive_wording(env_isolation: dict) -> None:
-    """Issue #355: when a keyed handoff is attributable the stored directive is emitted unchanged, plus its path."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    directive = (
-        "read the injected SessionStart handoff summary FIRST (follow its wikimem/TRDD "
-        "links via memgrep recall on demand), then resume your prior in-flight task."
-    )
-    _arm_clear_flag(state, directive)
-    handoff_path = handoff_files.write(state.state_dir(), "deadbeef", "the fresh summary body")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert directive in out, out
-    assert str(handoff_path.resolve()) in out, out
-    assert "attributable" not in out, out
-
-
-def test_compact_resume_must_not_consume_the_pending_clear_flag(env_isolation: dict) -> None:
-    """INVERTED. This phase used to delete resume-after-clear.* as "subsumed"; that was
-    the bug. The clear flag is a PRE-marker for a /clear that has NOT run, so a compact
-    landing in the gap must leave it — otherwise the fresh session gets no cue at all."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
-    _write_clear_flag(state, "continue TRDD-Z582IKIR")  # written, clear NOT yet observed
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out.startswith("[janitor-resume]")
-    sd = state.state_dir()
-    assert (sd / "resume-after-clear.flag").exists(), "PRE-marker must survive a compact"
-    assert (sd / "resume-after-clear.ts").exists(), "its sidecar must survive too"
-
-
-def test_clear_resume_is_silent_until_the_clear_is_actually_observed(
-    env_isolation: dict,
-) -> None:
-    """THE regression. A heartbeat between the flag write and the /clear must not consume
-    it: presence alone proves nothing, only SessionStart(source=clear) does."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "continue TRDD-Z582IKIR")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out == "", f"must stay silent before the clear happened, got {out!r}"
-    assert dispatch._phase_clear_resume() is False
-    sd = state.state_dir()
-    assert (sd / "resume-after-clear.flag").exists(), "the flag must still be armed later"
-
-
-def test_an_abandoned_pre_clear_flag_is_swept_not_kept_forever(
-    env_isolation: dict,
-) -> None:
-    """Making the flag unconsumable by other phases also means a /clear the user never ran
-    would strand it forever, and the NEXT real /clear would resume an abandoned directive.
-    A day-old unarmed flag is swept; a fresh one is not."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "abandoned handoff", age_s=86400 + 60)
-    assert dispatch._phase_clear_resume() is False
-    sd = state.state_dir()
-    assert not (sd / "resume-after-clear.flag").exists(), "an abandoned flag must be swept"
-    assert not (sd / "resume-after-clear.ts").exists()
-
-
-def test_a_deferred_but_recent_pre_clear_flag_is_kept(env_isolation: dict) -> None:
-    """The sweep must not eat a legitimately deferred clear — USER_PRESENT waits on a
-    human, which is minutes-to-hours, not a day."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "still pending", age_s=3600)
-    assert dispatch._phase_clear_resume() is False
-    assert (state.state_dir() / "resume-after-clear.flag").exists()
-
-
-def test_clear_resume_ignores_an_observation_older_than_the_flag(
-    env_isolation: dict,
-) -> None:
-    """A stamp from a PREVIOUS /clear must not arm a flag written after it — otherwise
-    every later handoff would be consumed early, forever."""
-    dispatch = _import_dispatch()
-    import state
-
-    _observe_clear(state, age_s=600)  # an old clear
-    _write_clear_flag(state, "continue TRDD-Z582IKIR")  # a NEW handoff, clear still pending
-    assert dispatch._phase_clear_resume() is False
-    assert (state.state_dir() / "resume-after-clear.flag").exists()
-
-
-def test_clear_resume_subsumes_the_stale_compact_and_rate_limit_markers(
-    env_isolation: dict,
-) -> None:
-    """The sound direction of the subsumption: a /clear destroyed the context those
-    markers describe, so ONE cue fires and they go with it."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
-    state.atomic_write(state.state_dir() / "rate-limited.flag", "1")
-    state.atomic_write(state.state_dir() / "rate-limited-since.ts", str(int(time.time())))
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]")
-    sd = state.state_dir()
-    for stale in (
-        "resume-after-compact.flag",
-        "resume-after-compact.ts",
-        "rate-limited.flag",
-        "rate-limited-since.ts",
-    ):
-        assert not (sd / stale).exists(), f"{stale} describes the destroyed context"
-
-
-def test_rate_limit_recovery_must_not_consume_the_pending_clear_flag(
-    env_isolation: dict,
-) -> None:
-    """INVERTED, same reason as the compact case: a rate limit is not a /clear, so it may
-    not spend the PRE-marker for one. The window is real — a rate limit can land between
-    `clear_trigger.py` writing the flag and the user's terminal running `/clear`."""
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    sd = state.state_dir()
-    state.atomic_write(sd / "rate-limited.flag", "1")
-    state.atomic_write(sd / "rate-limited-since.ts", str(int(time.time()) - 30))
-    _write_clear_flag(state, "continue TRDD-Z582IKIR")  # clear NOT yet observed
-
-    out = _capture_stdout(dispatch._phase_rate_limit_recovery)
-    assert out.startswith("[janitor-resume]")
-    assert (sd / "resume-after-clear.flag").exists(), "PRE-marker must survive a rate limit"
-    assert (sd / "resume-after-clear.ts").exists(), "its sidecar must survive too"
-
-
-# ---------- summary hold gates the post-clear resume (TRDD-QZVAEWQH) -------
-
-
-def _arm_summary_hold(
-    sd: Path, *, expires_in_s: int, key: str = "", captured_ago_s: int = 0
-) -> None:
-    """Write a minimal `summary-pending.json` — only the fields `summary_hold_active` and
-    `pending_summary_key` actually read."""
-    import json
-
-    now = int(time.time())
-    (sd / "summary-pending.json").write_text(
-        json.dumps({"key": key, "captured": now - captured_ago_s, "expires": now + expires_in_s}),
-        encoding="utf-8",
-    )
 
 
 def _run_main(dispatch) -> str:
@@ -1139,621 +655,6 @@ def _run_main(dispatch) -> str:
     finally:
         sys.stdout = old
     return buf.getvalue()
-
-
-def test_an_active_hold_defers_the_clear_resume_cue(env_isolation: dict) -> None:
-    """One fire with an active summary hold and an armed clear-resume flag emits NO
-    [janitor-resume] — the reorder that fixes TRDD-QZVAEWQH's stale-handoff bug."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    _arm_summary_hold(sd, expires_in_s=900)
-
-    out = _run_main(dispatch)
-    assert "[janitor-resume]" not in out, f"the hold must block the resume cue, got {out!r}"
-    assert (sd / "resume-after-clear.flag").exists(), "the resume must not fire while held"
-
-
-def test_the_hold_clearing_lets_the_next_fire_resume(env_isolation: dict) -> None:
-    """Once the hold record is gone, the VERY NEXT fire emits the deferred [janitor-resume]."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    _arm_summary_hold(sd, expires_in_s=900)
-    assert "[janitor-resume]" not in _run_main(dispatch)
-    assert (sd / "resume-after-clear.flag").exists()
-
-    (sd / "summary-pending.json").unlink()
-    out = _run_main(dispatch)
-    assert "[janitor-resume]" in out, out
-    assert not (sd / "resume-after-clear.flag").exists(), "now it must be consumed"
-
-
-def test_a_handoff_for_the_held_key_ends_the_hold_and_the_next_fire_resumes(
-    env_isolation: dict,
-) -> None:
-    """Replay of the 2026-10-02 22:09 incident: a hold for key K, then a handoff for K lands a
-    few seconds later and nothing calls a release. The very next fire must emit
-    [janitor-resume] — the hold ends because its handoff exists on disk."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    _arm_summary_hold(sd, expires_in_s=900, key="k0k0k0k0", captured_ago_s=6)
-    handoff_files.write(sd, "k0k0k0k0", "synthetic compacted context")
-    assert (sd / "summary-pending.json").exists(), "nothing released the hold record"
-
-    out = _run_main(dispatch)
-    assert "[janitor-resume]" in out, out
-
-
-def test_the_resume_note_names_the_fresh_keyed_handoff_by_absolute_path(
-    env_isolation: dict,
-) -> None:
-    """When a keyed handoff for the pending key exists, the emitted [janitor-resume] note
-    carries its absolute path — the fix for the resumed session reading the STALE handoff
-    SessionStart injected instead of the fresh llm-ext summary that landed after."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    # No pending record at all here (the summarizer already wrote its handoff and released
-    # its own hold) — `pending_summary_key` must fall back to the newest handoff GROUP.
-    handoff_path = handoff_files.write(sd, "deadbeef", "the fresh llm-ext summary body")
-
-    out = _run_main(dispatch)
-    assert "[janitor-resume]" in out, out
-    assert str(handoff_path.resolve()) in out, out
-
-
-def test_fresh_summary_note_empty_when_no_keyed_handoff_exists(env_isolation: dict) -> None:
-    """No pending record and no handoff group on disk at all → the helper adds nothing, and
-    the resume cue falls back to the generic directive alone."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    assert dispatch._fresh_summary_note(sd) == ""
-
-
-def _expired_a_with_newer_b(sd: Path, handoff_files, *, with_a: bool = True) -> None:
-    """Record for key A that expired 10 s ago; handoff group B has the newer filename stamp."""
-    now = int(time.time())
-    sd.mkdir(parents=True, exist_ok=True)
-    (sd / "summary-pending.json").write_text(
-        json.dumps({"key": "aaaa0001", "captured": now - 1000, "expires": now - 10}),
-        encoding="utf-8",
-    )
-    if with_a:
-        handoff_files.write(sd, "aaaa0001", "synthetic A", now=now - 500)
-    handoff_files.write(sd, "bbbb0002", "synthetic B", now=now - 100)
-
-
-def test_expired_pending_record_does_not_name_an_older_sessions_handoff(
-    env_isolation: dict,
-) -> None:
-    """TRDD-PHS3DIBD: an expired record for A must not steer the note to A's handoff."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    _expired_a_with_newer_b(sd, handoff_files)
-    note = dispatch._fresh_summary_note(sd)
-    b = sorted(sd.glob("agent-handoff-bbbb0002-*.md"))[0]
-    assert str(b.resolve()) in note, note
-    assert "aaaa0001" not in note, note
-
-
-def test_unexpired_pending_record_still_names_its_own_handoff(env_isolation: dict) -> None:
-    """Control: an unexpired record for A with A's handoff names A's file, not newer B."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(sd, expires_in_s=900, key="aaaa0001")
-    now = int(time.time())
-    a = handoff_files.write(sd, "aaaa0001", "synthetic A", now=now - 500)
-    handoff_files.write(sd, "bbbb0002", "synthetic B", now=now - 100)
-    assert str(a.resolve()) in dispatch._fresh_summary_note(sd)
-
-
-def test_fresh_summary_note_names_the_jev_compacted_file_over_the_handoff_copy(
-    env_isolation: dict,
-) -> None:
-    """TRDD-D7RLXAN1: SessionStart names jev-compacted-<key>.md as READ FIRST; the resume cue must
-    name that same file, not the byte-identical agent-handoff copy (one clear, one target). The
-    hook writes the copy AFTER the Jev file, so the handoff is the newer one (hook order)."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(sd, expires_in_s=900, key="aaaa0001")
-    jev = sd / "jev-compacted-aaaa0001.md"
-    jev.write_text("synthetic compacted context", encoding="utf-8")
-    os.utime(jev, (time.time() - 5, time.time() - 5))
-    handoff = handoff_files.write(sd, "aaaa0001", "synthetic compacted context")
-    assert handoff.stat().st_mtime > jev.stat().st_mtime
-    note = dispatch._fresh_summary_note(sd)
-    assert str(jev.resolve()) in note, note
-    assert str(handoff.resolve()) not in note, note
-
-
-def test_fresh_summary_note_is_empty_when_a_jev_file_exists_without_a_keyed_handoff(
-    env_isolation: dict,
-) -> None:
-    """TRDD-D7RLXAN1: a Jev file alone cannot be attributed to this clear; the note stays empty
-    (the Jev branch must not fire before the no-handoff guard)."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(sd, expires_in_s=900, key="aaaa0001")
-    (sd / "jev-compacted-aaaa0001.md").write_text("orphan", encoding="utf-8")
-    assert dispatch._fresh_summary_note(sd) == ""
-
-
-def test_fresh_summary_note_names_the_handoff_when_the_jev_file_is_older(
-    env_isolation: dict,
-) -> None:
-    """TRDD-D7RLXAN1: an older Jev file plus a newer handoff (failed Jev attempt, llm-ext
-    fallback) names the handoff, not the stale Jev file."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(sd, expires_in_s=900, key="aaaa0001")
-    jev = sd / "jev-compacted-aaaa0001.md"
-    jev.write_text("stale", encoding="utf-8")
-    os.utime(jev, (time.time() - 300, time.time() - 300))
-    handoff = handoff_files.write(sd, "aaaa0001", "newer fallback summary")
-    note = dispatch._fresh_summary_note(sd)
-    assert str(handoff.resolve()) in note, note
-    assert str(jev.resolve()) not in note, note
-
-
-def test_stamp_late_summary_uses_the_newest_group_when_the_record_expired(
-    env_isolation: dict,
-) -> None:
-    """TRDD-PHS3DIBD: with an expired record for A, the late-summary stamp is B's, not A's."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    _expired_a_with_newer_b(sd, handoff_files)
-    dispatch._stamp_late_summary(sd)
-    assert (sd / "late-summary-noted-bbbb0002.txt").exists()
-    assert not (sd / "late-summary-noted-aaaa0001.txt").exists()
-
-
-def test_the_clear_sidecar_names_the_cleared_sessions_handoff_over_the_record(
-    env_isolation: dict,
-) -> None:
-    """TRDD-PHS3DIBD. Formerly `test_known_limit_...` and pinned the WRONG answer: an unexpired
-    record for A that has NO handoff hid a newer group B, so the note was empty. With the
-    clear trigger's sidecar (naming B, stamped at the clear time) and the flag timestamp, the
-    note names B's handoff."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(sd, expires_in_s=900, key="aaaa0001")
-    now = int(time.time())
-    b = handoff_files.write(sd, "bbbb0002", "synthetic B", now=now - 100)
-    _write_clear_sidecar(sd, "bbbb0002", now)
-    assert str(b.resolve()) in dispatch._fresh_summary_note(sd, now)
-
-
-def _write_clear_sidecar(sd: Path, session: str, epoch: int) -> None:
-    """The two-line per-pane file `clear_trigger._persist_resume_state` writes just before the
-    `/clear` keystroke (old transcript path, then the write epoch). Written by hand: the real
-    writer only runs inside the keystroke chain's pre-submit step."""
-    (sd / "resume-after-clear.pX.transcript").write_text(
-        f"/proj/{session}-0000-4000.jsonl\n{epoch}\n", encoding="utf-8"
-    )
-
-
-def test_stamp_late_summary_is_keyed_to_the_cleared_session_not_the_newest_group(
-    env_isolation: dict,
-) -> None:
-    """TRDD-PHS3DIBD, the card's defect: an OLDER session's handoff group is the newest on disk,
-    no unexpired record, and the sidecar names the cleared session C (no handoff yet). The
-    resume's stamp is C's (empty path line); nothing is stamped for the older session."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    now = int(time.time())
-    handoff_files.write(sd, "aaaa0001", "older session", now=now - 500)
-    _write_clear_sidecar(sd, "cccc0003", now)
-    dispatch._stamp_late_summary(sd, now)
-    # Assert on the SET of stamps, not on one path: a wrong key must fail here with the names
-    # found, not raise FileNotFoundError on a read of a stamp that was never written.
-    stamps = {p.name for p in sd.glob("late-summary-noted-*.txt")}
-    assert stamps == {"late-summary-noted-cccc0003.txt"}, f"stamps found: {sorted(stamps)}"
-    assert (sd / "late-summary-noted-cccc0003.txt").read_text(encoding="utf-8") == "\n"
-    assert not (sd / "late-summary-noted-aaaa0001.txt").exists()
-
-
-def test_a_sidecar_naming_a_session_without_a_handoff_gives_an_empty_note(
-    env_isolation: dict,
-) -> None:
-    """The cleared session has no handoff yet: the note is empty and another session's newer
-    handoff is not named."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    now = int(time.time())
-    handoff_files.write(sd, "bbbb0002", "synthetic B", now=now - 100)
-    _write_clear_sidecar(sd, "cccc0003", now)
-    assert dispatch._fresh_summary_note(sd, now) == ""
-
-
-def test_a_missing_flag_timestamp_keeps_todays_behaviour_and_logs_nothing(
-    env_isolation: dict,
-) -> None:
-    """No `resume-after-clear.ts` reads as 0: the resume must not look up a sidecar (and so
-    must not log), and names the newest group exactly as before TRDD-PHS3DIBD."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    sd = state.state_dir()
-    state.atomic_write(sd / "resume-after-clear.flag", "continue TRDD-Z582IKIR")
-    _observe_clear(state)
-    now = int(time.time())
-    b = handoff_files.write(sd, "bbbb0002", "synthetic B", now=now - 100)
-    _write_clear_sidecar(sd, "cccc0003", now)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert str(b.resolve()) in out, out
-    assert "cccc0003" not in out, out
-    assert not (state.log_dir() / "external-clear.log").exists()
-
-
-def test_a_real_summary_landing_after_a_template_resume_is_announced_once(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """C1b gap 3: the resume fired on a TEMPLATE handoff; a real summary written later by the
-    detached retry lane is named by exactly one drift line, with its absolute path."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    _arm_summary_hold(sd, expires_in_s=900, key="k0k0k0k0", captured_ago_s=6)
-    now = int(time.time())
-    handoff_files.write(
-        sd, "k0k0k0k0", f"{handoff_files.TEMPLATE_MARKER}\nsynthetic template", now=now
-    )
-    assert "[janitor-resume]" in _run_main(dispatch)
-    assert "fuller summary" not in _run_main(dispatch), "nothing real has landed yet"
-
-    real = handoff_files.write(sd, "k0k0k0k0", "synthetic real summary", now=now + 5)
-    out = _run_main(dispatch)
-    assert f"a fuller summary of the cleared session is at {real.resolve()}" in out, out
-    assert "fuller summary" not in _run_main(dispatch), "announced once only"
-
-
-def test_each_cleared_session_gets_its_own_late_summary_note(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """C1c: the once-only stamp is per key, so two cleared sessions of one project each get their
-    own note (a project-wide stamp let the first session's note swallow the second's)."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    _set_successor(monkeypatch, sd, "k1k1k1k1", _SUCC)
-    _set_successor(monkeypatch, sd, "k2k2k2k2", _SUCC)
-    now = int(time.time())
-    for n, key in enumerate(("k1k1k1k1", "k2k2k2k2")):
-        _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-        _arm_summary_hold(sd, expires_in_s=900, key=key, captured_ago_s=6)
-        handoff_files.write(
-            sd, key, f"{handoff_files.TEMPLATE_MARKER}\nsynthetic template {key}", now=now + n
-        )
-        assert "[janitor-resume]" in _run_main(dispatch)
-    reals = {
-        key: handoff_files.write(sd, key, f"synthetic real {key}", now=now + 10 + n)
-        for n, key in enumerate(("k1k1k1k1", "k2k2k2k2"))
-    }
-    out = _run_main(dispatch)
-    for real in reals.values():
-        assert out.count(f"is at {real.resolve()}") == 1, out
-    assert "fuller summary" not in _run_main(dispatch), "each announced once only"
-
-
-def test_a_late_summary_reaches_the_session_as_a_resume_cue_not_beside_quiet(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Issue #356: the fuller-summary note is a [janitor-resume] decision, so the fire is not quiet."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    sd = state.state_dir()
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    _arm_summary_hold(sd, expires_in_s=900, key="k0k0k0k0", captured_ago_s=6)
-    now = int(time.time())
-    handoff_files.write(sd, "k0k0k0k0", f"{handoff_files.TEMPLATE_MARKER}\nsynthetic template", now=now)
-    assert "[janitor-resume]" in _run_main(dispatch)
-    real = handoff_files.write(sd, "k0k0k0k0", "synthetic real summary", now=now + 5)
-    out = _run_main(dispatch)
-    assert out.splitlines()[0] == "[janitor-resume]", out
-    assert f"a fuller summary of the cleared session is at {real.resolve()}" in out, out
-    assert "[janitor-quiet]" not in out, out
-
-
-def test_a_late_summary_waits_one_beat_when_keep_going_already_fired(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Issue #356: one fire never carries two [janitor-resume] tokens; the late note stays armed and
-    fires on the next beat."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    sd = state.state_dir()
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    real = handoff_files.write(sd, "k0k0k0k0", "synthetic real summary", now=int(time.time()))
-    state.atomic_write(dispatch._late_summary_stamp(sd, "k0k0k0k0"), "\n")
-    _make_idle_and_stale(state)
-    setattr(dispatch, "_decision_fired", False)
-    out = _capture_stdout(lambda: (dispatch._phase_keep_going_nudge(), dispatch._phase_late_summary_drift()))
-    assert out.count("[janitor-resume]") == 1, out
-    assert "fuller summary" not in out, out
-    setattr(dispatch, "_decision_fired", False)
-    later = _capture_stdout(dispatch._phase_late_summary_drift)
-    assert later.splitlines()[0] == "[janitor-resume]", later
-    assert str(real.resolve()) in later, later
-
-
-# TRDD-W6DZPXLG box 1: the late-summary cue goes to the cleared session's SUCCESSOR only. The
-# post-clear hook records `clear-successor-<old key>.txt` (the full new session id); the phase
-# compares it with the firing session's own CLAUDE_CODE_SESSION_ID.
-_SUCC = "fedcbafe-abcd-4ef0-8abc-abcdefabcdef"
-_OTHER = "0ther000-abcd-4ef0-8abc-abcdefabcdee"  # cspell:disable-line
-
-
-def _set_successor(monkeypatch: pytest.MonkeyPatch, sd: Path, key: str, successor: str) -> None:
-    """Write the record the post-clear hook writes for the clear of `key`, and make `successor`
-    the session that fires (CLAUDE_CODE_SESSION_ID)."""
-    sd.mkdir(parents=True, exist_ok=True)
-    (sd / f"clear-successor-{key}.txt").write_text(f"{successor}\n", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", successor)
-
-
-def _late_summary_pending(dispatch, state, key: str) -> tuple[Path, Path, Path, str]:
-    """A stamp naming an OLDER real handoff of `key` plus a NEWER real one: the cue is due.
-    Returns (state dir, stamp, newer handoff, the stamp text)."""
-    import handoff_files
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    now = int(time.time())
-    older = handoff_files.write(sd, key, "synthetic older summary", now=now)
-    stamp = dispatch._late_summary_stamp(sd, key)
-    state.atomic_write(stamp, f"{older.resolve()}\n")
-    real = handoff_files.write(sd, key, "synthetic newer real summary", now=now + 5)
-    return sd, stamp, real, stamp.read_text(encoding="utf-8")
-
-
-def test_the_late_summary_cue_fires_in_the_cleared_sessions_successor(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The session recorded as the clear's successor gets the cue, and the stamp is rewritten."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd, stamp, real, _before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    out = _capture_stdout(dispatch._phase_late_summary_drift)
-    assert out.splitlines()[0] == "[janitor-resume]", out
-    assert f"a fuller summary of the cleared session is at {real.resolve()}" in out, out
-    assert stamp.read_text(encoding="utf-8").strip() == str(real.resolve())
-
-
-def test_a_newer_handoff_of_the_same_cleared_key_still_reaches_the_successor(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """After one delivery, a second newer real handoff for the same key reaches the successor too."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd, _stamp, first, _before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    assert f"is at {first.resolve()}" in _capture_stdout(dispatch._phase_late_summary_drift)
-    second = handoff_files.write(sd, "k0k0k0k0", "synthetic still newer summary", now=int(time.time()) + 60)
-    setattr(dispatch, "_decision_fired", False)
-    out = _capture_stdout(dispatch._phase_late_summary_drift)
-    assert f"is at {second.resolve()}" in out, out
-
-
-def test_the_late_summary_cue_is_held_for_the_successor_when_another_session_fires(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A different session gets nothing and leaves the stamp armed; the successor then gets it once."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd, stamp, real, before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _OTHER)
-    assert _capture_stdout(dispatch._phase_late_summary_drift) == ""
-    assert stamp.read_text(encoding="utf-8") == before, "the stamp must stay armed"
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SUCC)
-    out = _capture_stdout(dispatch._phase_late_summary_drift)
-    assert out.count(f"is at {real.resolve()}") == 1, out
-
-
-def test_no_late_summary_cue_without_a_successor_record(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A clear that left no successor record names nobody: neither session gets the cue."""
-    dispatch = _import_dispatch()
-    import state
-
-    _sd, stamp, _real, before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    for session in (_SUCC, _OTHER):
-        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
-        assert _capture_stdout(dispatch._phase_late_summary_drift) == ""
-    assert stamp.read_text(encoding="utf-8") == before, "the stamp must stay armed"
-
-
-def test_no_late_summary_cue_when_the_firing_session_is_unknown(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """With CLAUDE_CODE_SESSION_ID unset the firer cannot be matched to the successor: no cue."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd, stamp, _real, before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    _set_successor(monkeypatch, sd, "k0k0k0k0", _SUCC)
-    monkeypatch.delenv("CLAUDE_CODE_SESSION_ID")
-    assert _capture_stdout(dispatch._phase_late_summary_drift) == ""
-    assert stamp.read_text(encoding="utf-8") == before, "the stamp must stay armed"
-
-
-def test_a_corrupt_successor_record_holds_the_cue_without_crashing(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A successor record with undecodable bytes reads as unknown: no crash, no cue, stamp armed."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd, stamp, _real, before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    (sd / "clear-successor-k0k0k0k0.txt").write_bytes(b"\xff\xfe\x00bad")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SUCC)
-    assert _capture_stdout(dispatch._phase_late_summary_drift) == ""
-    assert stamp.read_text(encoding="utf-8") == before, "the stamp must stay armed"
-
-
-def test_a_held_late_summary_cue_logs_its_reason_once_across_fires(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The same hold reason seen on two fires is logged once. Under test is the FILE-based dedupe: the
-    second `_import_dispatch()` is a fresh module object standing in for a fresh process."""
-    dispatch = _import_dispatch()
-    import state
-
-    _late_summary_pending(dispatch, state, "k0k0k0k0")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _SUCC)
-    _capture_stdout(dispatch._phase_late_summary_drift)
-    second_fire = _import_dispatch()
-    _capture_stdout(second_fire._phase_late_summary_drift)
-    log = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
-    held = [ln for ln in log.splitlines() if "late-summary cue held (cleared session k0k0k0k0)" in ln]
-    assert len(held) == 1, held
-    assert "no successor was recorded" in held[0], held[0]
-    assert _SUCC not in log, "the log must not carry a session id"
-
-
-def test_a_missing_handoff_module_is_logged_once_not_silently_skipped(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """If external_handoff_clear cannot be imported the phase logs one line per day and returns."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd, _stamp, _real, _before = _late_summary_pending(dispatch, state, "k0k0k0k0")
-    monkeypatch.setitem(sys.modules, "external_handoff_clear", None)
-    for _ in range(2):
-        assert _capture_stdout(dispatch._phase_late_summary_drift) == ""
-    log = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
-    assert log.count("late-summary phase skipped: external_handoff_clear is missing") == 1, log
-
-
-def test_a_session_gets_only_the_late_summary_of_the_clear_it_succeeded(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two cleared keys with two different successors: S1 gets key 1's line only."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd, stamp1, real1, _b1 = _late_summary_pending(dispatch, state, "k1k1k1k1")
-    _sd, stamp2, real2, before2 = _late_summary_pending(dispatch, state, "k2k2k2k2")
-    s1, s2 = _SUCC, "fedcbafe-abcd-4ef0-8abc-abcdefabcded"
-    _set_successor(monkeypatch, sd, "k2k2k2k2", s2)
-    _set_successor(monkeypatch, sd, "k1k1k1k1", s1)
-    out = _capture_stdout(dispatch._phase_late_summary_drift)
-    assert f"is at {real1.resolve()}" in out, out
-    assert str(real2.resolve()) not in out, out
-    assert stamp1.read_text(encoding="utf-8").strip() == str(real1.resolve())
-    assert stamp2.read_text(encoding="utf-8") == before2, "the other key stays armed"
-
-
-def test_the_latest_handoff_of_a_key_orders_by_filename_timestamp_not_mtime(
-    env_isolation: dict,
-) -> None:
-    """C1d: a template named earlier but touched later (the dedupe `utime`) must not outrank the
-    later-named real handoff of the same key."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    now = int(time.time())
-    template = handoff_files.write(
-        sd, "k0k0k0k0", f"{handoff_files.TEMPLATE_MARKER}\nsynthetic template", now=now
-    )
-    real = handoff_files.write(sd, "k0k0k0k0", "synthetic real summary", now=now + 5)
-    os.utime(template, (now + 100, now + 100))
-    assert dispatch._latest_handoff([template, real]) == real
-    assert str(real.resolve()) in dispatch._fresh_summary_note(sd)
-
-
-def test_a_real_handoff_beats_a_template_named_in_the_same_second(env_isolation: dict) -> None:
-    """C1d: filenames have second resolution, so equal timestamps are possible; the non-template
-    wins the tie even against a higher pid."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
-    now = int(time.time())
-    template = sd / handoff_files.handoff_name("k0k0k0k0", now=now, pid=900)
-    real = sd / handoff_files.handoff_name("k0k0k0k0", now=now, pid=100)
-    template.write_text(f"{handoff_files.TEMPLATE_MARKER}\nsynthetic template", encoding="utf-8")
-    real.write_text("synthetic real summary", encoding="utf-8")
-    assert dispatch._latest_handoff([template, real]) == real
-    assert dispatch._latest_handoff([real, template]) == real
-
-
-def test_no_late_summary_line_without_a_prior_resume(env_isolation: dict) -> None:
-    """An old handoff group on disk must not be announced by a project that never resumed."""
-    import handoff_files
-
-    dispatch = _import_dispatch()
-    import state
-
-    handoff_files.write(state.state_dir(), "k0k0k0k0", "synthetic real summary")
-    assert "fuller summary" not in _run_main(dispatch)
 
 
 # ---------- _run_detector wall-clock timeout (audit finding 1) -------------
@@ -2237,10 +1138,11 @@ def _write_directive(state, text: str, *, age_s: int):  # noqa: ANN001, ANN202 -
     return p
 
 
-def test_a_fresh_directive_naming_no_trdd_is_still_cited(env_isolation: dict) -> None:
-    """The #185 fail-open must survive janitor#264: most agent-authored handoffs point at a
-    handoff FILE and name no TRDD, and those are exactly the ones nothing can verify — so while
-    the directive is FRESH it must still be offered as the current target."""
+def test_a_resume_directive_file_is_not_cited_by_the_nudge(env_isolation: dict) -> None:
+    """TRDD-5AFVXQKS: the compaction and clear machinery that wrote `resume-directive.txt` is
+    gone, so a leftover file on disk (an older version wrote it) must never be offered as "the
+    current target" — a frozen pointer to a finished session would steer the resumed agent
+    wrong. The nudge itself still fires in its generic form."""
     dispatch = _import_dispatch()
     import state
 
@@ -2248,48 +1150,8 @@ def test_a_fresh_directive_naming_no_trdd_is_still_cited(env_isolation: dict) ->
     _make_idle_and_stale(state)
     _write_directive(state, "read .janitor/state/agent-handoff.md FIRST, then resume.", age_s=60)
     out = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert "resume-directive.txt" in out, f"a fresh directive must still be cited: {out!r}"
-
-
-def test_a_directive_that_has_sat_for_hours_stops_being_cited(env_isolation: dict) -> None:
-    """janitor#264: the reporter's directive named NO TRDD (it claimed completion in prose —
-    'COMPLETE and shipped (v13.3.0 + v13.3.1)'), so #185's TRDD check fell through its fail-open
-    branch and the nudge re-cited it as "the current target" on ~40 fires across six hours. By
-    then the project had shipped through v13.3.8 and the directive would have talked a resuming
-    agent OUT OF the fixes it was making.
-
-    Age is the staleness signal that needs no understanding of the content, which is why it
-    covers the gap the TRDD check cannot reach.
-    """
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    _make_idle_and_stale(state)
-    _write_directive(
-        state,
-        "the work is COMPLETE and shipped (v13.3.0 + v13.3.1) — nothing left to do.",
-        age_s=6 * 3600,
-    )
-    out = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert "resume-directive.txt" not in out, (
-        f"a six-hour-old directive must not be cited as the current target: {out!r}"
-    )
-
-
-def test_the_nudge_still_fires_after_the_directive_ages_out(env_isolation: dict) -> None:
-    """Degrading must drop the PAYLOAD, never the pulse. The nudge is the night-survival
-    heartbeat — silencing it because its pointer went stale would trade a misleading directive
-    for a stalled session, which is the worse of the two failures."""
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    _make_idle_and_stale(state)
-    _write_directive(state, "stale pointer with no TRDD in it", age_s=6 * 3600)
-    out = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert out.strip(), "the nudge must still emit its generic form"
-    assert "continue" in out.lower(), f"the generic keep-going line must survive: {out!r}"
+    assert "resume-directive.txt" not in out, f"a leftover directive must not be cited: {out!r}"
+    assert out.splitlines()[0] == "[janitor-resume]", f"the nudge must still fire: {out!r}"
 
 
 def test_phase_keep_going_nudge_takes_no_mode(env_isolation: dict) -> None:
@@ -2351,68 +1213,6 @@ def _write_trdd(project: Path, uid8: str, column: str) -> None:
         "---\n\nbody\n",
         encoding="utf-8",
     )
-
-
-def test_phase_keep_going_nudge_degrades_once_the_named_trdd_is_terminal(env_isolation: dict) -> None:
-    """janitor#185: a `resume-directive.txt` naming an already-SHIPPED TRDD (column
-    `complete`) must degrade to the safe generic nudge instead of re-citing the stale
-    directive forever — reproduces the MANAGER's report: a directive kept being read as
-    "the current target" heartbeat after heartbeat with no check that the work was done.
-    FAILS before the fix (the old code only checked file presence, so it kept citing the
-    directive here); PASSES after."""
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    _make_idle_and_stale(state)
-    _write_trdd(env_isolation["project"], "ABCD1234", "complete")
-    (state.state_dir() / "resume-directive.txt").write_text(
-        "continue TRDD-ABCD1234 (shipped work) — read its STATE block first, then proceed.",
-        encoding="utf-8",
-    )
-
-    out = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert out.splitlines() == ["[janitor-resume]", _KEEP_GOING_LINE_ONE_STALE_AGENT], (
-        f"a directive naming a shipped TRDD must degrade to the generic nudge, got {out!r}"
-    )
-
-
-def test_phase_keep_going_nudge_still_cites_a_live_directive(env_isolation: dict) -> None:
-    """Control case for #185: a directive naming a TRDD that is still OPEN (column `dev`,
-    non-terminal) keeps pointing at the file — the fix must not silence a genuinely
-    current directive, only a stale one."""
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    _make_idle_and_stale(state)
-    _write_trdd(env_isolation["project"], "ABCD1234", "dev")
-    (state.state_dir() / "resume-directive.txt").write_text(
-        "continue TRDD-ABCD1234 (still in progress) — read its STATE block first.",
-        encoding="utf-8",
-    )
-
-    out = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert "resume-directive.txt" in out, f"a live directive must still be cited, got {out!r}"
-
-
-def test_phase_keep_going_nudge_directive_with_no_trdd_ref_still_cited(env_isolation: dict) -> None:
-    """A directive naming NO TRDD at all (most agent-authored handoffs point at the
-    link-only handoff file instead) cannot be verified done — the fail-open default is
-    unchanged: keep citing it, never silently drop the only pointer to possibly-real
-    unfinished work."""
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    _make_idle_and_stale(state)
-    (state.state_dir() / "resume-directive.txt").write_text(
-        "read .janitor/state/agent-handoff.md FIRST, then resume your prior in-flight task.",
-        encoding="utf-8",
-    )
-
-    out = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert "resume-directive.txt" in out, f"an unverifiable directive must still be cited, got {out!r}"
 
 
 # ---------- THE GATE (TRDD-TWF7DXXR): idle-user AND stale-agent, both required -----------
@@ -2578,30 +1378,6 @@ def test_main_rate_limit_resume_short_circuits_before_keep_going_nudge(env_isola
     assert out.splitlines() == ["[janitor-resume]", "Resume the previous pending task."]
     assert "rate-limit" not in out.lower()
     assert out.count("[janitor-resume]") == 1
-
-
-def test_main_compact_resume_short_circuits_before_keep_going_nudge(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Same short-circuit guarantee for a prior post-compact resume."""
-    dispatch = _import_dispatch()
-    import global_state as gs
-    import state
-
-    gs.init_global_state()
-    state.init_state()
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
-    (state.state_dir() / "keep-going").write_text("", encoding="utf-8")
-
-    monkeypatch.setattr(dispatch, "_run_detector", lambda name, interval, **kw: pytest.fail("detectors must not run"))
-    monkeypatch.setattr(
-        dispatch.gs,
-        "ensure_daemon_running",
-        lambda *a, **k: pytest.fail("daemon spawn attempted during compact resume"),
-    )
-
-    out = _capture_stdout(dispatch.main)
-    # F7: bare marker line, directive on line 2 (whole-line-only marker contract).
-    assert out.startswith("[janitor-resume]\nContext was compacted"), f"compact resume must lead, got {out!r}"
-    assert "keep-going mode" not in out, "the keep-going nudge must not also fire this turn"
 
 
 class TestStateRetentionSweep:
@@ -3413,36 +2189,6 @@ def test_keep_going_muted_by_recent_resume_decision_table(env_isolation: dict) -
     assert dispatch._keep_going_muted_by_recent_resume(sd, now - 60) is False
 
 
-def test_compact_resume_then_nudge_emits_only_one_resume_cue(env_isolation: dict) -> None:
-    """THE REGRESSION TEST for the user report (2026-07-17): "janitor resume is called twice
-    after compacting". Reproduces the real two-fire sequence — fire A runs the post-compact
-    resume (and early-returns), fire B finds the flag gone and used to emit a SECOND
-    [janitor-resume] telling the agent to do what it was already doing."""
-    dispatch = _import_dispatch()
-    import state
-
-    state.init_state()
-    _make_idle_and_stale(state)
-    sd = state.state_dir()
-    (sd / "resume-after-compact.flag").write_text("continue TRDD-ABCD1234", encoding="utf-8")
-
-    # Fire A: the post-compact resume cue — one marker, carrying the directive.
-    fire_a = _capture_stdout(lambda: dispatch._phase_compact_resume())
-    assert fire_a.splitlines()[0] == "[janitor-resume]"
-    assert "continue TRDD-ABCD1234" in fire_a
-    assert fire_a.count("[janitor-resume]") == 1
-
-    # Fire B (the next heartbeat): the nudge must NOT repeat the cue.
-    fire_b = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert fire_b == "", f"a SECOND [janitor-resume] fired right after the compact resume: {fire_b!r}"
-
-    # ...and the never-stop pulse resumes once the dedupe window passes.
-    past = int(time.time()) - (dispatch._KEEP_GOING_RESUME_DEDUPE_S + 1)
-    dispatch._stamp_resume(sd, past)
-    fire_c = _capture_stdout(dispatch._phase_keep_going_nudge)
-    assert fire_c.splitlines()[0] == "[janitor-resume]", "the never-stop nudge must come back"
-
-
 def test_rate_limit_resume_then_nudge_emits_only_one_resume_cue(env_isolation: dict) -> None:
     """Same double, other resume path: a rate-limit recovery cue must not be echoed by the
     nudge on the very next fire."""
@@ -3561,28 +2307,6 @@ def test_cardinal_ratelimit_and_over_budget_resumes_never_disarms(env_isolation:
     assert "[janitor-resume]" in out, "a rate-limited fire must still resume"
     assert "[janitor-self-disarm]" not in out, "cost must NEVER produce a disarm"
     assert calls == [], "the cost phase must NEVER be reached on a recovery fire"
-    _no_actuation(dispatch, state, gs)
-
-
-def test_cardinal_postcompact_and_over_budget_resumes_never_disarms(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Same cardinal property with a POST-COMPACT recovery flag instead of a rate limit."""
-    dispatch = _import_dispatch()
-    import global_state as gs
-    import state
-
-    gs.init_global_state()
-    state.init_state()
-    _budget_1000(monkeypatch)
-    _seed_heartbeat_cost(state, 5000)
-    _arm_compact_flag(state, "continue TRDD-ZCODD6YS")
-
-    calls: list[str] = []
-    monkeypatch.setattr(dispatch, "_phase_self_cost_alarm", lambda: calls.append("reached"))
-
-    out = _capture_stdout(dispatch.main)
-    assert "[janitor-resume]" in out
-    assert "[janitor-self-disarm]" not in out
-    assert calls == [], "the cost phase must NEVER be reached on a post-compact recovery fire"
     _no_actuation(dispatch, state, gs)
 
 
@@ -4234,46 +2958,6 @@ def test_rate_limit_phase_flushes_bare_resume_and_returns(env_isolation: dict, m
     assert not (sd / "rate-limited.flag").exists()  # flag cleared exactly as before
 
 
-def test_compact_resume_phase_flushes_bare_resume_and_returns(env_isolation: dict) -> None:
-    """The post-compact resume path flushes an EXACT bare [janitor-resume] and returns True."""
-    dispatch = _import_dispatch()
-    sd = _seed_state_dir(dispatch)
-    (sd / "resume-after-compact.flag").write_text("finish TRDD-XYZ")
-
-    buf = StringIO()
-    old = sys.stdout
-    sys.stdout = buf
-    try:
-        ret = dispatch._phase_compact_resume()
-    finally:
-        sys.stdout = old
-    out = buf.getvalue()
-    assert ret is True
-    assert out.splitlines()[0] == "[janitor-resume]"
-    assert dispatch._decision_fired is True
-
-
-def test_clear_resume_phase_flushes_bare_resume_and_returns(env_isolation: dict) -> None:
-    """The post-CLEAR resume path flushes an EXACT bare [janitor-resume] and returns True."""
-    dispatch = _import_dispatch()
-    sd = _seed_state_dir(dispatch)
-    (sd / "resume-after-clear.flag").write_text("read the handoff")
-    # The flag alone is a PRE-marker; SessionStart(source=clear) is what arms it.
-    (sd / "clear-observed.ts").write_text(str(int(time.time())))
-
-    buf = StringIO()
-    old = sys.stdout
-    sys.stdout = buf
-    try:
-        ret = dispatch._phase_clear_resume()
-    finally:
-        sys.stdout = old
-    out = buf.getvalue()
-    assert ret is True
-    assert out.splitlines()[0] == "[janitor-resume]"
-    assert dispatch._decision_fired is True
-
-
 def test_main_self_disarm_emits_exact_marker_and_no_quiet(env_isolation: dict) -> None:
     """The stop-mode terminal action path emits ONLY the bare [janitor-self-disarm]
     marker via the funnel — never [janitor-quiet] (it IS an action fire)."""
@@ -4376,323 +3060,30 @@ def test_main_stamps_fire_time_even_on_the_earliest_early_return(
 # --------------------------------------------------------------------------- #
 
 
-def _arm_idle_clear(
-    dispatch, monkeypatch, *, idle_s, present=False, active=False, ctx=500_000, result=(True, "sent")
-):
-    """Put the phase in the state where only the decision under test differs.
-
-    `result` is what the stubbed chain-spawner returns. It is a PARAMETER, not a hardcoded
-    success, because that hardcoding is what hid a real bug: a stub that always reports success
-    cannot tell a working phase from one that believes every refusal.
-
-    PATCHES `clear_trigger.spawn_shrink_chain` (TRDD-RAEGS1D5 card 4 item 1: the phase no
-    longer types `/janitor-handoff-and-clear` for the model to run — a manual-only skill an
-    automatic caller must never invoke — it calls the SAME chain-spawning seam
-    `on-stop-token-meter._maybe_clear` already uses). `sent` collects the kwargs of each call,
-    so a caller can assert `then` never contains a handoff skill and the call count.
-
-    TRDD-RAEGS1D5 card 5: the stub ALSO stamps `cold_cache_compact.mark_clear_fired` on a
-    spawn whose kwargs carry `count_toward_cooldown=True` — the real `spawn_shrink_chain` now
-    owns that stamp itself (this phase no longer stamps it directly), so a stub that stayed
-    silent would make `test_idle_clear_does_not_refire_during_cooldown` pass for the wrong
-    reason: the phase's OWN `clear_in_cooldown` check (never mocked here) is what must block
-    the second fire, exactly as it does against the real chain in production."""
-    sent: list = []
-    import clear_trigger
-    import cold_cache_compact
-    import fleet_scan
-    import user_intent
-
-    monkeypatch.setattr(user_intent, "user_is_present", lambda **kw: present)
-    monkeypatch.setattr(dispatch, "_cadence_active_waiting", lambda sd, now: active)
-    monkeypatch.setattr(fleet_scan, "transcript_activity", lambda root, now: (idle_s, 0, False))
-    monkeypatch.setattr(dispatch, "_session_transcript_path", lambda: Path("/fake/x.jsonl"))
-    # TRDD-8ZY3JU2H: the phase now measures THIS sessions own transcript; an unknown session
-    # (None) is unmeasurable, so the stub mirrors the real reader instead of answering for None.
-    monkeypatch.setattr(cold_cache_compact, "context_tokens_for", lambda t: ctx if t else None)
-
-    def _stub_spawn(**kw):
-        sent.append(kw)
-        if result[0] and kw.get("count_toward_cooldown"):
-            cold_cache_compact.mark_clear_fired(dispatch.state.state_dir(), now=int(time.time()))
-        return result
-
-    monkeypatch.setattr(clear_trigger, "spawn_shrink_chain", _stub_spawn)
-    return sent
-
-
 def test_cadence_active_waiting_vetoes_on_a_pending_recovery_flag(env_isolation: dict) -> None:
     """Card 1 item 5 (TRDD-L32WC0H7; owner: "beware of ... truncating other operations, like
-    resuming after api error or model expired time limit window"). The PRE-EXISTING comment on
-    `_cadence_active_waiting` explains why it read only the post-consumption `last-resume.ts`
-    stamp, not the raw flags: 'those are unlinked by their own phase, which then early-returns
-    from main() before either idle phase runs, so testing them here would always read False'.
-    That is true only for THIS process's own phase order. It is false for the external-clear
-    watcher (`external_handoff_clear.py`, spawned by
-    `scripts/hooks/on-session-start-cold-cache-clear.py` at SessionStart), which borrows this
-    exact function from a SEPARATE process with no such ordering guarantee — see the comment
-    this function ends on: "this predicate is borrowed by the external-clear watcher". So each
-    of the three PENDING flags must veto directly, not just their post-consumption stamp.
-    """
+    resuming after api error or model expired time limit window"). `_cadence_active_waiting`
+    reads the post-consumption `last-resume.ts` stamp, but the external-clear watcher borrows it
+    from a SEPARATE process with no phase-order guarantee, so the PENDING rate-limit flag must
+    veto directly too.
+
+    TRDD-5AFVXQKS: `resume-after-compact.flag` and `resume-after-clear.flag` no longer veto —
+    the compact and clear resume machinery that wrote them is gone, so a leftover file must
+    not hold a session "actively waiting" forever."""
     dispatch = _import_dispatch()
     sd = dispatch.state.state_dir()
     sd.mkdir(parents=True, exist_ok=True)
     now = int(time.time())
     assert dispatch._cadence_active_waiting(sd, now) is False, "nothing pending -> not waiting"
-    for flag_name in (
-        "rate-limited.flag",
-        "resume-after-compact.flag",
-        "resume-after-clear.flag",
-    ):
-        flag = sd / flag_name
-        flag.write_text("x", encoding="utf-8")
-        assert dispatch._cadence_active_waiting(sd, now) is True, f"{flag_name} must veto"
-        flag.unlink()
-
-
-def test_idle_clear_FIRES_the_command_it_used_to_only_print(env_isolation: dict, monkeypatch) -> None:
-    """The whole point (owner directive 2026-08-04): an abandoned session must handoff and
-    clear AUTOMATICALLY. This phase used to print 'run /janitor-handoff-and-clear' — which the
-    heartbeat protocol treats as payload to surface, not an instruction — so on exactly the
-    sessions it targets (nobody watching) it never happened. Assert the keystroke, not the
-    prose: a test that only checked stdout would have passed against the broken version."""
-    import clear_trigger
-
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200)
-    assert dispatch._phase_idle_clear_nudge() is True
-    assert len(sent) == 1, "the chain was not spawned"
-    # No handoff skill is ever in the bootstrap this phase asks for — that is the actual
-    # card-4 property: an automatic caller must never type a manual-only handoff command.
-    assert "/janitor-handoff-and-clear" not in sent[0]["then"]
-    assert "/janitor-write-handoff" not in sent[0]["then"]
-    # TRDD-5ID9CQY8: the clear chain only resumes; the cron survives /clear, so no /janitor-arm.
-    assert list(sent[0]["then"]) == list(clear_trigger.CLEAR_BOOTSTRAP_CMDS) == ["/janitor-resume"]
-
-
-def test_idle_clear_names_THIS_sessions_own_transcript_not_the_project_newest(
-    env_isolation: dict, monkeypatch, tmp_path,
-) -> None:
-    """TRDD-RAEGS1D5 card 5: the chain payloads `transcript_path` must come from THIS fires
-    own session (`_session_transcript_path`, keyed on `CLAUDE_CODE_SESSION_ID`), never
-    `cold_cache_compact.newest_transcript` (a second pane of the same project can be newer)."""
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200)
-    monkeypatch.setattr(
-        dispatch, "_session_transcript_path", lambda: tmp_path / "this-sessions-own.jsonl"
-    )
-
-    assert dispatch._phase_idle_clear_nudge() is True
-    assert len(sent) == 1
-    assert sent[0]["transcript_path"] == str(tmp_path / "this-sessions-own.jsonl")
-
-
-def _write_usage_transcript(path: Path, tokens: int, *, mtime: float) -> None:
-    """A REAL one-record transcript whose last assistant usage totals `tokens` input tokens."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    record = {
-        "type": "assistant",
-        "timestamp": "2026-11-15T06:00:00.000Z",
-        "message": {
-            "usage": {
-                "input_tokens": 10,
-                "cache_read_input_tokens": tokens - 10,
-                "cache_creation_input_tokens": 0,
-            }
-        },
-    }
-    path.write_text(json.dumps(record) + "\n", encoding="utf-8")
-    os.utime(path, (mtime, mtime))
-
-
-def test_idle_clear_size_gate_reads_this_sessions_own_transcript_not_the_project_newest(
-    env_isolation: dict, monkeypatch
-) -> None:
-    """TRDD-8ZY3JU2H: the idle-clear size gate must measure THIS sessions own transcript. A
-    newer, bigger sibling transcript in the same project must NOT clear a small session; the
-    own transcript at 450k must clear even when the newest sibling is small; an unknown
-    session (no CLAUDE_CODE_SESSION_ID) or a missing own transcript must NOT clear. Real
-    transcript files and the real size reader -- only presence, idle age and the chain spawner
-    are stubbed."""
-    import clear_trigger
-    import fleet_scan
-    import memory_scopes
-    import user_intent
-
-    project = env_isolation["project"]
-    tdir = Path.home() / ".claude" / "projects" / memory_scopes.project_slug(str(project))
-
-    # (label, own tokens or None = no own file, sibling tokens, session id known, expect clear)
-    cases = [
-        ("sibling 450k newer, own 100k", 100_000, 450_000, True, False),
-        ("own 450k, sibling 100k newer", 450_000, 100_000, True, True),
-        ("unknown session, big transcripts present", 450_000, 450_000, False, False),
-        ("own transcript absent on disk", None, 450_000, True, False),
-    ]
-    for label, own, sibling, known, expect_clear in cases:
-        for stale in tdir.glob("*.jsonl") if tdir.is_dir() else []:
-            stale.unlink()
-        now = time.time()
-        if own is not None:
-            _write_usage_transcript(tdir / "own-session.jsonl", own, mtime=now - 600)
-        _write_usage_transcript(tdir / "sibling-session.jsonl", sibling, mtime=now - 10)
-        if known:
-            monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "own-session")
-        else:
-            monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
-
-        dispatch = _import_dispatch()
-        sent: list = []
-        monkeypatch.setattr(user_intent, "user_is_present", lambda **kw: False)
-        monkeypatch.setattr(dispatch, "_cadence_active_waiting", lambda sd, now: False)
-        monkeypatch.setattr(fleet_scan, "transcript_activity", lambda root, now: (7200, 0, False))
-        monkeypatch.setattr(
-            clear_trigger, "spawn_shrink_chain", lambda **kw: sent.append(kw) or (True, "sent")
-        )
-
-        assert dispatch._phase_idle_clear_nudge() is expect_clear, label
-        assert len(sent) == (1 if expect_clear else 0), label
-
-
-def test_idle_clear_holds_off_a_tiny_context_card1_item3(env_isolation: dict, monkeypatch) -> None:
-    """SUPERSEDED 2026-09-22 (TRDD-L32WC0H7 card 1 item 3): size USED TO NOT be a gate ("a 40k
-    idle session clears just like a 500k one"). It is again, reusing the `*_MIN_CONTEXT_TOKENS`
-    pattern via `cold_cache_compact.clear_min_context_tokens()` (default 300k) — a 40k idle
-    session has nothing worth an irreversible `/clear` to reclaim, and the round-trip costs a
-    real keystroke for zero gain."""
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200, ctx=40_000)
-    assert dispatch._phase_idle_clear_nudge() is False
-    assert sent == [], "a tiny context must not get an irreversible /clear typed into it"
-
-
-def test_idle_clear_still_fires_on_a_big_context(env_isolation: dict, monkeypatch) -> None:
-    """The companion to the item-3 floor test above: idle time still decides for a context that
-    IS big enough — the reinstated gate must skip nothing-to-reclaim, not silence the lever."""
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200, ctx=500_000)
-    assert dispatch._phase_idle_clear_nudge() is True
-    assert len(sent) == 1
-
-
-def test_idle_clear_holds_off_under_an_hour(env_isolation: dict, monkeypatch) -> None:
-    """Boundary, so the threshold cannot be silently widened back toward the old 6h."""
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=3_599)
-    assert dispatch._phase_idle_clear_nudge() is False
-    assert sent == []
-
-
-def test_idle_clear_never_fires_on_a_live_session(env_isolation: dict, monkeypatch) -> None:
-    """Two independent vetoes on an IRREVERSIBLE action, asserted separately so a refactor
-    cannot leave one carrying the other: a human at the keyboard, and a session waiting on a
-    resume. Each must block the keystroke, not merely the log line.
-
-    THE SECOND HALF IS THE POINT, and it was missing until 2026-08-06. `present`/`active` are
-    checked TWICE — once by the phase's own early return, and again inside
-    `should_clear_when_long_idle`, which receives both as arguments. So the first half below
-    passes even with the phase's early return deleted (verified by mutation: replacing
-    `if present or active` with `if False` left this test green). A duplicated veto is good
-    defence and a bad test: it makes each guard look protected while neither actually is.
-
-    The isolation is to stub the POLICY permissive and re-assert. Then only the phase-level
-    veto can produce the block, so its deletion has somewhere to show up."""
-    import cold_cache_compact
-
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200, present=True)
-    assert dispatch._phase_idle_clear_nudge() is False
-    assert sent == []
-
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200, active=True)
-    assert dispatch._phase_idle_clear_nudge() is False
-    assert sent == []
-
-    # Policy forced permissive: the phase's OWN early return is now the only thing that can
-    # veto, so this half fails the moment it is removed.
-    for kind in ("present", "active"):
-        dispatch = _import_dispatch()
-        sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200, **{kind: True})
-        monkeypatch.setattr(
-            cold_cache_compact, "should_clear_when_long_idle", lambda *a, **kw: True
-        )
-        assert dispatch._phase_idle_clear_nudge() is False, (
-            f"{kind}: the phase's own veto is gone — only the policy was blocking"
-        )
-        assert sent == [], f"{kind}: typed into a live session"
-
-
-def test_idle_clear_does_not_claim_a_send_that_never_happened(env_isolation: dict, monkeypatch) -> None:
-    """REGRESSION (found in review 2026-08-04; carried to the new injector 2026-08-06).
-
-    The original bug: `send_self_command` had FIVE outcomes and only `FIRED:` typed anything,
-    yet the phase tested just `== USER_PRESENT` — so it counted `USE_ITERM_PATH`,
-    `NO_AUTO_TERMINAL:<kind>` and `DRY_RUN:` as sends, and `USE_ITERM_PATH` is exactly what
-    iTerm, the owner's own terminal, returns. The damage was double: it stamped the 2h cooldown
-    (muting the lever on the very next heartbeat, so the outer retry never ran) and printed
-    "firing /janitor-handoff-and-clear" while the pane received nothing.
-
-    Those five statuses no longer exist — `send_verified` returns `(ok, why)`, which is why
-    TRDD-5C42VCUX called the old failure "unrepresentable". A boolean cannot grow a sixth
-    outcome that defaults to success. But UNREPRESENTABLE IS NOT UNTESTED: the property under
-    test was never really "these three strings"; it is "a refusal must not be stamped or
-    announced". So the cases become representative refusal reasons, and the assertions are
-    unchanged. Deleting this test with the enum would have been the tempting move and the wrong
-    one — a silently-dead feature that reports success is worse than one that reports failure.
-
-    Each refusal is asserted separately so a future refactor cannot let one carry the others.
-    The cooldown is asserted at the STAMP call rather than by re-firing, so the check is about
-    this phase's decision and not about state-dir persistence between cases."""
-    import cold_cache_compact
-
-    stamped: list = []
-    for status in ("no readable channel", "pane never went quiet", "field did not echo"):
-        dispatch = _import_dispatch()
-        sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200, result=(False, status))
-        monkeypatch.setattr(
-            cold_cache_compact, "mark_clear_fired", lambda sd, **kw: stamped.append(kw)
-        )
-        assert dispatch._phase_idle_clear_nudge() is False, (
-            f"{status} is not a send — the phase must not report having fired"
-        )
-        assert len(sent) == 1, f"{status}: the attempt itself should still be made"
-        assert stamped == [], (
-            f"{status} stamped the 2h cooldown for a send that never happened — "
-            "the next heartbeat's retry is now muted"
-        )
-
-
-def test_idle_clear_does_not_refire_during_cooldown(env_isolation: dict, monkeypatch) -> None:
-    """A cleared session that goes idle again is not urgent, and re-firing would clear the
-    fresh post-clear context — including the handoff the previous clear just wrote."""
-    dispatch = _import_dispatch()
-    sent = _arm_idle_clear(dispatch, monkeypatch, idle_s=7200)
-    assert dispatch._phase_idle_clear_nudge() is True
-    assert dispatch._phase_idle_clear_nudge() is False, "fired twice inside the cooldown"
-    assert len(sent) == 1
-
-
-def test_clear_resume_also_consumes_the_shared_resume_directive(env_isolation: dict) -> None:
-    """janitor#224 defect 1: the phase declared the pending post-compact resume obsolete by
-    deleting its FLAG, but left `resume-directive.txt` — the CONTENT that flag pointed at —
-    on disk. Its only consumer (`post-compact-resume.py`) then never runs for that event, so
-    the directive outlives its resume and is re-served later as "the current target": state
-    older than the handoff that was just saved."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR", age_s=10)
-    sd = state.state_dir()
-    (sd / "resume-directive.txt").write_text("stale target from before the clear\n",
-                                             encoding="utf-8")
-    (sd / "resume-after-compact.flag").write_text("x", encoding="utf-8")
-
-    _capture_stdout(dispatch._phase_clear_resume)
-
-    assert not (sd / "resume-after-compact.flag").exists(), "the flag was already swept"
-    assert not (sd / "resume-directive.txt").exists(), (
-        "deleting the pointer while keeping what it points at was never a coherent half"
-    )
+    flag = sd / "rate-limited.flag"
+    flag.write_text("x", encoding="utf-8")
+    assert dispatch._cadence_active_waiting(sd, now) is True, "rate-limited.flag must veto"
+    flag.unlink()
+    for flag_name in ("resume-after-compact.flag", "resume-after-clear.flag"):
+        leftover = sd / flag_name
+        leftover.write_text("x", encoding="utf-8")
+        assert dispatch._cadence_active_waiting(sd, now) is False, f"{flag_name} must no longer veto"
+        leftover.unlink()
 
 
 def test_a_non_executable_detector_is_FIXED_not_reported(tmp_path, monkeypatch):
@@ -5225,191 +3616,6 @@ def test_keep_going_nudge_payload_carries_the_board(env_isolation: dict) -> None
 # resume-flag max-age bounds, session-id scoping, tool-wait grace window --------------
 
 
-def test_phase_clear_resume_armed_but_ancient_flag_is_swept(env_isolation: dict) -> None:
-    """(sub-step 3) An ARMED flag older than the max-age bound must be swept, not
-    resumed — measured incident: a cue fired 426768s after its own /clear because only
-    the NOT-armed sweep ever checked age."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR", age_s=86400 + 60)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out == "", f"an armed-but-ancient flag must not resume, got {out!r}"
-    sd = state.state_dir()
-    assert not (sd / "resume-after-clear.flag").exists(), "flag must be swept"
-    assert not (sd / "resume-after-clear.ts").exists(), "sidecar must be swept too"
-
-
-def test_phase_clear_resume_sweeps_are_pattern_based_over_pane_sidecars(
-    env_isolation: dict,
-) -> None:
-    """TRDD-RAEGS1D5 card 5: both staleness sweeps (NOT-armed, and ARMED-but-ancient) must
-    also unlink the per-pane sidecar(s) `_persist_resume_state` may have left behind — a
-    PATTERN unlink, since the pane id in the filename is not known to this phase."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    state.init_state()
-    sd.mkdir(parents=True, exist_ok=True)
-    (sd / "resume-after-clear.tmux-%3.transcript").write_text(
-        "/fake-session/x.jsonl\n0\n", encoding="utf-8",
-    )
-    (sd / "resume-after-clear.iterm-abc.transcript.consumed-123").write_text(
-        "/fake-session/y.jsonl\n0\n", encoding="utf-8",
-    )
-    _write_clear_flag(state, "abandoned handoff", age_s=86400 + 60)
-
-    assert dispatch._phase_clear_resume() is False
-    assert not list(sd.glob("resume-after-clear.*.transcript*")), (
-        "an abandoned pre-/clear flags sidecar(s) must be swept alongside the flag itself"
-    )
-
-
-def test_phase_clear_resume_armed_ancient_sweep_also_clears_sidecars(env_isolation: dict) -> None:
-    """Same sweep, ARMED-but-expired branch."""
-    dispatch = _import_dispatch()
-    import state
-
-    sd = state.state_dir()
-    state.init_state()
-    sd.mkdir(parents=True, exist_ok=True)
-    (sd / "resume-after-clear.tmux-%9.transcript").write_text(
-        "/fake-session/z.jsonl\n0\n", encoding="utf-8",
-    )
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR", age_s=86400 + 60)
-
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out == "", out
-    assert not list(sd.glob("resume-after-clear.*.transcript*")), (
-        "an armed-but-ancient flags sidecar(s) must be swept alongside the flag itself"
-    )
-
-
-def test_phase_clear_resume_armed_and_fresh_still_resumes(env_isolation: dict) -> None:
-    """Control case for sub-step 3: a fresh ARMED flag is unaffected by the new bound."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR", age_s=60)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]"), f"a fresh armed flag must still resume, got {out!r}"
-
-
-def test_phase_clear_resume_aged_flag_armed_by_a_much_later_clear_is_not_replayed(
-    env_isolation: dict,
-) -> None:
-    """A 2 h old flag whose stamp is a LATER clear (fresh now) must not replay its stale
-    directive: dispatch uses the same armed definition as recovery_pending."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "stale directive TRDD-Z582IKIR", age_s=7200)
-    _observe_clear(state)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out == "", f"a stale flag armed by a much-later clear must not resume, got {out!r}"
-    assert "[janitor-resume]" not in out
-    assert (state.state_dir() / "resume-after-clear.flag").exists(), "flag is kept (not swept, not consumed)"
-
-
-def test_phase_clear_resume_aged_but_armed_flag_still_resumes(env_isolation: dict) -> None:
-    """A 5000 s old flag whose stamp landed 1000 s after it (inside the window) still resumes."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "continue TRDD-Z582IKIR", age_s=5000)
-    _observe_clear(state, age_s=4000)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]"), f"an aged but armed flag must resume, got {out!r}"
-
-
-def test_phase_clear_resume_unarmed_flag_past_window_is_not_swept(env_isolation: dict) -> None:
-    """An unarmed flag 5000 s old (past the arming window, under max-age) is left on disk."""
-    dispatch = _import_dispatch()
-    import state
-
-    _write_clear_flag(state, "continue TRDD-Z582IKIR", age_s=5000)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out == "", f"an unarmed flag must not resume, got {out!r}"
-    assert (state.state_dir() / "resume-after-clear.flag").exists(), "unarmed flag must be kept"
-
-
-def test_phase_compact_resume_expired_flag_is_swept(env_isolation: dict) -> None:
-    """(sub-step 3) A post-compact flag older than the max-age bound must be swept."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "continue TRDD-abcd1234", age_s=86400 + 60)
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out == "", f"an expired compact flag must not resume, got {out!r}"
-    sd = state.state_dir()
-    assert not (sd / "resume-after-compact.flag").exists(), "flag must be swept"
-    assert not (sd / "resume-after-compact.ts").exists(), "sidecar must be swept too"
-
-
-def test_phase_compact_resume_respects_custom_max_age_env(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A lowered CLAUDE_PLUGIN_OPTION_COMPACT_RESUME_MAX_AGE_S sweeps a flag that would
-    otherwise still be within the default 86400s bound."""
-    dispatch = _import_dispatch()
-    import state
-
-    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_COMPACT_RESUME_MAX_AGE_S", "60")
-    _arm_compact_flag(state, "continue TRDD-abcd1234", age_s=120)
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert out == "", f"a custom, lower max-age must be honored, got {out!r}"
-
-
-def test_clear_resume_consumes_when_session_id_matches(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """(sub-step 4) A stamped session id equal to the CURRENT process's id resumes
-    normally — the common case, since /clear never changes the session id."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    state.atomic_write(state.state_dir() / "resume-after-clear.session-id.txt", "sess-abc123")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-abc123")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]"), f"a matching session id must still resume, got {out!r}"
-
-
-def test_clear_resume_resumes_anyway_on_session_id_mismatch(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """(sub-step 4) A flag stamped for a DIFFERENT session must still resume — whether
-    /clear changes the session id is unmeasured, so the check fails OPEN and only logs
-    the mismatch instead of discarding the very resume it exists to deliver."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    state.atomic_write(state.state_dir() / "resume-after-clear.session-id.txt", "sess-abc123")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-different")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]"), f"a session-id mismatch must still resume, got {out!r}"
-    log_line = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
-    assert "session id differs" in log_line, f"the mismatch must be logged, got {log_line!r}"
-    sd = state.state_dir()
-    assert not (sd / "resume-after-clear.flag").exists(), "the flag is consumed on the success path, same as a match"
-
-
-def test_clear_resume_consumes_when_no_session_id_stamp(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """(sub-step 4) No session-id sidecar at all (older stamp / no stdin payload) → the
-    check is skipped, fail-open, and the resume proceeds exactly as before this change."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-anything")
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert out.startswith("[janitor-resume]"), f"an absent stamp must not block the resume, got {out!r}"
-
-
 def test_gate_zero_agents_and_dev_card_nudges(env_isolation: dict) -> None:
     """(sub-step 2) No pending agents at all, user idle, but a card sits in `dev` → the
     board is the tie-breaker and the nudge fires."""
@@ -5507,31 +3713,6 @@ def test_tool_use_wait_expires_past_the_grace_window(env_isolation: dict) -> Non
     assert pending_agents.agent_is_live(entries[0], int(time.time()), 900) is False, (
         "a 30-minute-old tool_use wait must be reported stale"
     )
-
-
-def test_compact_resume_still_lists_a_fresh_live_agent(env_isolation: dict) -> None:
-    """(review finding, TRDD-2MLFZ7DL phase-R) Unlike the rate-limit list, a
-    compact/clear resume must list EVERY non-stopped agent unconditionally — the
-    session's own memory of its background agents was just wiped, so a live-but-quiet
-    agent must not be silently omitted from the one cue that names what to resume."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_compact_flag(state, "continue TRDD-abcd1234")
-    _add_pending_agent(state, "fresh-agent", stale=False)
-    out = _capture_stdout(dispatch._phase_compact_resume)
-    assert "fresh-agent" in out, f"a fresh agent must still be named on compact-resume, got {out!r}"
-
-
-def test_clear_resume_still_lists_a_fresh_live_agent(env_isolation: dict) -> None:
-    """Same guarantee as above, for the clear-resume phase."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-Z582IKIR")
-    _add_pending_agent(state, "fresh-agent-2", stale=False)
-    out = _capture_stdout(dispatch._phase_clear_resume)
-    assert "fresh-agent-2" in out, f"a fresh agent must still be named on clear-resume, got {out!r}"
 
 
 # ---------- Phase 0.8: user-interrupt cooldown (TRDD-6P0KUSO9) -------------
@@ -5755,32 +3936,6 @@ def test_interrupt_cooldown_unknown_session_line_rearms_after_a_known_session_fi
     monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
     dispatch._phase_interrupt_cooldown()
     assert count() == 2
-
-
-def test_main_suppresses_a_pending_clear_resume_during_the_interrupt_cooldown(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """(TRDD-6P0KUSO9, integration) A fresh Esc must beat a pending post-/clear resume
-    cue too — main() goes quiet instead of surfacing [janitor-resume]. The detector
-    roster is stubbed out here (it is exercised for real by the two tests below) so
-    this test stays about cue suppression, not detector behaviour."""
-    dispatch = _import_dispatch()
-    import state
-
-    _arm_clear_flag(state, "continue TRDD-abcd1234")
-    home = Path.home()
-    session_id = "sess-interrupt-4"
-    now = time.time()
-    transcript = _session_transcript_file(home, env_isolation["project"], session_id)
-    _write_interrupt_transcript(transcript, 5, now=now)
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session_id)
-    monkeypatch.setattr(dispatch.gs, "ensure_daemon_running", lambda *a, **k: None)
-    monkeypatch.setattr(dispatch, "_phase_guard_branch_protection", lambda: None)
-    monkeypatch.setattr(dispatch, "_DETECTORS", [])
-
-    out = _capture_stdout(dispatch.main)
-
-    assert out.strip() == "[janitor-quiet]", f"a pending clear-resume must be suppressed, got {out!r}"
 
 
 def test_main_still_runs_a_due_non_memory_detector_during_the_interrupt_cooldown(

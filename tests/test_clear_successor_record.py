@@ -110,17 +110,3 @@ def test_the_hook_logs_whether_the_payload_id_matches_the_env_session_id(tmp_pat
     assert "payload id matches CLAUDE_CODE_SESSION_ID: True" in log, log
 
 
-def test_the_hook_record_round_trips_through_the_dispatch_phase(tmp_path, monkeypatch, capsys) -> None:
-    """Round trip only: the id the hook stores, set as CLAUDE_CODE_SESSION_ID, makes the phase fire the cue.
-    It does NOT show that a live SessionStart payload id equals the live env id (unproven; one measured clear)."""
-    sd = _run_hook(tmp_path, monkeypatch, sidecar_age_s=0)
-    (sd / f"late-summary-noted-{_OLD_KEY}.txt").write_text("\n", encoding="utf-8")
-    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", _NEW_SID)
-    spec = _u.spec_from_file_location("dispatch_successor_under_test", str(_PROJECT_ROOT / "scripts" / "dispatch.py"))
-    assert spec is not None and spec.loader is not None
-    dispatch = _u.module_from_spec(spec)
-    spec.loader.exec_module(dispatch)
-    capsys.readouterr()
-    dispatch._phase_late_summary_drift()
-    out = capsys.readouterr().out
-    assert "[janitor-resume]" in out and "a fuller summary of the cleared session" in out, out

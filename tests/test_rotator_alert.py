@@ -1,5 +1,5 @@
 """Out-of-band rotator alarm (TRDD-3OS6AXV3 R4): conditions, notifier argv, debounce, clearing,
-the daemon wiring, and the dispatch drift line ahead of the summary-hold gate.
+the daemon wiring, and the dispatch heartbeat staying free of owner-only alerts.
 
 Real temp state throughout. The notifier's argv is captured through `notify._deliver`'s own
 runner seam, plus one test that puts a REAL fake `osascript` executable first on PATH. A fake
@@ -25,11 +25,26 @@ sys.path.insert(0, str(_ROOT / "scripts"))
 
 import rotator_alert as ra  # type: ignore[import-not-found]  # noqa: E402
 from test_dispatch_phases import (  # type: ignore[import-not-found]  # noqa: E402,F401
-    _arm_summary_hold,
     _import_dispatch,
-    _run_main,
     env_isolation,
 )
+from test_dispatch_phases import _run_main as _run_full_fire  # type: ignore[import-not-found]  # noqa: E402
+
+
+def _cheap_fire(dispatch, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stub the detector roster and the daemon spawn so a WHOLE fire stays cheap and hermetic.
+
+    This replaces the live summary hold these tests used to arm for the same purpose (TRDD-5AFVXQKS
+    removed the hold). The runaway-kill phase still runs before the stubbed ones, so a planted kill
+    line stays a valid positive control."""
+    monkeypatch.setattr(dispatch, "_run_detector", lambda name, interval, **kw: None)
+    monkeypatch.setattr(dispatch.gs, "ensure_daemon_running", lambda *a, **k: None)
+
+
+def _run_main(dispatch) -> str:
+    """One whole fire's stdout without the `[janitor-quiet]` token: these tests assert on what a
+    rotator alert may put on stdout, and a quiet fire is the expected, uninteresting remainder."""
+    return _run_full_fire(dispatch).replace("[janitor-quiet]\n", "")
 
 pytestmark = pytest.mark.skipif(sys.platform != "darwin", reason="the osascript channel is darwin-only")
 
@@ -833,15 +848,15 @@ def test_the_daemon_logs_a_malformed_spare_stale_env_only_when_it_changes(
     assert evaluate("abd") == 1
 
 
-# ---------- dispatch: the drift line is printed even under a live summary hold ----------
+# ---------- dispatch: owner-only rotation alerts never reach heartbeat stdout ----------
 
 
-def test_dispatch_excludes_owner_alert_before_a_live_summary_hold(
+def test_dispatch_excludes_owner_alert_from_the_heartbeat(
     env_isolation: dict,  # noqa: F811
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A live hold never leaks owner-only rotation telemetry into heartbeat stdout."""
+    """A whole fire never leaks owner-only rotation telemetry into heartbeat stdout."""
     home = tmp_path / "rot-home"
     home.mkdir()
     (home / "state.json").write_text(json.dumps({"slots": {}}))
@@ -855,7 +870,7 @@ def test_dispatch_excludes_owner_alert_before_a_live_summary_hold(
 
     sd = state.state_dir()
     sd.mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(sd, expires_in_s=900)
+    _cheap_fire(dispatch, monkeypatch)
     assert _run_main(dispatch) == ""
 
 
@@ -872,12 +887,12 @@ def test_dispatch_prints_nothing_without_an_alert_file(
     import state
 
     state.state_dir().mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(state.state_dir(), expires_in_s=900)
+    _cheap_fire(dispatch, monkeypatch)
     assert "rotator alert" not in _run_main(dispatch)
 
 
 def _plant_runaway_kill(dispatch) -> None:
-    """Plant a fresh runaway-kill broadcast: a drift line `main()` prints before the summary-hold
+    """Plant a fresh runaway-kill broadcast: a drift line `main()` prints in the early drift
     gate, used as a positive control that the drift-printing stage ran."""
     import runaway_alert  # type: ignore[import-not-found]
 
@@ -912,7 +927,7 @@ def test_dispatch_watchdog_prints_nothing_for_a_hung_daemon_without_an_alert_fil
     import state
 
     state.state_dir().mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(state.state_dir(), expires_in_s=900)
+    _cheap_fire(dispatch, monkeypatch)
     _plant_runaway_kill(dispatch)
     out = _run_main(dispatch)
     assert "pid 4242" in out, out  # positive control: drift lines DO print in this run
@@ -935,7 +950,7 @@ def test_dispatch_watchdog_is_quiet_after_a_fresh_completed_tick(
     import state
 
     state.state_dir().mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(state.state_dir(), expires_in_s=900)
+    _cheap_fire(dispatch, monkeypatch)
     assert "rotator alert" not in _run_main(dispatch)
 
 
@@ -1009,7 +1024,7 @@ _STALL_TEXT = "the account rotator has stopped ticking - run /janitor-doctor"
 
 
 def _fire_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """(dispatch, rotator home, state module) with a live summary hold so each fire is cheap."""
+    """(dispatch, rotator home, state module) with the heavy phases stubbed so each fire is cheap."""
     home = tmp_path / "rot-home"
     home.mkdir()
     (home / "state.json").write_text(json.dumps({"slots": {}}))
@@ -1018,7 +1033,7 @@ def _fire_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import state
 
     state.state_dir().mkdir(parents=True, exist_ok=True)
-    _arm_summary_hold(state.state_dir(), expires_in_s=900)
+    _cheap_fire(dispatch, monkeypatch)
     return dispatch, home, state
 
 

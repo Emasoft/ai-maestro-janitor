@@ -1,8 +1,7 @@
 """Tests for the SessionStart TRDD-STATE reminder hook.
 
-The hook actively surfaces in-progress TRDDs' `## STATE` blocks at session start
-(injecting them in full on source=compact, listing them otherwise) so a lossy
-compaction summary can never silently replace the authoritative plan. Real I/O,
+The hook actively surfaces in-progress TRDDs (path, title, whether a `## STATE` block
+exists) at session start so the authoritative plan is never silently skipped. Real I/O,
 no mocks: each case builds a temp project tree and runs the hook as a subprocess
 with a controlled stdin JSON.
 """
@@ -12,7 +11,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -83,77 +81,13 @@ class TestTrddStateHook(unittest.TestCase):
         d.mkdir(parents=True)
         return Path(tmp)
 
-    def _write_handoff(self, root: Path, *, age_s: int = 0) -> Path:
-        """Create a precompact-handoff.md under the temp project, optionally aged."""
-        sd = root / ".janitor" / "state"
-        sd.mkdir(parents=True, exist_ok=True)
-        p = sd / "precompact-handoff.md"
-        p.write_text("# PreCompact ground-truth handoff\n(test fixture)\n")
-        if age_s:
-            past = time.time() - age_s
-            os.utime(p, (past, past))
-        return p
-
-    def test_compact_injects_state_block(self):
-        """On source=compact WITHOUT a fresh handoff, the full STATE block is injected."""
-        with TemporaryDirectory() as tmp:
-            root = self._project(tmp)
-            (root / "design/tasks/TRDD-20260530_100000+0200-aaaaaaaa-x.md").write_text(
-                _trdd("in-progress", "Active thing", with_state=True))
-            out = _run(root, "compact")
-            self.assertIn("COMPACTION just occurred", out)
-            self.assertIn("### NEXT ACTION", out)
-            self.assertIn("### POST-MORTEM", out)
-            self.assertIn("SUPERSEDE", out)
-
-    def test_compact_with_fresh_handoff_injects_digest_only(self):
-        """On source=compact WITH a fresh handoff, only a pointer + digest is injected.
-
-        The handoff already carries the STATE blocks verbatim — injecting them again
-        doubled the post-compact context (TRDD-498LEWZ4)."""
-        with TemporaryDirectory() as tmp:
-            root = self._project(tmp)
-            (root / "design/tasks/TRDD-20260530_100000+0200-aaaaaaaa-x.md").write_text(
-                _trdd("in-progress", "Active thing", with_state=True))
-            self._write_handoff(root)
-            out = _run(root, "compact")
-            self.assertIn("COMPACTION just occurred", out)          # the warning survives
-            self.assertIn("precompact-handoff.md", out)             # the pointer
-            self.assertIn("TRDD-20260530_100000+0200-aaaaaaaa-x.md", out)  # the digest line
-            self.assertNotIn("### POST-MORTEM", out)                # STATE body NOT duplicated
-            self.assertNotIn("### NEXT ACTION", out)
-
-    def test_compact_with_stale_handoff_falls_back_to_full_injection(self):
-        """A handoff older than the freshness window is a PREVIOUS compaction's — the
-        hook must not point at outdated truth, so it falls back to full injection."""
-        with TemporaryDirectory() as tmp:
-            root = self._project(tmp)
-            (root / "design/tasks/TRDD-20260530_100000+0200-aaaaaaaa-x.md").write_text(
-                _trdd("in-progress", "Active thing", with_state=True))
-            self._write_handoff(root, age_s=2 * 3600)
-            out = _run(root, "compact")
-            self.assertIn("### POST-MORTEM", out)                   # full STATE injected
-            self.assertIn("SUPERSEDE", out)
-
-    def test_fresh_handoff_does_not_change_startup_listing(self):
-        """A fresh handoff must not alter the non-compact sources — startup still lists."""
-        with TemporaryDirectory() as tmp:
-            root = self._project(tmp)
-            (root / "design/tasks/TRDD-20260530_100000+0200-aaaaaaaa-x.md").write_text(
-                _trdd("in-progress", "Active thing", with_state=True))
-            self._write_handoff(root)
-            out = _run(root, "startup")
-            self.assertIn("in-progress TRDD(s)", out)
-            self.assertNotIn("precompact-handoff.md", out)          # pointer is compact-only
-            self.assertNotIn("### POST-MORTEM", out)
-
     def test_completed_trdd_is_ignored(self):
         """A completed TRDD is never surfaced — only in-progress ones."""
         with TemporaryDirectory() as tmp:
             root = self._project(tmp)
             (root / "design/tasks/TRDD-20260530_100000+0200-bbbbbbbb-done.md").write_text(
                 _trdd("completed", "Finished thing", with_state=True))
-            out = _run(root, "compact")
+            out = _run(root, "resume")
             self.assertEqual(out.strip(), "")
 
     def test_resume_lists_without_injecting_body(self):
@@ -170,7 +104,7 @@ class TestTrddStateHook(unittest.TestCase):
     def test_no_design_tasks_is_silent(self):
         """A project without design/tasks/ produces no output."""
         with TemporaryDirectory() as tmp:
-            out = _run(Path(tmp), "compact")
+            out = _run(Path(tmp), "startup")
             self.assertEqual(out.strip(), "")
 
     def test_no_in_progress_is_silent(self):
@@ -182,14 +116,14 @@ class TestTrddStateHook(unittest.TestCase):
             out = _run(root, "startup")
             self.assertEqual(out.strip(), "")
 
-    def test_missing_state_block_flagged_on_compact(self):
+    def test_missing_state_block_is_flagged(self):
         """An in-progress TRDD with no STATE block is surfaced with a read-the-file note."""
         with TemporaryDirectory() as tmp:
             root = self._project(tmp)
             (root / "design/tasks/TRDD-20260530_100000+0200-eeeeeeee-w.md").write_text(
                 _trdd("in-progress", "Stateless thing", with_state=False))
-            out = _run(root, "compact")
-            self.assertIn("no ## STATE block", out)
+            out = _run(root, "resume")
+            self.assertIn("NO ## STATE block", out)
 
     def test_human_review_card_is_not_an_active_trdd(self):
         """A card in human_review is not reported as active; a dev card on the same board still is (TRDD-4K7V0GFW, issue 365)."""

@@ -46,7 +46,7 @@ def test_pretooluse_guard_hooks_get_more_time_than_advisory_hooks() -> None:
         "pre-tool-wikimem-write-path.py",
         "pre-tool-release-age-guard.py",
     ]
-    advisory = ["pre-tool-context-usage.py", "pre-tool-token-budget.py"]
+    advisory = ["pre-tool-token-budget.py"]
     data = json.loads(HOOKS_JSON.read_text())
     hooks = [h for group in data["hooks"]["PreToolUse"] for h in group["hooks"]]
 

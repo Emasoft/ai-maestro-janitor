@@ -1,7 +1,7 @@
 {
   "name": "ai-maestro-janitor",
   "version": "3.9.9",
-  "description": "Keeps your dev environment tidy and secure, in the background: drift + supply-chain detectors, secret/injection guards on tool calls, rate-limit auto-resume, prompt-cache keep-alive, and a markdown memory system. Runs on a per-session CronCreate heartbeat (session-scoped, re-armed each session) plus one machine-wide background daemon that owns every global-scope update.",
+  "description": "Keeps your dev environment tidy and secure, in the background: drift + supply-chain detectors, secret/injection guards on tool calls, rate-limit auto-resume, and a markdown memory system. Runs on a per-session CronCreate heartbeat (session-scoped, re-armed each session) plus one machine-wide background daemon that owns every global-scope update.",
   "author": {
     "name": "Emasoft",
     "email": "713559+Emasoft@users.noreply.github.com"
@@ -14,8 +14,7 @@
     "cron",
     "janitor",
     "pr-reconciliation",
-    "rate-limit",
-    "cache-keepalive"
+    "rate-limit"
   ],
   "userConfig": {
     "github_repo": {
@@ -230,13 +229,6 @@
     "token_budget_repeat_s": {
       "title": "Token-Spike Nudge Repeat Interval (seconds)",
       "description": "The pre-tool-token-budget hook now injects its advisory additionalContext only on a TIER TRANSITION (janitor#79 \u2014 steady-tier per-call injection was the #2 measured cause of prompt-cache re-bills). At a steady HARD tier it re-nudges after this interval so a persistent spike is not forgotten. Default 600 (10 min). Enforcement (the opt-in deny of agent spawns at the hard tier) is unaffected by this throttle.",
-      "type": "number",
-      "default": 600,
-      "sensitive": false
-    },
-    "context_prepare_renudge_s": {
-      "title": "Context-Usage Nudge Repeat Interval (seconds)",
-      "description": "The pre-tool-context-usage hook now injects its advisory additionalContext only on a SEVERITY TRANSITION (janitor#79). While the context stays in the prepare/advisory band it re-nudges after this interval instead of on every tool call. Default 600 (10 min). The >=85% ENFORCEMENT path (auto-compact + deny) is unaffected.",
       "type": "number",
       "default": 600,
       "sensitive": false
@@ -787,67 +779,11 @@
       "default": 0,
       "sensitive": false
     },
-    "auto_clear_enabled": {
-      "title": "Automatic /clear Enabled",
-      "description": "When false (DEFAULT) the janitor never types /clear on its own: no idle clear, no Stop-boundary clear, no shrink-before-reload (reloads still run, just without the shrink). Compaction belongs to the compaction mod you installed. The manual /janitor-handoff-and-clear still works. This is the MASTER switch: when false it also disables the per-lever idle-clear options (external_idle_clear_enabled, the cold-cache clear), whatever they are set to. Set true only if no compaction mod is installed (TRDD-HM8WOCOO).",
-      "type": "boolean",
-      "default": false,
-      "sensitive": false
-    },
-    "context_watchdog_enabled": {
-      "title": "Context-Size Runaway Guard Enabled",
-      "description": "When true (DEFAULT), the `pre-tool-context-usage` PreToolUse hook fires on every tool call and guards the per-turn CONTEXT-SIZE token bleed \u2014 two-tiered. ADVISORY (at/above context_compact_suggest_pct): injects the % + a /janitor-write-handoff suggestion via additionalContext, without altering the tool's permission flow. ENFORCEMENT (at/above context_hardstop_pct, gated by context_autocompact_enabled): queues a compaction on this pane and DENIES the tool call so the turn ends cleanly for /compact, after which post-compact-resume continues the work at a reduced context. Occupancy is read from the statusline snapshot at <project>/.claude/janitor/context-usage.<session>.json, or (no statusline) falls back to the transcript's latest assistant input+cache occupancy (token_meter.latest_context_size) over context_window_tokens. Every path FAILS OPEN: a read error or no automatable terminal degrades to the advisory, never a stuck deny. DEFAULT-ON because the per-turn context bleed it prevents cost the user a month of tokens (every turn re-reads the WHOLE context, so a session near the 1M cap burns ~its size in tokens per turn); set false to disable both tiers, or context_autocompact_enabled=false to keep only the advisory. Part of the context watchdog (TRDD-31095269, TRDD-SMZFJVZ3); pairs with the post-compact-resume PostCompact hook.",
-      "type": "boolean",
-      "default": true,
-      "sensitive": false
-    },
-    "context_compact_suggest_pct": {
-      "title": "Context-Size Guard - Advisory (Warn) Threshold (%)",
-      "description": "Context-window usage % at or above which the watchdog's PreToolUse hook appends a suggestion to run /janitor-write-handoff. Default 60 \u2014 leaves ~40% headroom so /compact can still run (wait too long, e.g. to ~999k on the 1M window, and /compact itself fails, forcing a total-loss /clear). This is the soft WARN level; the hard ENFORCE level is context_hardstop_pct. Only consulted when context_watchdog_enabled is true.",
-      "type": "number",
-      "default": 60,
-      "sensitive": false
-    },
-    "context_hardstop_pct": {
-      "title": "Context-Size Guard - Enforcement (Hard-Stop) Threshold (%)",
-      "description": "Context-window usage % at or above which the guard's ENFORCEMENT tier queues a compaction on this session's pane and DENIES the in-flight tool call so the turn ends cleanly for /compact (post-compact-resume then continues at a reduced context). Default 85 - high enough to be rare, low enough that /compact still succeeds. Gated by context_autocompact_enabled (set that false to keep only the advisory nudge). The deny fires at most once per compaction episode (180s dedupe) and ONLY when a compaction can actually be queued (an automatable iTerm/tmux pane); with no such terminal, or on any error, it degrades to the advisory - never a stuck deny. Set 0 to disable enforcement by threshold. Only consulted when context_watchdog_enabled is true.",
-      "type": "number",
-      "default": 85,
-      "sensitive": false
-    },
-    "context_autocompact_enabled": {
-      "title": "Context-Size Guard - Auto-Compact Enforcement Enabled",
-      "description": "When true (DEFAULT), the guard's ENFORCEMENT tier is active: at or above context_hardstop_pct it auto-queues /compact on this pane and denies the tool call to end the turn (auto-resumed afterward). When false, the guard is advisory-only - it still injects the context % and the /janitor-write-handoff suggestion at context_compact_suggest_pct, but NEVER denies a tool call (the agent decides when to compact). Set false if you do not want the guard to ever interrupt a turn. Only consulted when context_watchdog_enabled is true.",
-      "type": "boolean",
-      "default": true,
-      "sensitive": false
-    },
     "context_window_tokens": {
       "title": "Context-Size Guard - Fallback Window (tokens)",
-      "description": "The context-window size (in tokens) the guard uses to compute the usage % when reading occupancy from the TRANSCRIPT fallback (no statusline snapshot present). Default 1000000 (the 1M window). When the statusline snapshot is available it carries the real window and this value is ignored. Set to match your model's actual context window if you run a non-1M window and rely on the transcript fallback. Only consulted when context_watchdog_enabled is true.",
+      "description": "The context-window size (in tokens) `/janitor-token-report --live` uses to compute the usage % when reading occupancy from the transcript fallback (no statusline snapshot present). Default 1000000 (the 1M window). When the statusline snapshot is available it carries the real window and this value is ignored. Set to match your model's actual context window if you run a non-1M window and rely on the transcript fallback.",
       "type": "number",
       "default": 1000000,
-      "sensitive": false
-    },
-    "clear_resume_max_age_s": {
-      "title": "Abandoned Pre-/clear Resume Flag Max Age (seconds)",
-      "description": "Default 86400 (24h). `/janitor-handoff-and-clear` writes `resume-after-clear.flag` BEFORE firing /clear, and ONLY the post-clear resume phase may consume it \u2014 no other phase may, because it describes an event that has not happened yet. That correctness property has a cost: a /clear the user never actually runs leaves the flag on disk forever, and the NEXT real /clear would then resume against an abandoned handoff's directive. This is the bound. A deferral of minutes-to-hours is legitimate (the USER_PRESENT path waits on a human); an unarmed flag older than this is an abandoned clear and is swept on the next heartbeat. Set 0 to disable the sweep and keep an unarmed flag indefinitely.",
-      "type": "number",
-      "default": 86400,
-      "sensitive": false
-    },
-    "cold_cache_compact_enabled": {
-      "title": "Cold-Cache Auto-Compact on Resume Enabled",
-      "description": "ON by default (TRDD-EUWIHP0G). After a >1h stop (a rate limit; the user exits and relaunches later; a logout/login), the 1h prompt-cache TTL has expired, so the FIRST resumed turn re-writes the WHOLE context as a cache-creation (~600k tokens on average, billed ~1.25\u00d7), burning a large chunk of the 5h window. When true, the janitor self-fires /compact on resume whenever a LARGE context comes back cold \u2014 at SessionStart (source startup/resume, context >= cold_cache_compact_min_context_tokens) and on the heartbeat rate-limit-clear path (the gap outlived the cache TTL AND the context is large). It CANNOT avoid that immediate cold write (any first turn pays it), but it shrinks the context to ~50k so the REST of the window \u2014 and every FUTURE cold resume \u2014 runs cheap instead of dragging ~600k forward on every turn. The compaction is SOFT (the resumed REPL is idle, so nothing is interrupted) and the resume is preserved: post-compact-resume records the directive and continues the prior task after compaction. Fully fail-safe \u2014 a non-automatable terminal (plain Terminal.app / VS Code / CI) or any fault degrades to the normal resume with no regression. Set to false to opt OUT.",
-      "type": "boolean",
-      "default": true,
-      "sensitive": false
-    },
-    "cold_cache_compact_cooldown_seconds": {
-      "title": "Cold-Cache Auto-Compact - Cooldown (seconds)",
-      "description": "Seconds after a cold-cache compact fires during which another one is suppressed (default 600), shared by the SessionStart and heartbeat trigger points via a single stamp. This prevents a second, redundant /compact from being queued before the first one actually lands (compaction is not instantaneous). Large enough to cover the window between firing /compact and the compaction completing; a value below the real compaction latency risks a double-fire. Only consulted when cold_cache_compact_enabled is true.",
-      "type": "number",
-      "default": 600,
       "sensitive": false
     },
     "memory_autorecall": {

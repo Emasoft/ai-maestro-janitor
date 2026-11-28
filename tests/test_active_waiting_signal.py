@@ -159,7 +159,7 @@ def test_signals_are_reported_in_priority_order(proj: Path) -> None:
     assert dispatch._active_waiting_signal(sd, now)[0] == "resume-directive"  # type: ignore[index]
     _stamp(sd, now - 10)
     assert dispatch._active_waiting_signal(sd, now)[0] == "resume-stamp"  # type: ignore[index]
-    (sd / "resume-after-clear.flag").write_text("x", encoding="utf-8")
+    (sd / "rate-limited.flag").write_text("x", encoding="utf-8")
     assert dispatch._active_waiting_signal(sd, now)[0] == "recovery-flag"  # type: ignore[index]
 
 
@@ -168,7 +168,7 @@ def _s_empty(sd: Path, now: int) -> None:
 
 
 def _s_flag(sd: Path, now: int) -> None:
-    (sd / "resume-after-compact.flag").write_text("x", encoding="utf-8")
+    (sd / "rate-limited.flag").write_text("x", encoding="utf-8")
 
 
 def _s_stamp(sd: Path, now: int) -> None:

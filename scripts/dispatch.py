@@ -34,7 +34,6 @@ unrecoverable errors.
 from __future__ import annotations
 
 import contextlib
-import filecmp
 import hashlib
 import json
 import os
@@ -471,16 +470,6 @@ _DETECTORS: list[tuple[str, int, str]] = [
     # armed session wins a machine-wide flock, ONLY in that dark window (daemon dead AND
     # server alive). 300s detector cadence; the real pacing is its machine-wide 600s stamp.
     ("peer-freeze-recovery", 300, "CLAUDE_PLUGIN_OPTION_PEER_RECOVERY_INTERVAL"),
-    # orphaned-resume-flag closes the janitor's own SILENT failure mode (issue #125): an
-    # unconsumed `resume-after-compact.flag` means a compaction recorded a resume target
-    # that no heartbeat ever delivered, i.e. that session's cron is dead/expired/unarmed.
-    # Nothing noticed until now — the only detector was the human seeing their sessions
-    # stop moving. Runs PER-SESSION as well as (eventually) in the daemon, because on a
-    # host where a live ai-maestro server owns the machine the daemon is deliberately not
-    # running (§7.2) — exactly when nothing is watching. Findings are recorded into the
-    # AFFECTED project's ledger (per-project channeling, TRDD-X92VBFNF), so this prints
-    # only for our own project. Hourly; a fire is one `stat` per known project.
-    ("orphaned-resume-flag", 3600, "CLAUDE_PLUGIN_OPTION_ORPHANED_RESUME_INTERVAL"),
     # hook-timeout-scan (TRDD-QX59MA4H) reads THIS project's session transcripts (bounded tail
     # window, last 24h) for hooks the harness killed on timeout (HOOK-001) or that used >=80% of
     # their budget (HOOK-002, janitor hooks only). The harness leaves no other trace of a killed
@@ -1852,40 +1841,15 @@ def _phase_log_retention() -> None:
     state.atomic_write(stamp, today)
 
 
-def _pending_agent_directive_lines() -> list[str]:
-    """W1 (TRDD-82OP4EN9): SendMessage-resume lines for in-flight background agents.
-
-    Lists EVERY non-stopped agent, unconditionally — used by `_phase_compact_resume`
-    and `_phase_clear_resume`, the two moments the session's OWN memory of its
-    background agents is wiped. TRDD-2MLFZ7DL sub-step 5's stale-only filter is
-    deliberately NOT applied here (review finding, TRDD-2MLFZ7DL phase-R): a
-    live-but-momentarily-quiet agent (transcript untouched for a few minutes, well
-    within a normal turn) would otherwise be silently dropped from the one cue whose
-    entire job is "here's what you were running" — see `_pending_agent_directive_lines_stale_only`
-    for the narrower filtered variant the acceptance criterion actually asked for
-    (the RATE-LIMIT resume list specifically).
-
-    Lazy import + blanket except: the resume phases are the load-bearing
-    night-survival path — a manifest bug must degrade to "no agent lines",
-    never kill the [janitor-resume] emission itself.
-    """
-    try:
-        import pending_agents  # noqa: PLC0415 - lazy: fail-open when lib is absent
-
-        return pending_agents.directive_lines()
-    except Exception:  # noqa: BLE001
-        return []
-
-
 def _pending_agent_directive_lines_stale_only() -> list[str]:
     """TRDD-2MLFZ7DL sub-step 5: names only agents `pending_agents.stale_agents(...)`
     returns (dead or stale) — used ONLY by `_phase_rate_limit_recovery`, the exact
     scope the acceptance box named ("the rate-limit resume list only names agents
-    whose transcript is stale or absent"). Unlike a compact/clear resume, a rate-limit
-    recovery does not wipe the session's own memory of what it was running, so there
-    is no symmetrical reason to widen this to every non-stopped agent.
+    whose transcript is stale or absent"). A rate-limit recovery does not wipe the session's own
+    memory of what it was running, so only the stale agents need naming.
 
-    Lazy import + blanket except, same fail-open contract as the sibling above."""
+    Lazy import + blanket except: a manifest bug must degrade to "no agent lines", never
+    kill the [janitor-resume] emission itself."""
     try:
         import pending_agents  # noqa: PLC0415 - lazy: fail-open when lib is absent
 
@@ -2162,12 +2126,7 @@ def _phase_rate_limit_recovery() -> bool:
     )
 
     sd = state.state_dir()
-    for p in (
-        flag,
-        since_file,
-        sd / "resume-after-compact.flag",
-        sd / "resume-after-compact.ts",
-    ):
+    for p in (flag, since_file):
         try:
             p.unlink()
         except FileNotFoundError:
@@ -2181,7 +2140,7 @@ def _session_transcript_path() -> Path | None:
 
     dispatch.py runs from the cron stub with no hook payload, so there is no
     `transcript_path` handed in the way a hook gets one. `CLAUDE_CODE_SESSION_ID`
-    (the same env var `_phase_clear_resume` already reads) is the only session
+    (the same env var the keep-going nudge reads) is the only session
     identity a fire has; transcripts live at `~/.claude/projects/<slug>/<session-id>.jsonl`,
     `memory_scopes.project_slug` being the ONE shared slug rule (do not re-derive it here).
     Best-effort: a missing env var or a transcript absent on disk both resolve to None so
@@ -2201,8 +2160,7 @@ def _phase_interrupt_cooldown() -> bool:
 
     TRDD-6P0KUSO9 (narrowed by its addendum): a heartbeat fire that lands seconds after
     the owner hit Esc must not restart work underneath them — but "work" means the
-    CUE-emitting phases (clear-resume, compact-resume, the proactive-idle-compact and
-    idle-clear nudges, the keep-going nudge), not the whole fire. `main()` skips exactly
+    CUE-emitting phase (the keep-going nudge), not the whole fire. `main()` skips exactly
     those when this returns True; the detector roster, the presence breadcrumb, and the
     fire-epoch log line all still run — a cooldown is not blindness. The memory-chore
     detector still runs too, but `_run_detector` forces every `[janitor-memory-*]`
@@ -2251,307 +2209,6 @@ def _phase_interrupt_cooldown() -> bool:
         return True
     state.log_line("dispatch", f"heartbeat: cooldown active, user interrupted {int(age)}s ago")
     return True
-
-
-def _phase_compact_resume() -> bool:
-    """Return True if a [janitor-resume] line was emitted for a post-compact resume.
-
-    The PostCompact hook (scripts/hooks/post-compact-resume.py) writes
-    `resume-after-compact.flag` (the resume directive) + a `.ts` sidecar
-    immediately after a context compaction. A compaction returns the REPL to
-    idle — Claude Code does not auto-continue the interrupted task (and for the
-    watchdog's manual /compact it never did), and a hook cannot start a fresh
-    turn. The heartbeat cron is the only thing that fires fresh turns, so this
-    phase is the wake-up: it reads the flag, emits ONE [janitor-resume] cue
-    carrying the directive, and clears the flag so the resume fires exactly once
-    per compaction. Without it an unattended session stalls idle after every
-    compact — fatal for the overnight task loop the context watchdog enables.
-
-    Mirrors _phase_rate_limit_recovery: emit + clear + return True so main()
-    skips the drift detectors this fire and the resume cue gets clean attention.
-
-    BOUNDED (TRDD-2MLFZ7DL sub-step 3): mirrors `_phase_clear_resume`'s ARMED-branch
-    bound — an abandoned flag (the hook wrote it, then something else consumed the
-    session before the next heartbeat ever fired) must not resume a compaction that
-    is no longer the session's live state, arbitrarily long after the fact.
-    """
-    flag = state.state_dir() / "resume-after-compact.flag"
-    if not flag.is_file():
-        return False
-
-    since_file = state.state_dir() / "resume-after-compact.ts"
-    now = int(time.time())
-    expired, expiry_age, max_age = _resume_flag_expired(
-        flag, since_file, now, 86400, "CLAUDE_PLUGIN_OPTION_COMPACT_RESUME_MAX_AGE_S"
-    )
-    if expired:
-        for stale in (flag, since_file):
-            try:
-                stale.unlink()
-            except FileNotFoundError:
-                pass
-        state.log_line(
-            "dispatch", f"compact-resume: flag expired ({expiry_age}s > {max_age}s), not resuming"
-        )
-        return False
-
-    try:
-        directive = flag.read_text(encoding="utf-8")
-    except OSError:
-        directive = ""
-    # Defang against marker-mimicry (a TRDD title / directive file embedding a
-    # fake `[janitor-…]` marker), collapse to a single bounded line.
-    directive = state.sanitize_for_drift_line(directive)
-    directive = " ".join(directive.split())
-    if len(directive) > 280:
-        directive = directive[:277] + "..."
-
-    age = max(0, now - state.read_int_state(since_file, now))
-
-    # F7 (wikimem audit): bare marker line + prose payload — see
-    # _phase_rate_limit_recovery for the WHY (whole-line-only marker contract). D5
-    # (TRDD-82JRK0CY) funnels it through _emit_decision (auto-flush + payload defang).
-    if directive:
-        note = f"Context was compacted {age}s ago — auto-resume. {directive}"
-    else:
-        # Flag present but empty/unreadable: still cue a generic resume so the
-        # session doesn't stall idle after a compaction.
-        note = f"Context was compacted {age}s ago — auto-resume. Resume your previous in-flight task (check the TRDD board / your handoff)."
-    # W1 (TRDD-82OP4EN9): a compaction wipes the working memory of in-flight
-    # background agents from the fresh context — list them explicitly so the
-    # resumed turn re-attaches to each via SendMessage.
-    _emit_decision("[janitor-resume]", [note, *_pending_agent_directive_lines()])
-
-    sd = state.state_dir()
-    # This used to ALSO delete `resume-after-clear.*` as "subsumed". That was wrong and
-    # is the bug this comment now guards: subsumption is only sound between two markers
-    # describing the SAME already-happened event. The clear flag is a PRE-marker for a
-    # /clear that has NOT run yet, so deleting it here silently disarmed the post-clear
-    # resume and left the fresh session idle forever. The double-cue it was avoiding is
-    # now prevented from the other side: `_phase_clear_resume` runs FIRST and clears the
-    # stale post-compact / rate-limit markers, which the /clear genuinely does obsolete.
-    for p in (
-        flag,
-        since_file,
-    ):
-        try:
-            p.unlink()
-        except FileNotFoundError:
-            pass
-    # Same reason as in _phase_rate_limit_recovery: this fire returns early, so the
-    # cadence phase can only learn about the resume from this stamp. TRDD-0QQX9H0G.
-    _stamp_resume(sd, now)
-    state.log_line("dispatch", f"post-compact resume cue emitted (age {age}s)")
-    return True
-
-
-def _keyed_handoffs(sd: Path, clear_ts: int | None = None) -> list[Path]:
-    """Every handoff file of the cleared session's key, [] when none."""
-    key = _cleared_key(sd, clear_ts)
-    return _handoffs_for_key(sd, key) if key else []
-
-
-def _cleared_key(sd: Path, clear_ts: int | None = None) -> str:
-    """The cleared session's key (`pending_summary_key`), "" when none.
-
-    `clear_ts` (the resume flag's timestamp) lets the key come from the clear's own sidecar
-    instead of a guess (TRDD-PHS3DIBD)."""
-    try:
-        import external_handoff_clear as _ehc  # noqa: PLC0415 - lazy: absence must not break here
-    except ImportError:
-        return ""
-    return _ehc.pending_summary_key(sd, int(time.time()), clear_ts) or ""
-
-
-def _handoffs_for_key(sd: Path, key: str) -> list[Path]:
-    """Every handoff file of one session key."""
-    return sorted(Path(sd).glob(f"agent-handoff-{key}-*.md"))
-
-
-def _is_template_handoff(path: Path) -> bool:
-    import handoff_files  # noqa: PLC0415
-
-    try:
-        first = path.read_text(encoding="utf-8").split("\n", 1)[0]
-    except OSError:
-        return False
-    return first.strip() == handoff_files.TEMPLATE_MARKER
-
-
-def _latest_handoff(paths: list[Path]) -> Path:
-    """The newest handoff of ONE key, ordered by the FILENAME timestamp (as `newest_group` does).
-
-    WHY not mtime: `handoff_files.write`'s dedupe path `os.utime`s an old identical file, so mtime
-    can rank a template above a later real summary. Filenames have second resolution, so a
-    template and a real handoff can share a timestamp: a non-template wins that tie, then the
-    higher pid. An unparseable name ranks lowest.
-    """
-    import handoff_files  # noqa: PLC0415
-
-    def rank(p: Path) -> tuple[int, bool, int]:
-        parsed = handoff_files.parse(p.name)
-        return (parsed[1], not _is_template_handoff(p), parsed[2]) if parsed else (0, False, 0)
-
-    return max(paths, key=rank)
-
-
-# Issue #355: the stored clear directives (token-meter, external handoff clear, clear_trigger
-# default) all tell the resumed session to "read the injected SessionStart handoff summary"
-# (+ an optional "FIRST" and parenthetical). When no handoff is attributable the cue builder
-# swaps that clause for this sentence.
-_HANDOFF_CLAIM_RE = re.compile(
-    r"read the injected SessionStart handoff summary(?: FIRST)?(?: \([^)]*\))?", re.IGNORECASE
-)
-_NO_HANDOFF_REBUILD = (
-    "no handoff was attributable to this clear — rebuild your state from git log and the "
-    "in-flight TRDD STATE blocks"
-)
-
-
-def _fresh_summary_note(sd: Path, clear_ts: int | None = None) -> str:
-    """A one-line pointer at the freshest post-clear compacted context, when one exists on disk.
-
-    TRDD-QZVAEWQH: SessionStart injects the NEWEST handoff group at hook time, but the
-    session-side summarizer (`summarize_previous_session.py`, spawned detached from that same
-    hook) can still be composing minutes later — the summary hold above is exactly what makes
-    THIS phase run after it lands (or after the TTL fallback), so by the time this note is
-    built the fresh file is very likely to exist. Name it explicitly rather than trust the
-    resumed turn to notice a file SessionStart already read past.
-
-    Returns "" when no keyed handoff can be attributed to this clear — the caller then falls
-    back to the directive with its "read the injected SessionStart handoff summary" clause rewritten (issue #355).
-    `clear_ts` is forwarded so the cleared session is identified, not guessed (TRDD-PHS3DIBD).
-    """
-    # TRDD-D7RLXAN1: one clear must name ONE read-first file. SessionStart's READ FIRST line names
-    # jev-compacted-<key>.md and the hook writes a byte-identical agent-handoff copy; naming the
-    # copy here sent the resumed session to a second file. Prefer the READ FIRST file.
-    key = _cleared_key(sd, clear_ts)
-    candidates = _keyed_handoffs(sd, clear_ts)
-    if not candidates:
-        return ""
-    latest = _latest_handoff(candidates)
-    # A failed Jev attempt followed by an llm-ext fallback for the same key leaves a jev-compacted
-    # file whose CONTENT differs from the newest handoff; naming it would send the resumed session
-    # to stale context. Compare content, not mtime: the post-clear hook writes the handoff as a
-    # copy of the Jev file AFTER it, so the handoff is always newer on the normal path (measured
-    # 37 ms newer, session 74047cb8) and an mtime test disabled this preference exactly when it
-    # must apply.
-    jev = sd / f"jev-compacted-{key}.md"
-    if jev.is_file() and filecmp.cmp(jev, latest, shallow=False):
-        return f"Read {jev.resolve()} FIRST — the compacted context of the cleared session."
-    return f"Read {latest.resolve()} FIRST — the compacted context of the cleared session."
-
-
-_LATE_SUMMARY_STAMP_PREFIX = "late-summary-noted-"
-
-
-def _late_summary_stamp(sd: Path, key: str) -> Path:
-    # One stamp per cleared session (key), not per project: two sessions cleared in the same
-    # project must each get their own once-only note.
-    return sd / f"{_LATE_SUMMARY_STAMP_PREFIX}{key}.txt"
-
-
-def _stamp_late_summary(sd: Path, clear_ts: int | None = None) -> None:
-    """Record, at resume time, the real (non-template) handoff the resume already named.
-
-    The stamp's existence is what arms `_phase_late_summary_drift`: without it every project
-    holding an old handoff group would announce one on its first fire. `clear_ts` is forwarded
-    so the stamp is keyed to the CLEARED session, not the newest group on disk (TRDD-PHS3DIBD).
-    """
-    try:
-        import external_handoff_clear as _ehc  # noqa: PLC0415 - lazy: absence must not break here
-    except ImportError:
-        return
-    key = _ehc.pending_summary_key(sd, int(time.time()), clear_ts)
-    if not key:
-        return
-    real = [p for p in _handoffs_for_key(sd, key) if not _is_template_handoff(p)]
-    named = _latest_handoff(real).resolve() if real else ""
-    state.atomic_write(_late_summary_stamp(sd, key), f"{named}\n")
-
-
-def _log_late_summary_once(sd: Path, dedupe_key: str, message: str) -> None:
-    """Log `message` to dispatch.log once per `dedupe_key` per day (why a late-summary cue is held).
-
-    WHY persisted: every heartbeat fire is a NEW dispatch.py process, so an in-memory "already
-    logged" set would repeat the line on every fire. Reuses the drift seen-file (`dedupe.emit_once`,
-    exact-key match) with the local day in the key, as `_dedupe_drift_line` does. Callers pass the
-    cleared-session key only (at most 8 chars of its id), never a full session id (TRDD-W6DZPXLG).
-    """
-    seen = sd / _DRIFT_SEEN_FILE_NAME
-    if dedupe.emit_once(seen, f"late-summary-held:{_local_day()}:{dedupe_key}", message) is not None:
-        state.log_line("dispatch", message)
-
-
-def _phase_late_summary_drift() -> None:
-    """One `[janitor-resume]` cue per fire when a real summary lands AFTER a resume that fired on
-    a template handoff (issue #356, TRDD-XJI19HO7).
-
-    The resume (`_phase_clear_resume`) ends the hold on ANY handoff, template included, so a real
-    Jev summary written later by the detached retry lane would otherwise never be shown. Each
-    key's own stamp keeps the note once per path per key.
-
-    WHY a decision and not a bare printed line: the bare line rode beside `[janitor-quiet]`, whose
-    protocol reply is "janitor heartbeat" with no model turn spent on it, so the resumed session
-    kept acting on the template for about 14 minutes (issue #356). `_emit_decision` marks the fire
-    non-quiet.
-    WHY the early return: a keep-going or idle-clear phase earlier in this fire may already have
-    emitted a `[janitor-resume]`, and two bare tokens in one fire are ambiguous. Returning BEFORE
-    any stamp is written keeps the note armed, so it fires on the next beat and is never lost.
-    One token carries the line of every pending key (two cleared sessions can both be pending).
-    """
-    if _decision_fired:
-        return
-    sd = state.state_dir()
-    lines: list[str] = []
-    pending: list[tuple[Path, str]] = []
-    try:
-        import external_handoff_clear as _ehc  # noqa: PLC0415 - lazy: absence must not break here
-    except ImportError:
-        _log_late_summary_once(sd, "import", "late-summary phase skipped: external_handoff_clear is missing")
-        return
-    me = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
-    for stamp in sorted(sd.glob(f"{_LATE_SUMMARY_STAMP_PREFIX}*.txt")):
-        key = stamp.stem[len(_LATE_SUMMARY_STAMP_PREFIX) :]
-        real = [p for p in _handoffs_for_key(sd, key) if not _is_template_handoff(p)]
-        if not real:
-            continue
-        path = str(_latest_handoff(real).resolve())
-        if stamp.read_text(encoding="utf-8").strip() == path:
-            continue
-        # TRDD-W6DZPXLG: the cue goes to the cleared session's SUCCESSOR only. It used to go to
-        # whichever session fired next, so a sibling session in the same project was told to read
-        # another session's summary and "reconcile its plan" with it (the TRDD-4P4Y2KBR failure
-        # shape), AND rewriting the stamp below consumed the cue so the right session never got it.
-        # Unknown is DROPPED, not guessed: no successor record (a clear with no sidecar, a
-        # pane-less terminal) or no firing session id means nobody can be named. The stamp is
-        # left untouched, so the cue stays armed for the right session. Known loss: a successor
-        # that is itself cleared before the summary lands never receives it (the later session
-        # gets its own handoff instead).
-        successor = _ehc.clear_successor(sd, key)
-        if not me:
-            skip = "the firing session is unknown"
-        elif not successor:
-            skip = "no successor was recorded for this clear"
-        elif successor != me:
-            skip = "the cleared session's successor is another session"
-        else:
-            skip = ""
-        if skip:
-            _log_late_summary_once(sd, f"{key}:{skip}", f"late-summary cue held (cleared session {key}): {skip}")
-            continue
-        pending.append((stamp, path))
-        lines.append(
-            state.sanitize_for_drift_line(
-                f"a fuller summary of the cleared session is at {path} -- read it FIRST: it "
-                "supersedes the auto-composed template you resumed from, so reconcile your plan with it"
-            )
-        )
-    if not lines:
-        return
-    for stamp, path in pending:
-        state.atomic_write(stamp, f"{path}\n")
-    _emit_decision("[janitor-resume]", lines)
 
 
 # The cap on the per-project stamp of PRINTED kill signatures. The daemon's own
@@ -2771,290 +2428,6 @@ def _phase_runaway_alert() -> None:
     _write_runaway_alert_stamp(stamp, list(seen) + fresh_sigs)
 
 
-def _resume_flag_expired(
-    flag: Path, since_file: Path, now: int, default_max_age: int, env_var: str
-) -> tuple[bool, int, int]:
-    """(expired, age_s, max_age_s) for a pre-consumption resume flag, bounded by `env_var`
-    (default `default_max_age`). TRDD-2MLFZ7DL sub-step 3: shared by the compact- and
-    clear-resume ARMED branches, which used to consume an armed flag unconditionally
-    regardless of age (measured 2026-09-15: a clear-resume cue fired 426768s after its
-    own /clear). Age falls back to the FLAG's own mtime when the sidecar is missing or
-    garbage (reads as 0) — the same fallback `_phase_clear_resume`'s NOT-armed sweep
-    already uses, so a missing sidecar is never mistaken for "just written"."""
-    max_age = state.coerce_int(os.environ.get(env_var), default_max_age)
-    written_at = state.read_int_state(since_file, 0)
-    age = now - (written_at or state.file_mtime(flag))
-    return (max_age > 0 and age > max_age), age, max_age
-
-
-def _phase_clear_resume() -> bool:
-    """Return True if a [janitor-resume] line was emitted for a post-CLEAR resume.
-
-    The `/janitor-handoff-and-clear` primitive (TRDD-Z582IKIR P1) writes
-    `resume-after-clear.flag` (the link-only handoff directive) + a `.ts` sidecar
-    BEFORE firing `/clear`, then types `/janitor-resume` into the fresh session (the cron
-    survives `/clear`, so no re-arm is typed, TRDD-5ID9CQY8). That typed run, or the next idle
-    heartbeat fire, is this phase: it reads the
-    flag, emits ONE `[janitor-resume]` cue carrying the directive (which points at
-    `.janitor/state/agent-handoff.md`), and clears the flag so the resume fires
-    exactly once.
-
-    This is the `/clear` analogue of `_phase_compact_resume`. The two differ only in
-    WHO wrote the flag — a PostCompact hook for compact, this script itself for clear
-    (there is no PostClear hook, and `/clear` is unrecoverable, so the marker must be
-    persisted before it runs). Everything downstream is identical: emit + clear +
-    return True so main() skips the drift detectors this fire and the resume cue gets
-    clean attention.
-
-    ARMING (the load-bearing difference from the other two phases). The flag is a
-    PRE-marker — it is written BEFORE the /clear it describes — so its mere PRESENCE
-    proves nothing. Between the write and the clear there is a real window (widest when
-    the injector is deferring to a user who keeps typing — every keystroke pushes the
-    send another 8 s out, and it never gives up), and a heartbeat landing in it must
-    leave the flag alone. `/clear` has no hook of its own, but it re-enters
-    SessionStart with `source=clear`, which stamps `clear-observed.ts` — the ONE
-    unambiguous observation that the clear happened. So this phase consumes the flag
-    only when a clear was observed AT OR AFTER the flag was written.
-
-    Rejected alternatives, both of which fire on the wrong event: `heartbeat-armed-at.ts`
-    and `heartbeat-cron-id.txt` change only on a re-arm (a /clear does not touch the cron), but a
-    routine `[janitor-renew]` re-arm changes them too, so a renew in the pre-clear window
-    would arm the flag early — the same bug via a different path. The session id does NOT
-    change at all: /clear keeps the SAME process and session (see the SessionStart hook's
-    own dedupe comment), so it cannot discriminate — which is why the session-id check
-    below is a MISMATCH guard, not the arming signal itself.
-
-    Runs FIRST among the resume phases in main(): it can no longer fire prematurely, and
-    a /clear genuinely obsoletes any pending post-compact / rate-limit marker (they
-    describe the context that /clear destroyed), so it consumes those — keeping the
-    exactly-one-cue property, in the direction that is actually sound.
-
-    BOUNDED once armed too (TRDD-2MLFZ7DL sub-step 3): the NOT-armed branch below already
-    sweeps an abandoned PRE-clear flag by age, but once armed the flag used to be consumed
-    unconditionally regardless of how stale the OBSERVATION itself had become — measured
-    2026-09-15, a cue fired 426768s (~5 days) after its own /clear. Bounded the same way,
-    same env var, so an armed-but-ancient flag is swept instead of resumed.
-
-    SESSION-SCOPED once armed (TRDD-2MLFZ7DL sub-step 4): `on-session-start.py` stamps the
-    observing session's id into a sidecar alongside `clear-observed.ts`. Whether `/clear`
-    changes the session id is UNMEASURED — per-session log tags differ across a clear (the
-    heartbeat cron itself survives it, TRDD-5ID9CQY8), so the earlier "same session id" claim was
-    an assumption, not a measurement. Given
-    that gap this check is FAIL-OPEN on a mismatch too: it logs and resumes anyway rather than
-    risk discarding the very resume it exists to deliver. An absent stamp, or no readable
-    `CLAUDE_CODE_SESSION_ID` for THIS process, also never blocks the resume.
-    """
-    sd = state.state_dir()
-    flag = sd / "resume-after-clear.flag"
-    if not flag.is_file():
-        return False
-
-    since_file = sd / "resume-after-clear.ts"
-    # `>=`, not `>`: the tie means the clear landed in the same second the flag was
-    # written, i.e. it DID happen. `>` would strand that flag forever, because nothing
-    # re-stamps `clear-observed.ts` until the NEXT clear — an unarmable flag is the very
-    # stall this phase exists to prevent, so the tie must break toward resuming.
-    now = int(time.time())
-    written_at = state.read_int_state(since_file, 0)
-    # WHY the shared helper, not a local `observed_at >= written_at`: that one-sided test let
-    # a LATER clear (a janitor clear running past an abandoned, aged flag) arm the stale flag
-    # and replay its old directive as a [janitor-resume] cue. `clear_flag_armed` also bounds
-    # the stamp from above -- the same definition `recovery_pending` vetoes with.
-    import external_clear  # noqa: PLC0415 - shared armed predicate
-
-    if not external_clear.clear_flag_armed(sd):
-        # NOT armed. Before leaving it, bound it: making the flag unconsumable by any other
-        # phase (the fix above) also means a /clear the user never ran leaves it on disk
-        # FOREVER, and the next real /clear would then resume against a directive from an
-        # abandoned handoff. Nothing else sweeps it — the orphaned-resume detector only
-        # knows `resume-after-compact.flag`. A deferral measured in hours is legitimate
-        # (USER_PRESENT waits on a human); a day is an abandoned clear.
-        #
-        # Age from the sidecar, falling back to the flag's own mtime: a missing/garbage
-        # sidecar reads as 0, and gating the sweep on `written_at > 0` would make exactly
-        # that case the one thing nothing can ever clean up.
-        max_age = state.coerce_int(
-            os.environ.get("CLAUDE_PLUGIN_OPTION_CLEAR_RESUME_MAX_AGE_S"), 86400
-        )
-        age = now - (written_at or state.file_mtime(flag))
-        # A flag past the arming window is unarmable but deliberately kept until max_age:
-        # on-session-start stamps clear-observed.ts only while the flag exists, and a queued
-        # clear chain may still be waiting on that stamp (gate clear-observed.ts: 180 s base wait,
-        # extended while the pane is busy or shows the /clear queued, TRDD-AIT2KNBU F2, bounded by
-        # the chain's own gate_cap_s). The default max_age (86400 s) exceeds that cap; a configured
-        # CLEAR_RESUME_MAX_AGE_S below it could delete the flag before the chain's wait ends.
-        if max_age > 0 and age > max_age:
-            for stale in (flag, since_file):
-                try:
-                    stale.unlink()
-                except FileNotFoundError:
-                    pass
-            # TRDD-RAEGS1D5 card 5: sweep this abandoned flag's per-pane sidecar(s) too — a
-            # PATTERN unlink, not a fixed path, because the pane id is baked into the filename
-            # (`resume-after-clear.<pane-key>.transcript[.consumed-<epoch>]`) and this branch
-            # has no pane to name; an abandoned flag with an unresolvable pane still leaves the
-            # sidecar it wrote orphaned on disk forever otherwise.
-            for stale in sd.glob("resume-after-clear.*.transcript*"):
-                try:
-                    stale.unlink()
-                except FileNotFoundError:
-                    pass
-            state.log_line("dispatch", f"swept an abandoned pre-/clear resume flag ({age}s old)")
-        return False
-
-    # ARMED. TRDD-2MLFZ7DL sub-step 3: bound this branch the same way the NOT-armed sweep
-    # above already is — see the docstring for the measured incident this guards against.
-    expired, expiry_age, max_age = _resume_flag_expired(
-        flag, since_file, now, 86400, "CLAUDE_PLUGIN_OPTION_CLEAR_RESUME_MAX_AGE_S"
-    )
-    if expired:
-        for stale in (flag, since_file):
-            try:
-                stale.unlink()
-            except FileNotFoundError:
-                pass
-        # Same pattern-based sweep as the NOT-armed branch above — an armed-but-expired flag's
-        # per-pane sidecar(s) are equally orphaned once this cue is discarded unresumed.
-        for stale in sd.glob("resume-after-clear.*.transcript*"):
-            try:
-                stale.unlink()
-            except FileNotFoundError:
-                pass
-        state.log_line(
-            "dispatch", f"clear-resume: flag expired ({expiry_age}s > {max_age}s), not resuming"
-        )
-        return False
-
-    # TRDD-2MLFZ7DL sub-step 4: FAIL OPEN on a session-id mismatch — see the docstring for
-    # why "/clear never changes the session id" is unmeasured, not assumed. A mismatch is
-    # logged and the resume proceeds anyway; nothing is deleted here, so both the match and
-    # the mismatch path fall through to the same downstream cleanup below.
-    session_file = sd / "resume-after-clear.session-id.txt"
-    try:
-        stamped_session = session_file.read_text(encoding="utf-8").strip() if session_file.is_file() else ""
-    except OSError:
-        stamped_session = ""
-    current_session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    if stamped_session and current_session and stamped_session != current_session:
-        state.log_line(
-            "dispatch",
-            f"clear-resume: session id differs (flag={stamped_session[:8]}, "
-            f"current={current_session[:8]}), resuming anyway (unmeasured across /clear)",
-        )
-
-    try:
-        directive = flag.read_text(encoding="utf-8")
-    except OSError:
-        directive = ""
-    # Defang against marker-mimicry (a handoff/directive embedding a fake
-    # `[janitor-…]` marker), collapse to a single bounded line.
-    directive = state.sanitize_for_drift_line(directive)
-    directive = " ".join(directive.split())
-    # TRDD-PHS3DIBD: `written_at` is the clear's own timestamp; it lets the helpers read WHICH
-    # session was cleared from the clear trigger's sidecar instead of guessing the newest.
-    # A missing or unparseable `.ts` reads as 0: pass None then, so no sidecar lookup runs and
-    # nothing is logged (today's behaviour).
-    clear_ts = written_at or None
-    fresh = _fresh_summary_note(sd, clear_ts)
-    # Issue #355: the stored directive is a static string written BEFORE the clear and claims a
-    # SessionStart handoff was injected. When none is attributable to this clear (a late-landing
-    # clear whose hooks ran past the sidecar freshness bound injects nothing) that claim is false
-    # and sent the resumed session to read a handoff that did not exist. Rewrite it here, in the
-    # cue builder, on the FULL directive before the 280-char cap below can cut the clause in half;
-    # the stored directive file is left untouched. A directive without the claim gets the
-    # sentence appended instead.
-    if directive and not fresh:
-        directive, claim_hits = _HANDOFF_CLAIM_RE.subn(_NO_HANDOFF_REBUILD, directive)
-        if not claim_hits:
-            directive = f"{directive} ({_NO_HANDOFF_REBUILD})"
-    if len(directive) > 280:
-        directive = directive[:277] + "..."
-
-    # Issue #355: age from the REAL clear (clear-observed.ts, stamped by SessionStart), never from
-    # `resume-after-clear.ts`, which is written when /clear is SUBMITTED. A /clear typed into a busy
-    # pane is queued and lands minutes later (measured 19 min), so the submit-time age reported
-    # 1203 s for a clear that was 63 s old. `clear_flag_armed` above guarantees the stamp is
-    # >= the flag, so it exists and is valid here; the submit time is only the fallback.
-    observed_at = state.read_int_state(sd / "clear-observed.ts", 0)
-    age = max(0, now - (observed_at or written_at or now))
-
-    # F7 (wikimem audit): bare marker line + prose payload — see
-    # _phase_rate_limit_recovery for the WHY (whole-line-only marker contract). D5
-    # (TRDD-82JRK0CY) funnels it through _emit_decision (auto-flush + payload defang).
-    if directive:
-        note = f"Session was cleared {age}s ago — auto-resume. {directive}"
-    elif fresh:
-        # Flag present but empty/unreadable: still cue a generic resume so the fresh
-        # session doesn't stall idle after a /clear.
-        note = (
-            f"Session was cleared {age}s ago — auto-resume. Read the injected "
-            "SessionStart handoff summary and resume your prior task."
-        )
-    else:
-        # Issue #355: nothing was injected for this clear, so do not tell the session to read it.
-        note = (
-            f"Session was cleared {age}s ago — auto-resume. "
-            f"{_NO_HANDOFF_REBUILD[0].upper()}{_NO_HANDOFF_REBUILD[1:]}, then resume your prior task."
-        )
-    # TRDD-QZVAEWQH: appended AFTER the 280-char truncation above, which governs only the
-    # ORIGINAL directive text — an absolute path truncated at 277 chars is useless, so this
-    # line is built and appended separately and is never subject to that cap.
-    if fresh:
-        note = f"{note} {fresh}"
-    # Arms `_phase_late_summary_drift`: records the real summary this resume already named.
-    _stamp_late_summary(sd, clear_ts)
-    # A /clear wipes the working memory of in-flight background agents from the fresh
-    # context — list them so the resumed turn re-attaches to each via SendMessage.
-    _emit_decision("[janitor-resume]", [note, *_pending_agent_directive_lines()])
-
-    # The /clear destroyed the context those OTHER markers described, so this cue truly
-    # does subsume them — this is the sound direction of the subsumption that used to run
-    # backwards. Clearing them here keeps "exactly one [janitor-resume] per event" without
-    # any phase ever consuming a PRE-marker.
-    for p in (
-        flag,
-        since_file,
-        session_file,
-        sd / "resume-after-compact.flag",
-        sd / "resume-after-compact.ts",
-        sd / "rate-limited.flag",
-        sd / "rate-limited-since.ts",
-        # janitor#224 defect 1. The list above already declares the pending post-compact
-        # resume OBSOLETE — a /clear destroyed the context it describes. But it deleted only
-        # the FLAG and left `resume-directive.txt`, the CONTENT that flag pointed at, on
-        # disk. Its single consumer is `post-compact-resume.py`, which now never runs for
-        # that event, so the directive outlived the resume it belonged to and was re-served
-        # later as "the current target" (dispatch.py:2096) — state older than the handoff
-        # that had just been saved. Deleting the pointer while keeping what it points at was
-        # never a coherent half; either both survive a /clear or neither does, and the
-        # settled answer for the flag is "neither".
-        #
-        # SUCCESS PATH ONLY, and that distinction is load-bearing. clear_trigger's failure
-        # path deliberately deletes NOTHING (a directive another flow owns, and the cleared
-        # session's only lifeline). Here the cue has already been composed and is about to be
-        # emitted, so the directive is spent — the same one-shot property the flags have.
-        sd / "resume-directive.txt",
-    ):
-        try:
-            p.unlink()
-        except FileNotFoundError:
-            pass
-    # janitor#224 defect 2. Evidence that SURVIVES the clear. The verify harness used to
-    # infer "the flag was consumed" by diffing a before-snapshot against an after-snapshot,
-    # but on the common CLEAR_CHAIN_SPAWNED path the flag is written by a detached child
-    # immediately before the /clear keystroke — reliably AFTER the before-snapshot (measured:
-    # snapshot 23:29:10, flag 23:29:12). So the check was structurally unreachable, and its
-    # SKIP text asserted as fact that no flag had been set, on a run where one had been set
-    # AND consumed. A verdict that cannot observe its subject must not narrate it; this stamp
-    # is the observation, written by the only code that knows the consumption happened.
-    state.atomic_write(sd / "resume-consumed.ts", str(now))
-    # Same reason as in _phase_rate_limit_recovery: this fire returns early, so the
-    # cadence phase can only learn about the resume from this stamp. TRDD-0QQX9H0G.
-    _stamp_resume(sd, now)
-    state.log_line("dispatch", f"post-clear resume cue emitted (age {age}s)")
-    return True
-
-
 _CACHE_REFETCH_WINDOW_S = 60.0
 
 
@@ -3108,22 +2481,10 @@ def _phase_plugin_reload() -> None:
     plus a per-project ack lets every project's heartbeat reload exactly once per
     update, with no session starving another.
 
-    F1 reload-churn guard (TRDD-Z582IKIR): `/reload-plugins` breaks the prompt-cache
-    prefix, forcing a full cache-CREATE of the WHOLE context on the next turn instead
-    of a cheap cache-read — on a large session a single reload is a ~500k+ weighted-
-    token tax (the incident that motivated this TRDD burned 3 accounts in 2 days).
-    Below the configured token threshold this phase is UNCHANGED. At/above it, DEFER:
-    do NOT print the marker and do NOT advance the ack, so the deferred generation is
-    re-checked (and, once the context shrinks — a compaction, `/clear`, a rate-limit
-    resume — reloaded) on a LATER fire rather than forced now. Deferring the janitor's
-    OWN auto-emitted `[janitor-reload]` here is the ONLY place the churn can be
-    prevented: a built-in `/reload-plugins` fires NO hook of any kind (MEASURED — see
-    the `claude-code-hook-types` memory, `^no-plugin-reload-hook`: an explicit
-    `/reload-plugins` emitted zero hook events of any kind), so NO hook can intercept a
-    human-typed reload. The earlier UserPromptSubmit "reload-guard" hook was therefore a
-    no-op (it could never fire on `/reload-plugins`) and was removed on that finding
-    (TRDD-Z582IKIR follow-up). This deferral intentionally never force-throughs: the
-    context shrinks on its own and the reload lands cheaply then.
+    The former context-size guard (TRDD-Z582IKIR, which logged a warning above a token
+    threshold before emitting anyway) was removed with the compaction and /clear machinery
+    (TRDD-5AFVXQKS): nothing shrinks the context before a reload any more, and the marker was
+    always emitted regardless of the reading, so the guard only logged.
     """
     gen = gs.reload_generation()
     if gen <= 0:
@@ -3167,44 +2528,6 @@ def _phase_plugin_reload() -> None:
                 return
     except Exception as exc:  # noqa: BLE001 -- a relevance-gate fault must never block a real reload
         state.log_line("dispatch", f"[reload-guard] relevance check failed, falling open: {exc}")
-
-    threshold = state.coerce_int(
-        os.environ.get("CLAUDE_PLUGIN_OPTION_RELOAD_CONTEXT_GUARD_THRESHOLD"),
-        tm.RELOAD_GUARD_DEFAULT_THRESHOLD,
-        detector_name="dispatch",
-        var_name="CLAUDE_PLUGIN_OPTION_RELOAD_CONTEXT_GUARD_THRESHOLD",
-    )
-    ctx: int | None = None
-    try:
-        import cold_cache_compact  # noqa: PLC0415 -- lazy: fail-open when the lib is absent
-
-        ctx = cold_cache_compact.context_tokens_for(
-            cold_cache_compact.newest_transcript(state.project_root())
-        )
-    except Exception as exc:  # noqa: BLE001 -- an unreadable context must never block the reload
-        state.log_line("dispatch", f"[reload-guard] context read failed, failing open: {exc}")
-        ctx = None
-    if tm.reload_guard_should_block(ctx, threshold):
-        # NO LONGER A DEFERRAL (owner directive 2026-08-14). This used to `return` here and
-        # wait for a cheaper moment, on the stated assumption that "the context shrinks on
-        # its own and the reload lands cheaply then". That assumption is FALSE for exactly
-        # the sessions this plugin exists to serve: an unattended session above the threshold
-        # never shrinks by itself, so the reload deferred FOREVER and the session kept running
-        # stale plugin code — silently, because the ack is deliberately left unadvanced and
-        # nothing else reports it. A cost guard that never terminates is an availability bug.
-        #
-        # `reload_trigger.py` now defaults to `--shrink auto`: at/above this same threshold it
-        # runs the verified `/clear` chain and reloads into the near-empty context, so the
-        # expensive case the guard was protecting against no longer exists. We therefore EMIT
-        # and let the trigger — which is the only thing that can see the pane, the handoff and
-        # the urgency — make the call. The threshold read above is kept because it is what
-        # decides whether to warn here; the trigger reads the SAME env var so the two agree.
-        state.log_line(
-            "dispatch",
-            f"[reload-guard] context={ctx} >= threshold={threshold}: emitting [janitor-reload] "
-            "anyway — reload_trigger --shrink will /clear first so the cache break lands on a "
-            "near-floor context (was: deferred forever, which left sessions on stale code)",
-        )
 
     if not _plugin_cache_is_settled():
         # janitor#271: `/reload-plugins --force` evaluates the load while the purge/refetch it
@@ -3926,7 +3249,7 @@ def _phase_heartbeat_renew() -> None:
 
 
 # A keep-going nudge is SKIPPED when a [janitor-resume] cue fired within this window —
-# i.e. on the single fire right after a rate-limit / post-compact resume (TRDD-QW6RVAKN).
+# i.e. on the single fire right after a rate-limit resume (TRDD-QW6RVAKN).
 # Sized just over the FAST 300s tier (+ the scheduler's ≤10% jitter) so it swallows EXACTLY
 # ONE fire at */5 and NOTHING at */15 or */30, where the next fire is 900/1800s away and a
 # nudge is genuinely wanted again. It must stay small: this is a de-duplicator, not a mute
@@ -3957,171 +3280,12 @@ def _keep_going_muted_by_recent_resume(sd: Path, now: int) -> bool:
     return last_resume > 0 and 0 <= now - last_resume < _KEEP_GOING_RESUME_DEDUPE_S
 
 
-def _phase_idle_clear_nudge() -> bool:
-    """A session left alone firing for a long time with a big context should CLEAR, not just
-    compact. FIRES a Jev compaction directly (clear + the fresh session's own SessionStart
-    composing and injecting the compacted context) -- it never types a handoff skill.
-
-    WHY CLEAR AND NOT COMPACT (owner directive 2026-08-02, stated twice): compaction has a
-    FLOOR it provably cannot go below. `cold_cache_compact.refresh_floor`'s docstring records
-    the measurement -- a real compaction took 343,007 -> 308,644, only 10%, because the base
-    install AND THE SUMMARY ITSELF reload every time; that floor is "a property of the install,
-    not a number we get to choose". So an abandoned session costs >= floor x 0.1 per fire
-    forever, and compacting again reclaims nothing. `/clear` drops the summary and gets under
-    the floor. Owner: *"the repeated nudges emit will not cost much since they are only cache
-    reads on a tiny context."*
-
-    It COMPOSES with `d2a5204` rather than replacing it: that bounded a stale resume-directive
-    so an idle session demotes to the SLOW tier (fewer fires); this shrinks what each fire
-    re-reads (smaller fires). A small context at FAST beats a fat one at SLOW.
-
-    WHY IT NEVER TYPES A SKILL (TRDD-RAEGS1D5 card 4 item 1, owner: "handoff-and-clear must
-    never be called automatically"): this phase used to type `/janitor-handoff-and-clear` into
-    the pane so the MODEL would author a handoff and then clear. That is a manual-only skill by
-    the owner's own binding vocabulary -- an automatic caller typing it is exactly the violation
-    card 4 exists to remove. Jev compaction already IS "clear, then compose the compacted
-    context" with no model turn in between (the fresh session's own SessionStart composes it
-    out of the old transcript on disk), so this phase now calls the SAME `clear_trigger.
-    spawn_shrink_chain` seam the Stop-hook turn-boundary clear (`on-stop-token-meter._maybe_clear`)
-    already uses, instead of typing a command for the model to run. One fewer moving part (no
-    model turn to wait on), and it can no longer drift into typing a different skill by accident.
-
-    WHY IT CANNOT HIT A BUSY SESSION -- a session parked on `ExitPlanMode`/`AskUserQuestion` or
-    mid-long-tool cannot end its turn, so its cron never fires and this phase never runs. That
-    is structural, not a gate anyone must remember to write.
-
-    Returns True iff it spawned the chain (the caller does NOT early-return; the roster still
-    runs).
-    """
-    try:
-        # Lazy, mirroring the sibling compact phase: only the idle path pays these imports,
-        # and the heartbeat's hot path stays import-light.
-        import clear_trigger  # noqa: PLC0415 -- the shared /clear + bootstrap chain
-        import cold_cache_compact  # noqa: PLC0415
-        import fleet_scan  # noqa: PLC0415
-        import user_intent  # noqa: PLC0415
-
-        if not cold_cache_compact.clear_enabled():
-            return False
-        sd = state.state_dir()
-        now = int(time.time())
-        # Cheap stat-only vetoes first; the transcript read below is the expensive part.
-        if cold_cache_compact.clear_in_cooldown(sd, now=now):
-            return False
-        present = user_intent.user_is_present(now=now)
-        active = _cadence_active_waiting(sd, now)
-        if present or active:
-            return False
-        root = state.project_root()
-        idle_s, _, awaiting_user = fleet_scan.transcript_activity(str(root), now)
-        if awaiting_user:
-            # The tail ends on an UNANSWERED tool_use: the session is not idle, it is waiting on
-            # the human. `user_is_present` cannot see this — presence is keyed on recent input,
-            # and someone reading a permission prompt is producing none. Without this the nudge
-            # reads "quiet" as "abandoned" and proposes clearing a conversation mid-interaction,
-            # destroying the context the pending answer belongs to. Same class as TRDD-OO301H7D,
-            # one path over: the flag was already computed here and thrown away by `_`.
-            return False
-        # WHY (TRDD-8ZY3JU2H): the size gate must read THIS session's OWN transcript, never
-        # `cold_cache_compact.newest_transcript(root)` -- that is the PROJECT's newest file, so a
-        # big sibling session (a second pane, an advisor/worker session) made a small idle
-        # session look 450k and got it cleared. `_session_transcript_path()` is keyed on
-        # CLAUDE_CODE_SESSION_ID; None (unknown session) -> ctx None -> `should_clear_when_long_idle`
-        # refuses (`context_tokens is None` never satisfies it). The gate, the print line and the
-        # chain payload below therefore all name the same file.
-        transcript = _session_transcript_path()
-        ctx = cold_cache_compact.context_tokens_for(transcript)
-        if not cold_cache_compact.should_clear_when_long_idle(
-            idle_s,
-            user_present=present,
-            active_waiting=active,
-            min_idle_s=cold_cache_compact.clear_min_idle_seconds(),
-            # card 1 item 3 (TRDD-L32WC0H7): `ctx` was already measured above for the print
-            # line — feeding it into the gate too is the only change; a tiny idle context has
-            # nothing worth an irreversible `/clear` to reclaim.
-            context_tokens=ctx,
-            min_context_tokens=cold_cache_compact.clear_min_context_tokens(),
-        ):
-            return False
-        hours = (idle_s or 0) // 3600
-        # FIRE IT, don't ask for it (owner directive 2026-08-04: *"it MUST handoff and clear
-        # automatically"*) -- and never by typing a skill for the model to run (card 4 item 1):
-        # `spawn_shrink_chain` IS the fire -- it writes the resume state, types `/clear`, then
-        # the bootstrap (`/janitor-resume`, or `/goal <goal>`; no `/janitor-arm`, the cron survives
-        # `/clear`, TRDD-5ID9CQY8) into THIS session's own pane, all without any model turn in
-        # between. The fresh session's own SessionStart then
-        # composes and injects the Jev-compacted context (card 3), so nothing here authors a
-        # handoff -- there is no handoff to author.
-        #
-        # `count_toward_cooldown=True` (TRDD-RAEGS1D5 card 5): this is an AUTOMATIC clear, so it
-        # must stamp the shared cooldown -- and now does so INSIDE `spawn_shrink_chain` itself
-        # (the one place every trigger funnels through), not here, so a second automatic caller
-        # can never forget the stamp the way the Stop-boundary clear once did.
-        spawned, why = clear_trigger.spawn_shrink_chain(
-            # TRDD-B3PY3HV7: `/goal <unmet goal>` replaces `/janitor-resume` when the session had one.
-            then=clear_trigger.clear_bootstrap(str(_session_transcript_path() or "") or None),
-            directive=(
-                "idle-clear: read the injected SessionStart compacted context FIRST (follow its "
-                "wikimem/TRDD links via memgrep recall on demand), then resume your prior "
-                "in-flight task."
-            ),
-            # TRDD-RAEGS1D5 card 5: THIS SESSION'S OWN transcript (from its own
-            # CLAUDE_CODE_SESSION_ID), never "the project's newest". Since TRDD-8ZY3JU2H the
-            # size gate above reads this same file, so gate, print line and payload agree.
-            transcript_path=str(transcript or "") or None,
-            count_toward_cooldown=True,
-        )
-        if not spawned:
-            # Logged (not printed) so an abandoned session does not emit a line every 5 minutes
-            # that nobody is there to read.
-            state.log_line(
-                "dispatch", f"idle-clear: not spawned ({why}) — not stamping, will retry"
-            )
-            return False
-        print(
-            f"[janitor-idle-clear] nothing but heartbeats for ~{hours}h "
-            f"(~{(ctx or 0) // 1000}k context) — firing a Jev compaction so the "
-            "next fires cost almost nothing. Compacting instead would NOT help: it cannot go "
-            "below its own floor."
-        )
-        return True
-    except Exception as exc:  # never let a cost optimisation break the heartbeat
-        state.log_line("dispatch", f"idle-clear nudge failed: {exc}")
-        return False
-
-
-_DIRECTIVE_MAX_AGE_ENV = "CLAUDE_PLUGIN_OPTION_RESUME_DIRECTIVE_MAX_AGE_S"
-# 3 h. A resume directive is written at compact/clear time for the NEXT resume to consume, so
-# in its intended lifecycle it is minutes old. Three hours is far past that and still well
-# clear of a slow night: at the `*/5` cadence it is ~36 fires, so a directive genuinely being
-# worked is re-cited plenty before it ages out. Chosen against the reporter's measurement —
-# they observed ~40 fires over six hours, so the bound must sit comfortably under six.
-_DIRECTIVE_MAX_AGE_DEFAULT_S = 10800
-
-
-def _directive_is_stale_by_age(age_s: int) -> bool:
-    """True iff a resume directive this old must no longer be cited as "the current target".
-
-    PURE, so the bound is testable without a clock or a file. 0 disables the age check (a
-    caller who genuinely wants the pre-janitor#264 behaviour), and a malformed knob falls back
-    to the default rather than to "never stale" — a bad env value must not silently restore the
-    forever-citation this fixes.
-    """
-    cap = state.coerce_int(
-        os.environ.get(_DIRECTIVE_MAX_AGE_ENV, ""),
-        _DIRECTIVE_MAX_AGE_DEFAULT_S,
-        detector_name="keep-going-nudge",
-        var_name=_DIRECTIVE_MAX_AGE_ENV,
-    )
-    return cap > 0 and age_s > cap
-
-
 def _all_folders_columns(project_root: str, trdd_common: Any) -> tuple[dict[str, str], dict[str, str]]:
     """`({uid: column}, {uid: head})` for every TRDD across ALL design folders (tasks/archived/
     proposals/refused, in `trdd_common.DESIGN_FOLDERS` order — first hit wins on a duplicate id).
 
-    Shared by `_directive_task_is_terminal` and `_attention_summary` (TRDD-1PDCPIZC
-    follow-up, review finding #b): a `blocked-by:`/directive-named id resolves against the
+    Used by `_attention_summary` (TRDD-1PDCPIZC
+    follow-up, review finding #b): a `blocked-by:` id resolves against the
     WHOLE board, not just the open `tasks/` zone — a card can legitimately cite an id that
     has already been archived, or was never in `tasks/` at all. `trdd_common` is `Any` here
     because callers `import trdd_common` lazily (mirrors this file's other lib imports) and
@@ -4145,47 +3309,6 @@ def _all_folders_columns(project_root: str, trdd_common: Any) -> tuple[dict[str,
                 columns[uid] = column
                 heads[uid] = head
     return columns, heads
-
-
-def _directive_task_is_terminal(directive_text: str) -> bool:
-    """True iff EVERY `TRDD-<id8>` the directive names has already reached a terminal
-    column (published/complete/live/failed/superseded/cancelled/refused) — i.e. the task
-    the directive points at has SHIPPED. (janitor#185)
-
-    WHY: `_phase_keep_going_nudge` used to gate solely on `resume-directive.txt` existing
-    and being non-empty, never on whether the work it names is DONE. A directive most
-    commonly reads "continue TRDD-<id8> (...)" — `post-compact-resume.py::_inflight_trdd_
-    directive`'s own fallback shape — so once that TRDD ships the file becomes stale
-    content the nudge kept re-citing as "the current target" on every single heartbeat,
-    forever (nothing but `post-compact-resume.py`'s one-shot compact consumer ever unlinks
-    it, and a compaction may never land — see the cadence-bounding comment two phases up).
-    Measured report (a MANAGER agent, #185): the nudge fired in its generic form for hours
-    with no directive file present at all, which isolates the defect to exactly this
-    file-derived branch — the fix is to degrade to that same safe generic form once the
-    named task is verifiably done, not to add an off-switch or stop the nudge firing.
-
-    FAIL-OPEN to False (⇒ caller keeps pointing at the file) on: a directive naming no TRDD
-    at all (most agent-authored handoffs point at a link-only handoff file instead — nothing
-    here can verify those, so the existing "always mention it" behavior is the correct,
-    unchanged default); a referenced id this board has no file for (could be a different
-    scope this session can't see, or a typo — never silently drop the only pointer to a
-    possibly-real, still-open task); any import/read fault. Only a directive whose every
-    named TRDD resolves to a terminal column is safe to drop from the nudge.
-    """
-    try:
-        import trdd_common  # noqa: PLC0415 - lazy, mirrors the other lib imports in this file
-
-        ids = trdd_common.extract_trdd_refs(directive_text)
-        if not ids:
-            return False
-        columns, _heads = _all_folders_columns(str(state.project_root()), trdd_common)
-        for uid in ids:
-            column = columns.get(uid)
-            if not column or not trdd_common.is_terminal_column(column):
-                return False
-        return True
-    except Exception:  # noqa: BLE001 -- an optimization must never break the always-on nudge
-        return False
 
 
 # Every non-terminal, non-`backburner` column from the 22-column board vocabulary
@@ -5051,9 +4174,9 @@ def _phase_keep_going_nudge() -> None:
     # _emit_quiet_if_idle stays silent.
     # W4 (TRDD-82OP4EN9): point the nudge at the ACTUAL pending work when we can
     # name it — a generic "continue" lets an idle session answer "nothing to do"
-    # and stall; a pointer to the directive file / the pending-agents manifest
-    # re-anchors it every fire. Both probes are fail-open (a broken pointer must
-    # never silence the nudge — the nudge IS the night-survival pulse).
+    # and stall; a pointer to the pending-agents manifest re-anchors it every fire.
+    # Both probes are fail-open (a broken pointer must never silence the nudge — the
+    # nudge IS the night-survival pulse).
     bits: list[str] = []
     # Issue 338: FIRST, the owner's newest message, so a session that stood down after a clear
     # is re-anchored on what the owner actually said. TRDD-6IFL3OXG: the newest of the live
@@ -5073,40 +4196,6 @@ def _phase_keep_going_nudge() -> None:
             )
     except Exception as exc:  # noqa: BLE001 -- a broken message must never silence the nudge
         state.log_line("dispatch", f"keep-going: owner message unavailable: {exc!r}")
-    try:
-        directive_file = state.state_dir() / "resume-directive.txt"
-        if directive_file.is_file() and directive_file.stat().st_size > 0:
-            # janitor#185: a directive naming an already-SHIPPED TRDD is stale content,
-            # not a current target — degrade to the generic form below instead of
-            # re-citing it forever. See _directive_task_is_terminal's docstring.
-            try:
-                directive_text = directive_file.read_text(encoding="utf-8", errors="replace")
-            except OSError:
-                directive_text = ""
-            age_s = max(0, int(time.time()) - int(directive_file.stat().st_mtime))
-            if _directive_is_stale_by_age(age_s):
-                # janitor#264: the AGE bound, which is the case #185's TRDD check cannot
-                # reach. That check FAILS OPEN when the directive names no TRDD at all —
-                # deliberately, because most agent-authored handoffs point at a handoff FILE
-                # instead and nothing can verify those. The reporter's directive was exactly
-                # that shape: it claimed the work was "COMPLETE and shipped (v13.3.0 +
-                # v13.3.1)" in prose, named no TRDD, and so was re-cited as "the current
-                # target" on ~40 consecutive fires across six hours — by which time the
-                # project had shipped through v13.3.8 and the directive would have talked a
-                # resuming agent OUT OF the fixes it was making.
-                #
-                # Age is the one staleness signal that needs no understanding of the content,
-                # which is precisely why it covers the gap. A directive is written at
-                # compact/clear time to be consumed by the next resume; one that has sat
-                # untouched for hours is describing a session state that has moved on,
-                # whatever it says. Degrade to the SAME safe generic form #185 uses — the
-                # nudge itself must keep firing (it is the night-survival pulse), it just
-                # stops attaching a frozen payload to it.
-                pass
-            elif not _directive_task_is_terminal(directive_text):
-                bits.append("read .janitor/state/resume-directive.txt for the current target")
-    except OSError:
-        pass
     n = agent_total
     if n:
         # Advisory, not imperative (TRDD-PGN5XSHA): the janitor has no TaskStop hook, so a
@@ -5276,13 +4365,12 @@ def _phase_user_presence_breadcrumb() -> None:
 
 _LAST_RESUME_FILE = "last-resume.ts"
 # A session that emitted a [janitor-resume] cue within this window counts as
-# ACTIVELY WAITING (used by the idle-compact/idle-clear phases below). This is the
-# ONLY way those phases can see a rate-limit or post-compact resume at all: both
-# resume phases UNLINK their flag and early-return from main() before either phase
-# runs, so reading the flags there is dead code.
-# Without this stamp a rate-limited unattended session would be treated as idle and
-# retried too slowly — and a post-resume session doing unattended work writes no
-# user-presence breadcrumb, so it would read as idle while it works.
+# ACTIVELY WAITING (`_active_waiting_signal`) and its keep-going nudge is de-duplicated
+# against the cue (`_keep_going_muted_by_recent_resume`). The stamp, not the flag, is what
+# survives: the rate-limit phase UNLINKS its flag and early-returns from main() in the same
+# fire (TRDD-5AFVXQKS removed the compact and clear resume phases that used to share this).
+# A post-resume session doing unattended work writes no user-presence breadcrumb, so without
+# the stamp it would read as idle while it works.
 _RESUME_RECENCY_WINDOW_S = 1800  # 30 min
 
 
@@ -5318,7 +4406,7 @@ def _daemon_wake_covered_fresh(sd: Path, now: int) -> bool:
 
 def _active_waiting_signal(sd: Path, now: int) -> tuple[str, str] | None:
     """The time-sensitive wait this session is in, if any: a pending resume recovery flag, a
-    RECENT resume cue (rate-limit or post-compact), a pending directive resume, or in-flight
+    RECENT resume cue (rate-limit), a pending directive resume, or in-flight
     background agents. Fail-open (any read error -> the pending agents probe, itself fail-open).
 
     Returns (kind, expiry_text) for the first signal that holds, or None. kind is one of
@@ -5333,10 +4421,10 @@ def _active_waiting_signal(sd: Path, now: int) -> tuple[str, str] | None:
 
     Formerly the FAST-tier signal for a since-removed dynamic-cadence controller
     (TRDD-0QQX9H0G, retired by TRDD-BRHJHWW0 -- mid-session tier flips were re-arming the cron
-    on every flip, several times an hour). What survives is the boolean itself: the idle-compact
-    and idle-clear phases below still need "is this session waiting on something" to avoid
-    shrinking/clearing a context a resume is about to need. The three signals below are all
-    genuinely per-session.
+    on every flip, several times an hour). What survives is the boolean itself, for callers that
+    need "is this session waiting on something" (the idle-clear phase that used it was removed
+    by TRDD-5AFVXQKS; `external_handoff_clear` still imports it until that module goes). The
+    three signals below are all genuinely per-session.
 
     The resume signal is the `last-resume.ts` STAMP, not the `rate-limited.flag` /
     `resume-after-compact.flag` files: those are unlinked by their own phase, which
@@ -5353,31 +4441,14 @@ def _active_waiting_signal(sd: Path, now: int) -> tuple[str, str] | None:
     """
     try:
         # RECOVERY GUARD, card 1 item 5 (TRDD-L32WC0H7; owner: "beware of ... truncating other
-        # operations, like resuming after api error or model expired time limit window"). The
-        # comment on the STAMP-not-FLAG design below is true only for THIS PROCESS's own phase
-        # order: dispatch.py's own resume phases (_phase_rate_limit_recovery /
-        # _phase_compact_resume / _phase_clear_resume) run before the idle nudges and consume
-        # their flag in the SAME fire, so by the time this function runs here the flag is
-        # already gone. That ordering guarantee does NOT hold for the external-clear watcher
-        # (`external_handoff_clear.py`, spawned detached by
-        # `scripts/hooks/on-session-start-cold-cache-clear.py` at SessionStart -- see the
-        # comment above this function): it is a SEPARATE process with no relationship to this
-        # session's own heartbeat phase order, so a SessionStart can spawn it WHILE a
-        # rate-limit / API-error / compact / clear resume is still pending, unconsumed, on
-        # disk. Racing an automatic clear into that exact window is the "truncating a resume"
-        # the owner named. So the three flags are checked directly here too, best-effort and
-        # fail-open like every other branch in this function.
-        #
-        # SHARED HELPER (card 1 follow-up item 2, TRDD-L32WC0H7): the three-flag check used to
-        # be inlined here, in the SessionStart hook, and (missing entirely) in
-        # `external_handoff_clear.py::_decide`. `external_clear.recovery_pending` is now the
-        # ONE place the allow-list of pending-recovery flags lives, so the three callers can
-        # never drift apart on which flags count. Local import to avoid a module-level cycle
-        # (`external_clear` is imported the same way elsewhere in this module, e.g. the
-        # `terminal_from_record` call site).
-        import external_clear  # noqa: PLC0415 - shared recovery_pending helper
-
-        if external_clear.recovery_pending(sd):
+        # operations, like resuming after api error or model expired time limit window").
+        # WHY only rate-limited.flag (TRDD-5AFVXQKS): this used to ask
+        # `external_clear.recovery_pending`, which also counted resume-after-compact.flag and
+        # resume-after-clear.flag. The compact and clear resume machinery is removed, so those
+        # two flags are never written any more; the rate-limit recovery flag is the only pending
+        # recovery left, and it must still read as "waiting" for a watcher in another process
+        # that can race the heartbeat.
+        if (sd / "rate-limited.flag").is_file():
             return ("recovery-flag", "on-consume")
         last_resume = state.read_int_state(sd / _LAST_RESUME_FILE, 0)
         resume_recent = last_resume > 0 and 0 <= now - last_resume < _RESUME_RECENCY_WINDOW_S
@@ -5446,12 +4517,11 @@ def _active_waiting_signal(sd: Path, now: int) -> tuple[str, str] | None:
 
 def _cadence_active_waiting(sd: Path, now: int) -> bool:
     """True iff this session is waiting on something time-sensitive: a RECENT resume cue
-    (rate-limit or post-compact), a pending directive resume, or in-flight background agents.
+    (rate-limit), a pending directive resume, or in-flight background agents.
     Fail-open (any read error -> the pending agents probe, itself fail-open).
 
     The boolean view of `_active_waiting_signal`, which owns the signals and their rationale.
-    The idle-compact and idle-clear phases still need "is this session waiting on something"
-    to avoid shrinking/clearing a context a resume is about to need.
+    Its only caller is `external_handoff_clear`, which TRDD-5AFVXQKS deletes in a later step.
     """
     return _active_waiting_signal(sd, now) is not None
 
@@ -5671,69 +4741,19 @@ def main() -> int:
     _sweep_retired_sentinels()
 
     # Phase 0.4: refresh the user-presence breadcrumb liveness stamp. Runs on
-    # every fire, BEFORE the early-returning resume phases, so the
+    # every fire, BEFORE the early-returning resume phase, so the
     # MANAGER's presence fallback sees a fresh written_at_epoch even on a fire
-    # that exits early for a rate-limit/compact resume.
+    # that exits early for a rate-limit resume.
     _phase_user_presence_breadcrumb()
 
     # Phase 0.5: log retention.
     _phase_log_retention()
 
-    # Phase 0.44: runaway-kill broadcast (TRDD-5G66S0HK). MUST stay ahead of the summary
-    # hold below, for the same reason the rotator alarm does: a kill the owner never hears
-    # about is a kill that gets repeated.
+    # Phase 0.44: runaway-kill broadcast (TRDD-5G66S0HK). A kill the owner never hears
+    # about is a kill that gets repeated, so this runs before any phase that can return early.
     _phase_runaway_alert()
     # Rotator and account alerts are owner-only and reach the user only through the daemon's
     # desktop notification (TRDD-1J9B7MWO), so the heartbeat must never print them.
-
-    # Phase 0.5: THE SUMMARY HOLD (TRDD-2F3I2P18; reordered AHEAD of the clear-resume phase by
-    # TRDD-QZVAEWQH). A session that was just cleared is waiting for the cleared session's own
-    # SessionStart summarizer (`summarize_previous_session.py`, Jev compaction — seconds, not
-    # llm-ext's minutes) to finish compacting the transcript it had BEFORE the clear. Until that
-    # lands it knows nothing, so resuming it now would hand a blank session its old task list and
-    # every chore at once — the owner's ruling was explicit that the resume comes AFTER the
-    # injection ("at that point only we can resume all the other tasks. chron, etc.").
-    #
-    # MUST run before `_phase_clear_resume` (was after it — the QZVAEWQH bug): the resume phase
-    # fires on `clear-observed.ts` alone, which lands ~1 minute after the clear. In the llm-ext
-    # era the session-side summary could take ~10 minutes; with the old order the resume cue
-    # fired first, telling the fresh turn to "read the injected SessionStart handoff summary" —
-    # but SessionStart had only the OLD handoff group on disk at that point, so the directive
-    # pointed at stale text and the fresh summary was never read at all (measured: AgentlensPro
-    # 2026-09-02, cue at 04:25:03, summary landed ~04:34). Jev compaction now lands in seconds,
-    # but the hold-before-resume ordering this fixed still matters — a fast summarizer racing a
-    # resume cue is the same bug, just with less room to hit it. Checking the hold FIRST defers the
-    # resume itself until the summary lands (or the TTL expires onto the mechanical fallback),
-    # so `_phase_clear_resume`'s composed note can then name the fresh file directly.
-    #
-    # Placed ahead of every resume phase and every detector, because it is a HOLD: anything that
-    # runs before it is work done into a context that is about to be replaced.
-    #
-    # It ends as soon as its handoff is on disk (`external_handoff_clear._handoff_ends_hold` -- no
-    # release call exists), is bounded by the record's own 15-minute TTL, and `summary_hold_active` fails OPEN on a
-    # missing, unreadable or malformed record. A hold is a refusal to work, so an unparseable
-    # byte must never be able to wedge a host — the TTL and the fail-open are the two independent
-    # guarantees that this can only ever delay a session, never strand one.
-    try:
-        import external_handoff_clear as _ehc  # noqa: PLC0415 - lazy: absence must not break here
-
-        if _ehc.summary_hold_active(state.state_dir(), int(time.time())):
-            state.log_line(
-                "dispatch",
-                "summary hold active — resume deferred until the summary lands or the hold "
-                "expires",
-            )
-            return 0
-    except Exception as exc:  # noqa: BLE001 - a broken import must not stop the heartbeat
-        # WHY (TRDD-SWQXCIOS): the import and the summary-hold check are fail-open. The raise set is open (an
-        # import can raise anything the module does at load), so the catch stays broad. dispatch re-emits
-        # stderr into the heartbeat output, so the fault goes to the dispatch log, by exception TYPE only and
-        # never its message. The log call has its own typed guard, and the fire falls through to the next
-        # phase exactly as the bare pass did.
-        try:
-            state.log_line("dispatch", f"summary-hold check skipped ({type(exc).__name__})")
-        except (OSError, RuntimeError, ValueError):
-            pass
 
     # Phase 0.8: user-interrupt cooldown (TRDD-6P0KUSO9, narrowed by its addendum). This
     # used to exit the WHOLE fire; now it only gates the CUE phases below (every phase
@@ -5750,16 +4770,6 @@ def main() -> int:
         return 0
 
     if not cooldown_active:
-        # Phase 0.9: post-CLEAR resume (TRDD-Z582IKIR P1). Runs FIRST among the resume
-        # phases because it is the only one gated on an event the others cannot observe:
-        # `clear-observed.ts`, stamped by SessionStart(source=clear). Ordering it first is
-        # what lets the two phases below stop deleting `resume-after-clear.*` as "subsumed"
-        # — that deletion consumed a PRE-marker and silently stranded the fresh session. A
-        # /clear genuinely obsoletes a pending compact / rate-limit marker, so this phase
-        # clears those instead, and exactly one [janitor-resume] is still emitted.
-        if _phase_clear_resume():
-            return 0
-
         # Phase 1: rate-limit recovery — if a [janitor-resume] was emitted,
         # skip drift detectors this fire so resume gets clean attention. Skipped
         # altogether while `cooldown_active` — `_phase_interrupt_cooldown` already called
@@ -5767,24 +4777,6 @@ def main() -> int:
         # would have returned this fire already), so re-checking here would be a no-op.
         if _phase_rate_limit_recovery():
             return 0
-
-        # Phase 1.1: post-compact resume. A context compaction leaves the REPL idle;
-        # without this nudge an unattended session stalls forever after the watchdog
-        # (or a native auto-compact) compacts. The PostCompact hook drops
-        # resume-after-compact.flag; we surface it as a single [janitor-resume] cue
-        # exactly once and return early — like rate-limit recovery — so the resume
-        # gets clean attention with no detector noise this fire.
-        if _phase_compact_resume():
-            return 0
-
-        # Phase 1.2 used to be a PREVENTIVE cold-COMPACT here (TRDD-D3PROACT). Retired
-        # (TRDD-RAEGS1D5 card 4): the janitor never types `/compact` again. Its job — shrink a
-        # large context while the cache is still warm, before the next cold event pays for it —
-        # is now covered by two Jev-compaction (clear) levers instead: the Stop-boundary size
-        # trigger (`on-stop-token-meter._maybe_clear`, fires within the SAME turn boundary this
-        # phase used to target) and the heartbeat's own long-idle lever directly below
-        # (`_phase_idle_clear_nudge`). Both clear, which — unlike compact — has no floor to hit
-        # diminishing returns against.
 
     # Phase 1.5: heartbeat auto-renew (silent on v0.5.2+ crons). Still runs during the
     # cooldown — a silent cron-expiry renewal is not "work restarting", it is keeping the
@@ -5796,20 +4788,11 @@ def main() -> int:
         # renew phase so the cron is already kept alive, and BEFORE the detector roster it
         # does not gate. It emits UNCONDITIONALLY — the opt-in flag and its off-switch are
         # gone (owner directive 2026-07-31); see the phase's own docstring for why, and for
-        # the single time-bounded dedupe that remains. A prior rate-limit/compact resume
+        # the single time-bounded dedupe that remains. A prior rate-limit resume
         # already returned earlier in this function, so this phase is naturally skipped
-        # whenever one of those already fired this turn.
-        # Phase 1.5a0: long-idle CLEAR nudge (owner directive 2026-08-02). Placed immediately
-        # BEFORE the keep-going nudge so that on a fire where both would speak, the clear
-        # instruction is read first — "shrink, then continue" is the right order, and the
-        # keep-going nudge deliberately still fires so the session does not go silent. It does
-        # NOT early-return: the detector roster runs exactly as before.
-        #
-        # Both nudges are skipped for the duration of the interrupt cooldown — nudging the
-        # owner to keep going or to /clear is exactly the "work restarting underneath them"
-        # TRDD-6P0KUSO9 exists to prevent.
-        _phase_idle_clear_nudge()
-
+        # whenever it already fired this turn. It is also skipped for the duration of the
+        # interrupt cooldown — nudging the owner to keep going is exactly the "work
+        # restarting underneath them" TRDD-6P0KUSO9 exists to prevent.
         _phase_keep_going_nudge()
 
     # Phase 1.5a2: previous-fire cost record (janitor#78, opt-in). Logs, never prints;
@@ -5817,9 +4800,8 @@ def main() -> int:
     _phase_heartbeat_cost()
 
     # Phase 1.5a2b: name this project's own heartbeat spend when it passes the user's
-    # weekly budget. Placed strictly AFTER all four resume/compact early-returns
-    # (rate-limit / post-compact / post-clear / proactive-idle-compact) so a RECOVERY fire
-    # never spends output on a cost line. It REPORTS ONLY — no cadence clamp, no mode
+    # weekly budget. Placed strictly AFTER the rate-limit resume early-return so a RECOVERY
+    # fire never spends output on a cost line. It REPORTS ONLY — no cadence clamp, no mode
     # change, no [janitor-self-disarm]; the throttle it replaced is why (TRDD-ZCODD6YS,
     # reverted by the owner's "never self-disable" ruling — see the phase docstring). The
     # call site is a SECOND fail-open layer around the phase's own try/except: a metering
@@ -5886,9 +4868,6 @@ def main() -> int:
         gs.ensure_daemon_running()
     except Exception as exc:  # noqa: BLE001
         state.log_line("dispatch", f"ensure_daemon_running failed: {exc}")
-
-    # Phase 1.9: a real summary that landed after a resume fired on a template handoff.
-    _phase_late_summary_drift()
 
     # Phase 2: drift detectors. Inside a harness agent (#J thin mode) the roster is
     # filtered to the workdir-scoped subset — see _NON_HARNESS_DETECTORS.

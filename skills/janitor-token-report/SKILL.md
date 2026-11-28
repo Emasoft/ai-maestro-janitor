@@ -41,17 +41,13 @@ heartbeat turn as those turns end). Spike thresholds (env): `CLAUDE_PLUGIN_OPTIO
 uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/token_report.py" --live
 ```
 
-Prints the CURRENT session's exact **context window** (percent + tokens/window, from the same
-statusline-snapshot-or-transcript-fallback source the `pre-tool-context-usage` watchdog uses via
-`token_meter.resolve_context`), the **last turn**'s `output` (full price) / `cache_creation` (~1.25×
+Prints the CURRENT session's exact **context window** (percent + tokens/window, from the
+statusline-snapshot-or-transcript-fallback source `token_meter.resolve_context`), the **last turn**'s `output` (full price) / `cache_creation` (~1.25×
 one-time cache-WRITE, billed once per prefix change — NOT context size) / `cache_read` (~0.1×), and —
 when `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set — the **exact auto-compact point** (env value minus the
 ~34k the summary itself costs) plus the distance to it. Also appends a per-account **window burn**
 line when the OAuth rotator is configured. Use it when a per-turn token-runaway nudge fires and you
-want to know whether it's a real context-size problem or a one-time post-compact cache rewrite. This
-same prediction drives the watchdog's PREPARE alert (within
-`CLAUDE_PLUGIN_OPTION_CONTEXT_PREPARE_TOKENS`, default 30000, of the auto-compact point it warns you
-to `/janitor-write-handoff` first; the 34k overhead is `CLAUDE_PLUGIN_OPTION_COMPACT_SUMMARY_TOKENS`).
+want to know whether it's a real context-size problem or a one-time cache rewrite.
 
 ### `--window 5h|7d [--last] [--graph]` — exact subscription windows + charts
 
