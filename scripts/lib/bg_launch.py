@@ -64,17 +64,23 @@ def _claude_bin() -> str:
 def _git(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     """Run git in project_root, bounded by _GIT_TIMEOUT_S; a timeout raises LaunchRefused.
 
-    A timed-out git call has unknown state, so the launcher refuses and touches nothing more."""
+    A timed-out git call has unknown state, so the launcher refuses and touches nothing more.
+
+    WHY GIT_OPTIONAL_LOCKS=0 (janitor#245): the read-only calls here (`rev-parse`) can still take
+    `.git/index.lock` for an optional stat-cache write and kill a concurrent commit. The variable
+    only drops OPTIONAL locks, so the `worktree add` and `worktree remove` calls keep their own."""
+    env = dict(os.environ)
+    env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         return subprocess.run(
             ["git", "-C", str(project_root), *args],
             capture_output=True,
             text=True,
             timeout=_GIT_TIMEOUT_S,
+            env=env,
         )
     except subprocess.TimeoutExpired as exc:
         raise LaunchRefused(f"git {' '.join(args)} timed out after {_GIT_TIMEOUT_S}s; repository state left as is") from exc
-
 
 def worktree_root(project_root: Path) -> Path:
     """Where this project's janitor worktrees live: OUTSIDE the repo, under the janitor DATA dir.
