@@ -348,8 +348,20 @@ let retired = from_atoms.iter().any(|a| a.status == "superseded" && atom_id_matc
     let from_name = fm_from.get("name").cloned().unwrap_or_else(|| from_name_fallback.to_string());
     let into_name = fm_into.get("name").cloned().unwrap_or_else(|| into_name_fallback.to_string());
     let tomb_ocd = fm_from.get("ocd").cloned().unwrap_or_else(|| today.to_string());
+    // WHY (TRDD-6YXLIC18, janitor#386): the tombstone keeps the source page wikimem classification
+    // (node_type, tier) under `metadata:`, in the same two-space nesting a source page uses. The
+    // frontmatter parser is flat, so the nested keys read back as plain keys. A source page with
+    // neither key gets no metadata block at all.
+    let mut tomb_meta = String::new();
+    if let Some(v) = fm_from.get("node_type") {
+        tomb_meta.push_str(&format!("  node_type: {v}\n"));
+    }
+    if let Some(v) = fm_from.get("tier") {
+        tomb_meta.push_str(&format!("  tier: {v}\n"));
+    }
+    let tomb_metadata = if tomb_meta.is_empty() { String::new() } else { format!("metadata:\n{tomb_meta}") };
     let tombstone_text = format!(
-        "---\nname: {from_name}\ndescription: \"Merged into {into_name}\"\nocd: {tomb_ocd}\nlmd: {today}\n---\n\n\
+        "---\nname: {from_name}\ndescription: \"Merged into {into_name}\"\nocd: {tomb_ocd}\nlmd: {today}\n{tomb_metadata}---\n\n\
          # {from_name}\n\nMerged into [[{into_name}]] on {today}.\n\n## Notes and lessons learned\n"
     );
     // THE LINK LAW (TRDD-XI10BA5D step 6): the tombstone's `Merged into [[{into_name}]]` is an
@@ -359,6 +371,17 @@ let retired = from_atoms.iter().any(|a| a.status == "superseded" && atom_id_matc
     let dest_text = crate::mem_split::ensure_see_also_link(&dest_text, &from_name);
 
     Ok(MergeTopicResult { dest_text, tombstone_text, moved_atoms: blocks.len() })
+}
+
+/// The `--dry-run` plan of `merge-mem-topic`: the count line, then the exact survivor and tombstone
+/// texts a real run would write. Nothing is written here; the caller prints the returned text.
+fn merge_topic_dry_run_plan(r: &MergeTopicResult, from: &str, into: &str) -> String {
+    format!(
+        "[dry-run] would merge {} atom(s) from {from} into {into}, tombstoning {from}\n\
+         --- dry run: survivor {into} ---\n{}\n\
+         --- dry run: tombstone {from} ---\n{}\n",
+        r.moved_atoms, r.dest_text, r.tombstone_text
+    )
 }
 
 /// `memgrep merge-mem-topic --from A --into B [--dry-run] [--base-sha256 H] [--hidden]` — move
@@ -393,13 +416,7 @@ pub fn cmd_merge_topic_cli(args: &[String]) -> Result<()> {
     let r = merge_topic_compute(&from_text, &into_text, &from_fallback, &into_fallback, &today)?;
 
     if a.dry_run {
-        println!(
-            "[dry-run] would merge {} atom(s) from {} into {}, tombstoning {}",
-            r.moved_atoms,
-            rel(&a.from),
-            rel(&a.into),
-            rel(&a.from)
-        );
+        print!("{}", merge_topic_dry_run_plan(&r, &rel(&a.from), &rel(&a.into)));
         return Ok(());
     }
 
@@ -616,6 +633,9 @@ pub fn cmd_merge_atom_cli(args: &[String]) -> Result<()> {
 
     if a.dry_run {
         println!("[dry-run] would merge atom {} into {} on {}", a.atom, a.into, rel(&a.page));
+        // merge-mem-atom writes no tombstone, so the page text below is the only text a real run would write.
+        println!("--- dry run: survivor {} ---", rel(&a.page));
+        println!("{}", r.new_text);
         return Ok(());
     }
 
@@ -934,6 +954,34 @@ mod tests {
         assert!(err.to_string().contains("link DOWN"), "must name the downward link: {err}");
         assert_eq!(user_after, user_before, "user page must be untouched");
         assert_eq!(local_after, local_before, "local page must be untouched");
+    }
+
+    #[test]
+    fn merge_topic_dry_run_plan_prints_the_survivor_and_the_tombstone_text() {
+        let from = "---\nname: a\ndescription: \"a\"\nocd: 2026-01-01\nlmd: 2026-01-01\n---\n\
+                    ^ATOM-AAAA-AAAA [keywords: foo]\n\nbody a\n\n## Notes and lessons learned\n";
+        let into = "---\nname: b\ndescription: \"b\"\nocd: 2026-01-02\nlmd: 2026-01-02\n---\n\
+                    ^ATOM-BBBB-BBBB [keywords: bar]\n\nbody b\n\n## Notes and lessons learned\n";
+        let r = merge_topic_compute(from, into, "a", "b", "2026-02-01").expect("merge succeeds");
+        let plan = merge_topic_dry_run_plan(&r, "memory/a.md", "memory/b.md");
+        assert!(plan.contains("--- dry run: survivor memory/b.md ---"), "survivor header missing:\n{plan}");
+        assert!(plan.contains(&r.dest_text), "survivor text missing from dry run:\n{plan}");
+        assert!(plan.contains("--- dry run: tombstone memory/a.md ---"), "tombstone header missing:\n{plan}");
+        assert!(plan.contains(&r.tombstone_text), "tombstone text missing from dry run:\n{plan}");
+    }
+
+    #[test]
+    fn merge_topic_tombstone_carries_node_type_and_tier_from_the_source() {
+        let from = "---\nname: a\ndescription: \"a\"\nocd: 2026-01-01\nlmd: 2026-01-01\nmetadata:\n  node_type: memory\n  tier: component\n---\n\n\
+                    ^ATOM-AAAA-AAAA [keywords: foo]\n\nbody a\n\n## Notes and lessons learned\n";
+        let into = "---\nname: b\ndescription: \"b\"\nocd: 2026-01-02\nlmd: 2026-01-02\n---\n\
+                    ^ATOM-BBBB-BBBB [keywords: bar]\n\nbody b\n\n## Notes and lessons learned\n";
+        let r = merge_topic_compute(from, into, "a", "b", "2026-02-01").expect("merge succeeds");
+        assert!(
+            r.tombstone_text.contains("metadata:\n  node_type: memory\n  tier: component\n---"),
+            "tombstone lost node_type/tier:\n{}",
+            r.tombstone_text
+        );
     }
 
 }

@@ -197,13 +197,18 @@ fn enforce_id_rules(
 /// ambiguous. Compared against the OLD page count, not against "at most one proposed page":
 /// an id already duplicated on disk before this write (the batch-union migrate/move contract
 /// keeps such a state passing) must stay REPAIRABLE through normal verbs — refusing every write
-/// that merely preserves an inherited dup would freeze it forever. The scope-wide inherited-dup
-/// question is the cross-BATCH boundary item recorded on TRDD-XI10BA5D, deliberately out of
-/// scope here. The refusal names ids, counts and paths only — never page content.
+/// that merely preserves an inherited dup would freeze it forever.
+/// SCOPE-WIDE (TRDD-DZ5YCLSC, janitor#380): an id this batch NEWLY introduces (none of this batch
+/// pages carried it on disk) must also not already live on ANOTHER `.md` page under the scope
+/// root(s) of the batch, so a single-page write can no longer mint a copy of an id a sibling page
+/// carries. Inherited dups stay allowed by the same floor. The inherited-dup question across
+/// batches is still the boundary item recorded on TRDD-XI10BA5D, deliberately out of scope here.
+/// The refusal names ids, counts and paths only — never page content.
 fn refuse_cross_page_duplicate_ids(
     old: &[BTreeMap<String, String>],
     writes: &[(&Path, &str)],
     proposed_inv: &[BTreeMap<String, String>],
+    scope_roots: &[PathBuf],
 ) -> Result<()> {
     let mut old_pages: BTreeMap<&str, usize> = BTreeMap::new();
     for inv in old {
@@ -217,6 +222,13 @@ fn refuse_cross_page_duplicate_ids(
             pages_per_id.entry(id.as_str()).or_default().push(*p);
         }
     }
+    // The ids this batch MINTS: no batch page carried them on disk (0 → n). Only these reach the
+    // scope-wide check below; an id a batch page already carried stays a same-batch concern.
+    let new_ids: Vec<&str> = pages_per_id
+        .keys()
+        .copied()
+        .filter(|id| old_pages.get(*id).copied().unwrap_or(0) == 0)
+        .collect();
     let dups: Vec<(&str, Vec<&Path>)> = pages_per_id
         .into_iter()
         // The floor is ONE page: minting a brand-new id onto its first page (0 → 1) is every
@@ -225,27 +237,64 @@ fn refuse_cross_page_duplicate_ids(
         // included) passes — the inherited-dup state stays repairable, per the doc comment.
         .filter(|(id, ps)| ps.len() > old_pages.get(*id).copied().unwrap_or(0).max(1))
         .collect();
-    if dups.is_empty() {
-        return Ok(());
+    // Scope-wide (TRDD-DZ5YCLSC, janitor#380): a NEW id must not already live on a page of the
+    // scope outside this batch. Walked only when the batch mints an id. An unreadable sibling is
+    // skipped, not refused: it is not inside the blast radius of this write, and refusing would freeze every
+    // write in a scope that holds one unreadable file.
+    let mut scope_dups: Vec<(&str, PathBuf)> = Vec::new();
+    if !new_ids.is_empty() {
+        let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let batch: BTreeSet<PathBuf> = writes.iter().map(|(p, _)| canon(p)).collect();
+        let mut others = crate::memory::collect_md(scope_roots, false);
+        others.sort();
+        for other in others {
+            if batch.contains(&canon(&other)) {
+                continue; // the batch pages were judged above, against their disk bytes
+            }
+            let Ok(text) = std::fs::read_to_string(&other) else {
+                continue;
+            };
+            let inv = id_inventory(&text);
+            for id in &new_ids {
+                if inv.contains_key(*id) && !scope_dups.iter().any(|(seen, _)| seen == id) {
+                    scope_dups.push((*id, other.clone()));
+                }
+            }
+        }
     }
-    let mut msg = format!(
-        "write gate refused (duplicate-id rule; nothing was written; {} violation(s)):",
-        dups.len()
-    );
+    let mut violations: Vec<String> = Vec::new();
     for (id, pages) in dups {
         let list = pages
             .iter()
             .map(|p| format!("`{}`", p.display()))
             .collect::<Vec<_>>()
             .join(", ");
-        msg.push_str(&format!(
-            "\n  - duplicate-id rule: `{id}` ends up on {n} pages of this batch ({list}) but \
+        violations.push(format!(
+            "duplicate-id rule: `{id}` ends up on {n} pages of this batch ({list}) but \
              started on {m} — this write mints a duplicate atom id, and an id may live on at \
              most ONE page; a move between pages is legal (it stays one page), so remove the \
              new copy and rewrite",
             n = pages.len(),
             m = old_pages.get(id).copied().unwrap_or(0)
         ));
+    }
+    for (id, other) in scope_dups {
+        violations.push(format!(
+            "duplicate-id rule: `{id}` is minted by this write but already lives on another \
+             page of its scope (`{other}`) — an id may live on at most ONE page; remove the new \
+             copy and rewrite",
+            other = other.display()
+        ));
+    }
+    if violations.is_empty() {
+        return Ok(());
+    }
+    let mut msg = format!(
+        "write gate refused (duplicate-id rule; nothing was written; {} violation(s)):",
+        violations.len()
+    );
+    for v in violations {
+        msg.push_str(&format!("\n  - {v}"));
     }
     anyhow::bail!(msg)
 }
@@ -269,8 +318,9 @@ pub(crate) fn prepare_batch_gated(writes: &[(&Path, &str)], policy: &GatePolicy)
     }
     let proposed_inv: Vec<BTreeMap<String, String>> =
         writes.iter().map(|(_, t)| id_inventory(t)).collect();
-    refuse_cross_page_duplicate_ids(&old, writes, &proposed_inv)?;
-    refuse_introduced_one_sided_links(&batch_roots_for(writes), writes)?;
+    let batch_roots = batch_roots_for(writes);
+    refuse_cross_page_duplicate_ids(&old, writes, &proposed_inv, &batch_roots)?;
+    refuse_introduced_one_sided_links(&batch_roots, writes)?;
     enforce_id_rules(&old, &proposed_inv, policy)
 }
 
@@ -446,12 +496,21 @@ fn refuse_introduced_one_sided_links(
             if disk_edges.contains(&edge) {
                 continue; // PRE-EXISTING one-sided edge — repairable, never frozen (see doc)
             }
+            // MEMORY.md is the harness index: its links are redirected by a script, never by a verb.
+            let is_memory_md = dest.file_name().and_then(|n| n.to_str()) == Some("MEMORY.md");
+            let memory_md_note = if is_memory_md {
+                " MEMORY.md is the harness index: redirect its links with the sanctioned MEMORY.md \
+                 redirect command (the janitor plugin's scripts/memory_md_redirect.py; the exact command is in the janitor-memory-consolidate skill) instead of a memgrep verb."
+            } else {
+                ""
+            };
             refusals.push(format!(
                 "one-sided-link rule: `{from}` links to `{to}` but nothing reciprocates it — \
                  the LINK LAW needs both ends wired in one edit; use `memgrep reference-mem-topic \
-                 --page {from} --to {to}` (or `--leave-link` on migrate)",
+                 --page {from} --to {to}` (or `--leave-link` on migrate){note}",
                 from = dest.display(),
                 to = target_path.display(),
+                note = memory_md_note,
             ));
         }
     }
@@ -1121,6 +1180,34 @@ mod tests {
         let b_new = format!("---\nname: p\n---\n{atom}");
         prepare_batch_gated(&[(&a, &a_new), (&b, &b_new)], &GatePolicy::default())
             .expect("an inherited 2-page dup kept on exactly TWO pages must pass");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// TRDD-DZ5YCLSC (janitor#380): a single-page write that MINTS an id already living on ANOTHER
+    /// page of the same scope must refuse, naming that page. Page B carries the atom on disk and
+    /// page A does not; a write that adds it to page A is refused. Once page A carries the same id
+    /// on disk too (an inherited copy), a write to A that keeps it is not a mint and must pass.
+    #[test]
+    fn id_minted_on_a_page_while_another_page_of_the_scope_carries_it_refuses() {
+        let dir = std::env::temp_dir()
+            .join(format!("memgrep_dz5ycl_scope-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("scope-a.md");
+        let b = dir.join("scope-b.md");
+        let atom = "^ATOM-SCOPEX [ocd: 2026-01-01, keywords: scopekey]\nscope body\n";
+        std::fs::write(&a, "---\nname: p\n---\nplain body\n").unwrap();
+        std::fs::write(&b, format!("---\nname: p\n---\n{atom}")).unwrap();
+        let minted = format!("---\nname: p\n---\n{atom}\n## Notes and lessons learned\n");
+        let err = prepare_batch_gated(&[(&a, &minted)], &GatePolicy::default())
+            .expect_err("a single-page write minting an id that page B carries must refuse");
+        let msg = err.to_string();
+        assert!(msg.contains("nothing was written"), "{msg}");
+        assert!(msg.contains("ATOM-SCOPEX"), "the minted id must be named: {msg}");
+        assert!(msg.contains("scope-b.md"), "the other page must be named: {msg}");
+        std::fs::write(&a, format!("---\nname: p\n---\n{atom}")).unwrap();
+        prepare_batch_gated(&[(&a, &minted)], &GatePolicy::default())
+            .expect("an id page A already carried, kept on A, is not a mint and must pass");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -3192,6 +3192,8 @@ struct NewPageArgs {
     name: String,
     /// The page's `description:` — its RECALL SURFACE (the symptom words a future search will carry).
     /// SCAFFOLD MODE ONLY — content-create does not consult it.
+    /// AT LEAST 15 DISTINCT phrases are required, separated by ` / `
+    /// (override with env `MEMGREP_MIN_PAGE_PHRASES`; 0 disables).
     #[arg(long = "description")]
     description: Option<String>,
     /// The page `metadata.type` — `user` / `feedback` / `project` / `reference`.

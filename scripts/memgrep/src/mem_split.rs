@@ -181,6 +181,8 @@ struct SplitTopicArgs {
     #[arg(long = "name")]
     name: String,
     /// The new page's `description:` — its recall surface.
+    /// AT LEAST 15 DISTINCT phrases are required, separated by ` / `
+    /// (override with env `MEMGREP_MIN_PAGE_PHRASES`; 0 disables).
     #[arg(long = "description")]
     description: String,
     /// Also descend into hidden files/dirs when reindexing (default off).

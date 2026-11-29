@@ -585,6 +585,8 @@ fn after_help() -> String {
          must be valid (else exit 2). Exit codes: 0 clean, 1 gated, 2 usage error.\n  \
          * `--keywords` on any write verb wants AT LEAST 10 (MEMGREP_MIN_KEYWORDS); each comma item is ONE\n    \
          phrase and its internal spaces become `_`.\n  \
+         * `--description` on `new-mem-topic` wants AT LEAST 15 DISTINCT phrases separated by ` / ` (MEMGREP_MIN_PAGE_PHRASES; 0 disables)\n    \
+         each phrase is ONE alternative wording of the page recall surface.\n  \
          * `edit` takes --old-file/--new-file PATHS, not inline strings, and refuses when the old\n    \
          text matches more than once unless you pass --replace-all.\n  \
          * `--base-sha256` on a write verb is a compare-and-swap guard: pass the hash of the page\n    \
