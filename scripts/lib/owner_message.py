@@ -84,6 +84,15 @@ def _owner_text(rec: dict[str, Any]) -> str | None:
     return text or None
 
 
+def owner_text(rec: dict[str, Any]) -> str | None:
+    """The public name of `_owner_text`, for the memory distiller (TRDD-UDQLNMWP).
+
+    WHY a public name and not a copy: the distiller must decide "is this the owner speaking"
+    exactly as the keep-going nudge does, and a second copy of the rule would drift.
+    """
+    return _owner_text(rec)
+
+
 def _widening_radii(size: int) -> Iterator[int]:
     """Tail radii to try: the primary window, then 1 MiB doubling up to 16 MiB or `size`."""
     radius = _PRIMARY_TAIL_BYTES
