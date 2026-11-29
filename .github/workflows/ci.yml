@@ -126,7 +126,7 @@ jobs:
           mkdir -p "$bin_dir"
           tmp_file="$(mktemp)"
           curl --proto '=https' --tlsv1.2 -fsSL \
-            "https://raw.githubusercontent.com/Emasoft/report-sanitizer/${SANITIZER_SHA}/sanitize_reports.py" \
+            "https://raw.githubusercontent.com/Emasoft/reports-sanitizer-plugin/${SANITIZER_SHA}/sanitize_reports.py" \
             -o "$tmp_file"
           echo "${SANITIZER_SHA256}  ${tmp_file}" | sha256sum -c -
           install -m 0755 "$tmp_file" "$bin_dir/sanitize-reports"
