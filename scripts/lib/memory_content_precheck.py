@@ -1210,9 +1210,11 @@ def atomize_has_work(
     return False
 
 
-# The generated top-level basenames the harvest skill's own buffer scan excludes.
-# Kept as a module constant so the precheck and any future caller share one list.
-_HARVEST_EXCLUDED_NAMES = frozenset({"MEMORY.md", "memory-index.md", "memory-reorg-proposed.md"})
+# janitor#378: the harvest candidate scan uses the shared `memory_scopes.is_note_file` rule
+# (rejects NON_NOTE_BASENAMES and every `*-proposed.md` detector report) instead of a
+# fixed name list. A fixed three-name set drifted from that rule, so
+# memory-scope-leak-proposed.md (no frontmatter, written by a detector) became a harvest
+# candidate and could be mirrored into the curated wiki. Do not reintroduce a local list.
 
 # The librarian-written section heading + empty-sentinel the conflict skill reads
 # (memory-librarian.py `_render_scope_section` writes both — writer/reader parity).
@@ -1386,8 +1388,8 @@ def harvest_has_work(
     except OSError:
         return True  # can't even list → not provably idle (FAIL-OPEN)
     for p in candidates:
-        if p.name in _HARVEST_EXCLUDED_NAMES:
-            continue  # harness/index files the skill never mirrors
+        if not memory_scopes.is_note_file(p.name):
+            continue  # MEMORY.md, memory-index.md, every *-proposed.md detector report (janitor#378)
         try:
             text = p.read_text(encoding="utf-8")
         except OSError:
