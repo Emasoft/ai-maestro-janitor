@@ -276,6 +276,22 @@ _PYTEST_CMD = ["uv", "run", "--extra", "dev", "pytest", "tests/", "-x", "-q", "-
 # a human would sit through.
 _CPV_TIMEOUT_SEC = 3600
 
+# WHY (release attempt 3 blocked by "pyright timed out after 110.0s — skipping type check"
+# at a load average of ~180): CPV gives each linter a 110 s budget by default, set by
+# PLUGIN_REPO_LINT_TIMEOUT (cpv_lint_engine.py), and its per-file hook linters scale by
+# CPV_LINT_TIMEOUT_SCALE. A load-skipped linter blocks the publish (TRDD-2PYQ8VVA), so the
+# budget must fit the load this host publishes under. 900 s stays strictly below
+# _CPV_TIMEOUT_SEC (3600 s): CPV requires its inner budget to be below the outer bound.
+_CPV_LINT_ENV = {"PLUGIN_REPO_LINT_TIMEOUT": "900", "CPV_LINT_TIMEOUT_SCALE": "4"}
+
+
+def _cpv_env() -> dict[str, str]:
+    """Environment for a CPV run: os.environ plus _CPV_LINT_ENV keys the caller did not set."""
+    env = dict(os.environ)
+    for key, value in _CPV_LINT_ENV.items():
+        env.setdefault(key, value)
+    return env
+
 # The hooks/ mods whose tests the release gate runs, one `run_secret_shield_tests.py --mod <mod>` each
 # (TRDD-3GP0D06D secret-shield, TRDD-KADV0ZO6 liveness, TRDD-3092LQ5N janitor-agent). A mod added
 # here also needs a floor in that script.
@@ -487,7 +503,7 @@ def run_cpv_strict(cmd: list[str], cwd: Path, *, timeout: int) -> tuple[int, lis
     # the linters it spawned) on timeout, as in run_pytest_in_own_session.
     proc = subprocess.Popen(
         cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, errors="replace", start_new_session=True,
+        text=True, errors="replace", start_new_session=True, env=_cpv_env(),
     )
     reader = threading.Thread(target=_pump, daemon=True)
     reader.start()
@@ -2087,7 +2103,7 @@ def stage_ci_preflight(root: Path) -> None:
                 _cpv_spec(),
                 "--with", "pyyaml",
                 "cpv-remote-validate", "ci-preflight", ".",
-            ], cwd=str(dest), timeout=_CPV_TIMEOUT_SEC).returncode
+            ], cwd=str(dest), timeout=_CPV_TIMEOUT_SEC, env=_cpv_env()).returncode
         except subprocess.TimeoutExpired:
             cprint(f"  {RED}BLOCKED: CI-parity preflight timed out after "
                    f"{_CPV_TIMEOUT_SEC}s.{NC}")
