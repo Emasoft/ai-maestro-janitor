@@ -2,255 +2,273 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""Worktree janitor — Python port of worktree-janitor.sh.
+"""Worktree janitor - NON-DESTRUCTIVE inventory of this project's linked worktrees (TRDD-3Q2S97DT, phase A).
 
-Scans `git worktree list --porcelain` and reports worktrees whose branch
-has been deleted or fully merged into origin/main.
+It reads cheap facts for every linked worktree of the project's own repo (in use now, last
+activity, uncommitted count, commits ahead and patch-equivalence against the default branch,
+locked, prunable), writes them to `<main checkout>/.janitor/state/worktree-inventory.json`, and
+prints at most ONE line when some worktree is idle. It never removes, prunes, locks or modifies a
+worktree or a branch, and it no longer prints any `git worktree remove --force` suggestion: the
+old "merged into origin/main, run remove --force" advice deleted every ignored file of the
+worktree (reports_dev, local cards) which git cannot restore.
 
-Two safety rules baked in (issue #5, plugin v0.3.12):
+Owner rulings the design follows (TRDD-3Q2S97DT approval log): "its not a question of time" (age
+only decides whether to look, never that a worktree is finished), and when the evidence is
+insufficient the project's own main agent is asked - a later phase; this phase only records.
 
-  * Locked worktrees are NEVER reported. A `locked` line in the porcelain
-    output means an agent or user actively owns the worktree (e.g. an
-    in-flight `Agent({isolation: "worktree"})` run); a `--force` removal
-    suggestion at that moment would destroy unsaved work.
+Each project acts only on its own worktrees: the main checkout is resolved with
+`trdd_common._main_checkout_root` and the lock, the seen-file and the inventory live in THAT
+checkout's `.janitor/state`, so a session running inside a linked worktree and one in the main
+checkout share one lock and one inventory instead of racing.
 
-  * The 'merged' check requires the branch to be a STRICT ancestor of
-    origin/main, not just an ancestor. `git merge-base --is-ancestor A B`
-    returns true when A == B, so a freshly-spawned branch that hasn't
-    committed yet (still pointing at main HEAD) would otherwise be
-    misreported as 'merged — prunable' and the suggested command would
-    destroy the agent's just-started work.
+A repo with hundreds of worktrees cannot be scanned inside one run: a resume cursor
+(`worktree-inventory-cursor`, the PATH of the next worktree to scan) lets each run continue where
+the last stopped, and worktrees not refreshed keep a STALE copy of their previous inventory entry
+(`candidate` False, `in_use` None, `stale` True), so successive runs cover the whole list.
 
-We collect each porcelain block fully before deciding whether to emit,
-because `locked` can appear after `branch` in the block.
+The inventory is a lead, never authority: a later phase must re-check every fact at the moment of
+action and never trust `candidate` or `in_use` read from the file.
 """
 
 from __future__ import annotations
 
+import fcntl
+import json
 import os
-import shlex
-import subprocess
 import sys
+import time
+from datetime import datetime
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 import dedupe  # noqa: E402
-import git_utils  # noqa: E402
 import state  # noqa: E402
-from exe_path import exe  # noqa: E402
+import worktree_inventory as wi  # noqa: E402
+
+_NAME = "worktree-janitor"
+_DEFAULT_MIN_IDLE_HOURS = 6.0
+# Overall budget for building the facts of the worktrees: the heartbeat must never be held by a
+# repo with many slow worktrees. The detector timeout is 120 s and the clock starts BEFORE
+# `wi.main_checkout` (so it covers that too), so 60 s leaves room for the fixed work (worktree
+# list, default branch, process snapshot) and for the one git call in flight when the deadline
+# passes (each call is bounded to 5 s). Hitting it marks the inventory partial; the resume cursor
+# continues from the next worktree on the following run.
+_BUDGET_S = 60.0
 
 
-def _git(*args: str, cwd: Optional[Path] = None) -> subprocess.CompletedProcess[str]:
-    # Read-only detector: GIT_OPTIONAL_LOCKS=0 keeps `git status`/`rev-parse`
-    # from taking .git/index.lock and colliding with a concurrent `publish.py`
-    # commit (janitor#245).
-    env = dict(os.environ)
-    env["GIT_OPTIONAL_LOCKS"] = "0"
-    return subprocess.run(
-        [exe("git"), *args],
-        cwd=str(cwd) if cwd is not None else None,
-        capture_output=True, text=True, check=False,
-        env=env,
-    )
-
-
-def _canonical(path: Path) -> Path:
-    """Return the realpath if accessible, else the input unchanged.
-
-    Canonicalisation matters because macOS /tmp vs /private/tmp symlink
-    asymmetry would otherwise break the 'is this the primary worktree'
-    comparison.
-    """
+def _min_idle_s() -> float:
+    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_WORKTREE_STEWARD_MIN_IDLE_HOURS", "")
     try:
-        return path.resolve(strict=False)
-    except OSError:
-        return path
+        hours = float(raw) if raw.strip() else _DEFAULT_MIN_IDLE_HOURS
+    except ValueError:
+        return _DEFAULT_MIN_IDLE_HOURS * 3600
+    # WHY: nan/inf/negative would turn the idle gate into "always" or "never"; a bad value is 6.
+    if not (0 <= hours < 1e6):
+        hours = _DEFAULT_MIN_IDLE_HOURS
+    return hours * 3600
 
 
-def _process_block(
-    *,
-    path_str: str,
-    branch: str,
-    locked: bool,
-    main_sha: str,
-    project_root_canon: Path,
-    seen: Path,
-) -> None:
-    if not path_str:
-        return
-    path = Path(path_str)
-    canonical_current = _canonical(path)
+def _summary_line(entries: list[dict[str, Any]]) -> Optional[str]:
+    # Only FRESH candidates (seen this run) are counted: an entry carried over from an earlier run is
+    # stale, never a candidate, and must not make the line say "N idle" about worktrees that may be
+    # in use now.
+    cand = [e for e in entries if e.get("candidate") is True and not e.get("stale")]
+    if not cand:
+        return None
 
-    # Skip the primary worktree — that's our active checkout.
-    if canonical_current == project_root_canon:
-        return
+    def n(cls: str) -> int:
+        return sum(1 for e in cand if e.get("class") == cls)
 
-    # Locked worktree → in active use. Suggesting `git worktree remove --force`
-    # here is the dangerous case the issue called out: a locked worktree
-    # means an agent or user explicitly held the lock to protect work in
-    # progress, and `--force` bypasses that lock.
-    if locked:
-        state.log_line("worktree-janitor", f"skipping locked worktree '{path_str}' (branch '{branch or '<detached>'}')")
-        return
-
-    # Detached HEAD — no branch ref to reason about. Skip rather than guess.
-    if not branch:
-        return
-
-    # shell-quote path + branch for the emitted remediation command.
-    # Worktree paths can contain spaces and git's check-ref-format accepts
-    # branch names with `;`, `&`, `|`, and `$(...)`. Unquoted use of those
-    # strings in the printed command would be a paste-and-run injection
-    # vector for anyone who copies the suggestion blindly.
-    # Two distinct hardenings on the SAME path/branch strings:
-    #   * `safe_path` / `safe_branch` use `shlex.quote` so a paste-and-run
-    #     of the suggested shell command is safe under spaces / `;` / `$(...)`.
-    #   * `display_path` / `display_branch` use sanitize_for_drift_line so
-    #     a path or branch containing `[janitor-resume]`-shaped text can't
-    #     mimic our marker convention in the cron-forwarded prose.
-    safe_path = shlex.quote(path_str)
-    safe_branch = shlex.quote(branch)
-    display_path = state.sanitize_for_drift_line(path_str)
-    display_branch = state.sanitize_for_drift_line(branch)
-
-    # Branch ref deleted out from under the worktree.
-    show_ref = _git("show-ref", "--verify", "--quiet", f"refs/heads/{branch}")
-    if show_ref.returncode != 0:
-        line = dedupe.emit_once(
-            seen,
-            f"gone@{path_str}@{branch}",
-            f"[worktree-janitor] worktree {display_path} — branch '{display_branch}' no longer exists — prunable. "
-            f"Run: git worktree remove --force {safe_path} && git worktree prune",
-        )
-        if line is not None:
-            print(line)
-        return
-
-    # Branch fully merged into origin/main. STRICT ancestry only — branch_sha
-    # MUST differ from main_sha, otherwise we'd flag fresh just-spawned
-    # branches that still point at main HEAD because no commits have landed
-    # yet. `git merge-base --is-ancestor A B` is true when A == B, so
-    # without the equality guard the 'no work done yet' steady state is
-    # conflated with 'fully merged'.
-    if not main_sha:
-        return
-
-    branch_sha_proc = _git("rev-parse", f"refs/heads/{branch}")
-    if branch_sha_proc.returncode != 0:
-        return
-    branch_sha = branch_sha_proc.stdout.strip()
-    if not branch_sha or branch_sha == main_sha:
-        return
-
-    merge_kind = ""
-    if _git("merge-base", "--is-ancestor", branch_sha, main_sha).returncode == 0:
-        merge_kind = "merged"
-    elif git_utils.is_squash_merged(f"refs/heads/{branch}", main_sha):
-        merge_kind = "squash-merged"
-    if not merge_kind:
-        return
-
-    # Safety gate 1: uncommitted changes inside the worktree.
-    porcelain = _git("-C", path_str, "status", "--porcelain")
-    if porcelain.stdout.strip():
-        state.log_line("worktree-janitor", f"skipping {merge_kind} worktree '{path_str}' — has uncommitted changes")
-        return
-
-    # Safety gate 2: unpushed commits. Compare branch tip against its
-    # configured upstream (if any). If no upstream is configured, fall
-    # back to comparing against origin/<branch>; if that also doesn't
-    # exist, conservatively skip (better a false silent than data loss).
-    upstream = ""
-    upstream_proc = _git("-C", path_str, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
-    if upstream_proc.returncode == 0:
-        upstream = upstream_proc.stdout.strip()
-    if not upstream:
-        if _git("show-ref", "--verify", "--quiet", f"refs/remotes/origin/{branch}").returncode == 0:
-            upstream = f"origin/{branch}"
-
-    if not upstream:
-        state.log_line(
-            "worktree-janitor",
-            f"skipping {merge_kind} worktree '{path_str}' — branch '{branch}' has no upstream tracking and no origin/<branch> — cannot verify all commits are safe",
-        )
-        return
-
-    unpushed_proc = _git("-C", path_str, "rev-list", "--count", f"{upstream}..HEAD")
-    unpushed = unpushed_proc.stdout.strip() if unpushed_proc.returncode == 0 else ""
-    if unpushed and unpushed != "0":
-        state.log_line(
-            "worktree-janitor",
-            f"skipping {merge_kind} worktree '{path_str}' — has {unpushed} unpushed commit(s) past {upstream}",
-        )
-        return
-
-    line = dedupe.emit_once(
-        seen,
-        f"{merge_kind}@{path_str}@{branch}",
-        f"[worktree-janitor] worktree {display_path} — branch '{display_branch}' is {merge_kind} into main — prunable. "
-        f"Run: git worktree remove --force {safe_path} && git update-ref -d refs/heads/{safe_branch} && git worktree prune",
+    return (
+        f"[worktree-janitor] {len(cand)} idle worktree(s) in this project: "
+        f"{n('finished_by_evidence')} finished by evidence, {n('merged')} merged, "
+        f"{n('zero_ahead')} with no commits ahead, "
+        f"{n('unmerged')} unmerged, {n('dirty')} dirty, {n('detached')} detached, "
+        f"{n('prunable')} prunable, {n('unknown')} unknown (inventory in the janitor state folder)"
     )
-    if line is not None:
-        print(line)
 
 
 def main() -> int:
-    state.init_state()
-
-    seen = state.state_dir() / "worktree-janitor-seen.txt"
+    # WHY first: the budget clock covers `wi.main_checkout` too (up to three 5 s git probes inside
+    # `trdd_common._main_checkout_root`, which sets timeout=5 on each, plus one of ours).
+    started = time.monotonic()
     project_root = state.project_root()
-
-    if _git("rev-parse", "--git-dir", cwd=project_root).returncode != 0:
-        state.log_line("worktree-janitor", "not a git repo — skipping")
+    main_dir = wi.main_checkout(project_root)
+    if main_dir is None:
         return 0
 
-    main_sha_proc = _git("rev-parse", "origin/main", cwd=project_root)
-    main_sha = main_sha_proc.stdout.strip() if main_sha_proc.returncode == 0 else ""
+    state_path = main_dir / ".janitor" / "state"
+    try:
+        state_path.mkdir(parents=True, exist_ok=True)
+        lock_fh = open(state_path / "worktree-janitor.lock", "a+")
+    except OSError:
+        return 0
+    try:
+        try:
+            fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            # WHY: another heartbeat (a session in another worktree of this repo) is scanning;
+            # two scans would only repeat the work and race on the inventory file.
+            return 0
+        return _scan(main_dir, state_path, started)
+    finally:
+        lock_fh.close()  # closing the descriptor releases the flock
 
-    project_root_canon = _canonical(project_root)
 
-    porcelain_proc = _git("worktree", "list", "--porcelain", cwd=project_root)
-    porcelain = porcelain_proc.stdout if porcelain_proc.returncode == 0 else ""
+def _read_cursor(path: Path) -> Optional[str]:
+    """Path of the next linked worktree to scan; None when the file is missing, empty or garbled."""
+    try:
+        raw = path.read_text().rstrip("\n")
+    except (OSError, ValueError):  # ValueError covers UnicodeDecodeError
+        return None
+    return raw or None
 
-    # Parse porcelain format: blocks separated by blank lines, each carrying
-    # `worktree <path>`, optionally `HEAD <sha>`, `branch <ref>` or
-    # `detached`, plus optional `bare`, `locked [reason]`, `prunable`
-    # lines. The order of `branch` and `locked` is not guaranteed, so
-    # accumulate the full block before calling _process_block.
-    current_path = ""
-    current_branch = ""
-    current_locked = False
 
-    def flush() -> None:
-        nonlocal current_path, current_branch, current_locked
-        _process_block(
-            path_str=current_path,
-            branch=current_branch,
-            locked=current_locked,
-            main_sha=main_sha,
-            project_root_canon=project_root_canon,
-            seen=seen,
-        )
-        current_path = ""
-        current_branch = ""
-        current_locked = False
+def _valid_entry(entry: Any) -> bool:
+    """A previous entry the merge can trust the SHAPE of: dict with str path, str class, bool candidate."""
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("path"), str)
+        and bool(entry["path"])
+        and isinstance(entry.get("class"), str)
+        and isinstance(entry.get("candidate"), bool)
+    )
 
-    for line in porcelain.splitlines():
-        if line.startswith("worktree "):
-            flush()
-            current_path = line[len("worktree "):]
-        elif line.startswith("branch refs/heads/"):
-            current_branch = line[len("branch refs/heads/"):]
-        elif line == "locked" or line.startswith("locked "):
-            current_locked = True
-        elif line == "":
-            flush()
 
-    flush()
+def _read_previous(path: Path) -> dict[str, dict[str, Any]]:
+    """Well-formed entries of the last inventory keyed by worktree path; {} when absent or unreadable."""
+    try:
+        doc = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    items = doc.get("worktrees") if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        return {}
+    return {str(e["path"]): e for e in items if _valid_entry(e)}
 
-    state.rotate_log_if_big("worktree-janitor")
+
+def _carry_over(prev: Optional[dict[str, Any]], block: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """A previous entry as a STALE lead for a worktree not refreshed this run, or None to drop it.
+
+    WHY: a carried-over `candidate: true` / `in_use: false` is a claim about an earlier moment; the
+    worktree may be in use now. The copy is demoted (`candidate` False, `in_use` None, `stale`
+    True) so nothing that reads the file can mistake it for a fresh fact. An entry whose head or
+    git-prunable state differs from what git lists now describes another worktree (a path re-created
+    since) and is dropped.
+    """
+    if prev is None:
+        return None
+    if prev.get("head") != block.get("head") or bool(prev.get("git_prunable")) != bool(block.get("prunable")):
+        return None
+    return {**prev, "candidate": False, "in_use": None, "stale": True}
+
+
+def _scan(main_dir: Path, state_path: Path, started: float) -> int:
+    deadline = started + _BUDGET_S
+    now = time.time()
+    blocks = wi.list_worktrees(main_dir)
+    if blocks is None:
+        # Logs go to the SESSION project's `.janitor/logs` BY DESIGN of `state.log_line`, not to the
+        # main checkout's state folder; that is intended and kept.
+        state.log_line(_NAME, "git worktree list failed - skipping")
+        return 0
+    linked = wi.linked_blocks(main_dir, blocks)
+
+    # WHY resolved once here: the default branch is the same for every worktree; resolving it inside
+    # `facts` spent two git calls per worktree for nothing.
+    found = wi.default_branch_ref(main_dir)
+    default: Optional[str] = found[0] if found else None
+    default_ref: Optional[str] = found[1] if found else None
+    snap = wi.process_snapshot()
+    min_idle = _min_idle_s()
+
+    inv_path = state_path / "worktree-inventory.json"
+    cursor_path = state_path / "worktree-inventory-cursor"
+    previous = _read_previous(inv_path)
+    total = len(linked)
+    # WHY the cursor is a PATH and not an index: a worktree removed before the cursor would shift
+    # every later index and skip one worktree for a cycle. A path that is gone falls back to 0.
+    start = 0
+    cursor = _read_cursor(cursor_path)
+    if cursor is not None:
+        for idx, blk in enumerate(linked):
+            if str(blk["path"]) == cursor:
+                start = idx
+                break
+
+    # WHY a resume cursor: a repo with hundreds of worktrees cannot be scanned inside one budget.
+    # Each run starts where the last one stopped (wrapping around) and refreshes as many worktrees
+    # as the budget allows; the rest keep a STALE copy of their previous entry (see `_carry_over`),
+    # so successive runs cover the whole list.
+    fresh: dict[str, dict[str, Any]] = {}
+    visited = 0
+    any_partial = False
+    for step in range(total):
+        # WHY `visited` is checked: at least one worktree is started per run, so the cursor always
+        # moves and a spent budget can never freeze the scan on the same worktree.
+        if visited and time.monotonic() >= deadline:
+            break
+        block = linked[(start + step) % total]
+        visited += 1
+        f = wi.facts(main_dir, block, default, default_ref, snap, now, deadline)
+        if f is None:
+            continue
+        if f.get("partial"):
+            any_partial = True
+            if _carry_over(previous.get(f["path"]), block) is not None:
+                continue  # an older COMPLETE entry (kept as a stale lead) beats a half-gathered one
+            f["class"] = wi.classify(f)
+            f["candidate"] = False  # half the facts are missing: never a candidate
+        else:
+            f["class"] = wi.classify(f)
+            f["candidate"] = wi.is_candidate(f, min_idle, now)
+        fresh[f["path"]] = f
+
+    # Merge in git's listing order: refreshed entries, else a stale copy of the previous entry for a
+    # worktree not reached this run; a worktree git no longer lists is dropped, one never
+    # inventoried is absent.
+    entries: list[dict[str, Any]] = []
+    for block in linked:
+        key = str(block["path"])
+        entry = fresh.get(key)
+        if entry is None:
+            entry = _carry_over(previous.get(key), block)
+        if entry is not None:
+            entries.append(entry)
+
+    partial = any_partial or visited < total
+    doc = {
+        "generated_at": datetime.fromtimestamp(now).astimezone().strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "generated_at_epoch": now,
+        "partial": partial,
+        "refreshed_this_run": len(fresh),
+        "main_checkout": str(main_dir),
+        "default_branch": default,
+        "process_snapshot": snap is not None,
+        "min_idle_seconds": min_idle,
+        "worktrees": entries,
+    }
+    next_path = str(linked[(start + visited) % total]["path"]) if total else ""
+    try:
+        # tmp + os.replace inside state.atomic_write: a reader never sees a half-written file.
+        state.atomic_write(inv_path, json.dumps(doc, indent=2) + "\n")
+        state.atomic_write(cursor_path, next_path + "\n")
+    except OSError as exc:
+        state.log_line(_NAME, f"cannot write the inventory ({exc}) - skipping")
+        return 0
+
+    msg = _summary_line(entries)
+    if msg is not None:
+        counts = sorted(str(e["class"]) for e in entries if e.get("candidate") is True and not e.get("stale"))
+        # WHY keyed on the class counts: the line repeats only when the picture changes, not on
+        # every 15-minute heartbeat while the same worktrees sit idle.
+        line = dedupe.emit_once(state_path / "worktree-janitor-seen.txt", "inv@" + ",".join(counts), msg)
+        if line is not None:
+            print(line)
+
+    state.rotate_log_if_big(_NAME)
     return 0
 
 

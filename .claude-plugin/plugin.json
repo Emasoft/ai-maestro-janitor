@@ -121,6 +121,20 @@
       "default": 900,
       "sensitive": false
     },
+    "worktree_steward": {
+      "title": "Worktree steward mode (TRDD-3Q2S97DT)",
+      "description": "Policy for the worktree steward: on | ask-only | off. Unknown or malformed means ask-only. This version only inventories the linked worktrees of the project (non-destructive, written to the janitor state folder) and does not yet read this value.",
+      "type": "string",
+      "default": "ask-only",
+      "sensitive": false
+    },
+    "worktree_steward_min_idle_hours": {
+      "title": "Worktree steward minimum idle hours",
+      "description": "A worktree with no live process and no activity for this many hours is listed as idle in the inventory. Age only triggers a look; it is never evidence that the worktree is finished. Default: 6.",
+      "type": "number",
+      "default": 6,
+      "sensitive": false
+    },
     "precommit_ubs_mode": {
       "title": "Pre-commit UBS gate mode",
       "description": "How the janitor pre-commit hook treats a CRITICAL finding of the Ultimate Bug Scanner (TRDD-DCAE3039). \"block\" (default): the commit is refused. \"advisory\": the findings are printed and the commit goes through. A UBS error or timeout, or a missing ubs, always refuses in both modes.",
