@@ -7,6 +7,7 @@ release lands, and the pipeline around the model is what these tests check.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -292,36 +293,44 @@ def test_ask_model_reads_only_a_report_inside_its_own_output_dir(tmp_path: Path)
 
 def _fake_memgrep(tmp_path: Path, refusals: list[str]) -> tuple[str, Path]:
     """A memgrep stand-in: recall finds nothing, validate and lint pass, and each new-mem-atom call answers with
-    the next text of `refusals` on stderr and exit 1, then succeeds. It counts the new-mem-atom calls."""
+    the next text of `refusals` on stderr and exit 1, then succeeds. Before a refusal it changes the page, as the
+    other writer would. It logs the --base-sha256 of each new-mem-atom call, one per line."""
     calls = tmp_path / "atom-calls.txt"
     script = (
         "import json, pathlib, sys\n"
         f"calls = pathlib.Path({str(calls)!r})\n"
         f"refusals = {json.dumps(refusals)}\n"
-        "if sys.argv[1] == 'new-mem-atom':\n"
-        "    n = int(calls.read_text()) if calls.exists() else 0\n"
-        "    calls.write_text(str(n + 1))\n"
+        "a = sys.argv[1:]\n"
+        "if a[0] == 'new-mem-atom':\n"
+        "    seen = calls.read_text().split() if calls.exists() else []\n"
+        "    calls.write_text('\\n'.join(seen + [a[a.index('--base-sha256') + 1]]))\n"
         "    sys.stdin.read()\n"
-        "    if n < len(refusals):\n"
-        "        sys.stderr.write(refusals[n]); sys.exit(1)\n"
+        "    if len(seen) < len(refusals):\n"
+        "        page = pathlib.Path(a[a.index('--page') + 1])\n"
+        "        page.write_text(page.read_text() + ' changed')\n"
+        "        sys.stderr.write(refusals[len(seen)]); sys.exit(1)\n"
         "    print('ATOM-AAAA-BBBB\\tpage')\n"
     )
     return _stub(tmp_path / "bin" / "memgrep", script), calls
 
 
 def test_write_atom_retries_once_on_the_compare_and_swap_refusal_and_only_on_it(tmp_path: Path) -> None:
-    """Another writer changed the page: one retry with a fresh hash. Any other refusal, or a second
-    compare-and-swap refusal, ends as refused; no third attempt."""
+    """Another writer changed the page: one retry, with the hash of the page as it is now. Any other refusal,
+    or a second compare-and-swap refusal, ends as refused; no third attempt."""
     cas = "The content of the wikimem file changed since your command was enqueued. Please reread the file first."
     atom = mdw.mda.validate([{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "DO pass start_new_session=True.", "keywords": ["k" + str(i) for i in range(10)], "scope": "local", "evidence": EVIDENCE}], EVIDENCE)[0][0]
     for refusals, outcome, attempts in (([cas], "written", 2), (["description too short"], "refused", 1), ([cas, cas], "refused", 2)):
         case = tmp_path / f"case-{len(refusals)}-{outcome}"
         root = case / "memory"
         root.mkdir(parents=True)
-        (root / "pytest-subprocess-cleanup.md").write_text("page", encoding="utf-8")
+        page = root / "pytest-subprocess-cleanup.md"
+        page.write_text("page", encoding="utf-8")
         memgrep, calls = _fake_memgrep(case, refusals)
         assert mdw.write_atom(memgrep, atom, "LOCAL", root, "owner", None, "2026-11-29") == outcome
-        assert int(calls.read_text()) == attempts
+        hashes = calls.read_text(encoding="utf-8").split()
+        assert len(hashes) == attempts
+        if outcome == "written":
+            assert hashes[0] != hashes[1] and hashes[1] == hashlib.sha256(page.read_bytes()).hexdigest()
 
 
 def test_read_window_of_the_worker_job_uses_the_turn_bounds(tmp_path: Path) -> None:

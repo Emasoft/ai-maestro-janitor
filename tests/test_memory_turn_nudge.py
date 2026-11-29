@@ -97,11 +97,14 @@ def test_subagent_start_adds_the_line_unless_turned_off_or_a_janitor_agent(tmp_p
     out = json.loads(res.stdout)["hookSpecificOutput"]
     assert out["hookEventName"] == "SubagentStart"
     assert "TRDD named by the git branch name: TRDD-BRANCH01" in out["additionalContext"] and "OTHER001" not in out["additionalContext"]
-    assert _run(_SUBAGENT_START, payload, proj, tmp_path / "home", {"CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE": "false"}).stdout == ""
+    res = _run(_SUBAGENT_START, payload, proj, tmp_path / "home", {"CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE": "false"})
+    assert res.stdout == "" and "nudge failed" not in res.stderr
     janitor = payload | {"agent_id": "a2", "agent_type": "ai-maestro-janitor:janitor-memory-subconscious-agent"}
-    assert _run(_SUBAGENT_START, janitor, proj, tmp_path / "home").stdout == ""
+    res = _run(_SUBAGENT_START, janitor, proj, tmp_path / "home")
+    assert res.stdout == "" and "nudge failed" not in res.stderr
     subprocess.run([_GIT, "-C", str(proj), "checkout", "-q", "-b", "main2"], check=True)
-    assert _run(_SUBAGENT_START, payload | {"agent_id": "a3"}, proj, tmp_path / "home").stdout == ""
+    res = _run(_SUBAGENT_START, payload | {"agent_id": "a3"}, proj, tmp_path / "home")
+    assert res.stdout == "" and "nudge failed" not in res.stderr
 
 
 @pytest.mark.real_subprocess("git", "memgrep")
