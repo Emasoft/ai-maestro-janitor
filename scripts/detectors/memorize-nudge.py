@@ -167,6 +167,39 @@ def _is_substantive(subject: str, files: list[str]) -> bool:
     return False
 
 
+# janitor#373: a vendored file is upstream's code, not this project's knowledge. In
+# reports-sanitizer-plugin 46 of 48 reported modules were byte-for-byte copies under
+# vendor/secrets-shield-core/; a note per vendored file duplicates upstream docs and goes stale on
+# every re-sync. Matched on DIRECTORY segments only, so a file named `vendor.py` still counts.
+_VENDORED_DIR_SEGMENTS = frozenset({"vendor", "vendored", "third_party", "third-party", "node_modules"})
+
+
+def _vendored_paths(root: Path, files: set[str]) -> set[str]:
+    """The subset of `files` that is vendored: a directory segment in `_VENDORED_DIR_SEGMENTS`,
+    or git attribute `linguist-vendored` set/true. ONE batched `git check-attr` call covers every
+    path the segment rule did not already settle; if it fails the segment rule alone stands."""
+    out = {f for f in files if _VENDORED_DIR_SEGMENTS.intersection(Path(f).parts[:-1])}
+    rest = sorted(files - out)
+    if not rest:
+        return out
+    proc = state.run_subprocess(
+        ["git", "check-attr", "-z", "--stdin", "linguist-vendored"],
+        timeout=15,
+        cwd=str(root),
+        capture=True,
+        detector_name="memorize-nudge",
+        input="\0".join(rest) + "\0",
+    )
+    if proc is None or proc.returncode != 0 or not proc.stdout:
+        return out
+    # -z output: <path> NUL <attr> NUL <value> NUL, repeated.
+    fields = proc.stdout.split("\0")
+    for i in range(0, len(fields) - 2, 3):
+        if fields[i + 2] in ("set", "true"):
+            out.add(fields[i])
+    return out
+
+
 def _uncovered_modules(changed: dict[str, int], scope_dirs: list[tuple[str, Path]]) -> list[str]:
     """The module FILENAMES that CHANGED but that no memory note anywhere MENTIONS.
 
@@ -309,15 +342,19 @@ def _substantive_commits_since(root: Path, secs: int) -> list[str]:
     )
     if proc is None or proc.returncode != 0 or not proc.stdout:
         return []
-    return [subject for subject, _files in _parse_log(proc.stdout)]
+    return [subject for subject, _files in _parse_log(proc.stdout, root)]
 
 
-def _parse_log(stdout: str) -> list[tuple[str, list[str]]]:
-    """(subject, files) for each SUBSTANTIVE commit in a `_LOG_FORMAT` payload. PURE.
+def _parse_log(stdout: str, root: Path | None = None) -> list[tuple[str, list[str]]]:
+    """(subject, files) for each SUBSTANTIVE commit in a `_LOG_FORMAT` payload.
+
+    Pure when `root` is None. With a `root`, vendored paths (see `_vendored_paths`) are dropped
+    from every commit BEFORE the substantive test, so a commit touching only vendored files is
+    not substantive and a vendored file is never a module.
 
     Split out so the coverage scan reuses the FILES the log already carries — the old code
     parsed `--name-only`, used it for the substantive test, and threw it away."""
-    records: list[tuple[str, list[str]]] = []
+    raw: list[tuple[str, list[str]]] = []
     for chunk in stdout.split("\x01"):
         if not chunk.strip():
             continue
@@ -326,7 +363,15 @@ def _parse_log(stdout: str) -> list[tuple[str, list[str]]]:
         if "\x1f" not in header:
             continue
         _sha, subject = header.split("\x1f", 1)
-        files = [ln for ln in lines[1:] if ln.strip()]
+        raw.append((subject, [ln for ln in lines[1:] if ln.strip()]))
+    # janitor#373: ONE vendored-set computation (one git process) per detector run, over every
+    # distinct path of every commit — never one process per file or per commit.
+    vendored: set[str] = set()
+    if root is not None:
+        vendored = _vendored_paths(root, {f for _s, fs in raw for f in fs})
+    records: list[tuple[str, list[str]]] = []
+    for subject, files in raw:
+        files = [f for f in files if f not in vendored]
         if _is_substantive(subject, files):
             records.append((subject, files))
     return records
@@ -360,7 +405,7 @@ def _substantive_records(root: Path, secs: int, *, max_count: int = _MAX_COMMITS
     )
     if proc is None or proc.returncode != 0 or not proc.stdout:
         return []
-    return _parse_log(proc.stdout)
+    return _parse_log(proc.stdout, root)
 
 
 def main() -> int:
