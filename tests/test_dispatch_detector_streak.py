@@ -346,11 +346,15 @@ def test_detector_stderr_markers_are_defanged(proj: Path, monkeypatch: pytest.Mo
 def test_detector_owner_marker_on_stderr_is_defanged(proj: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]) -> None:
     """The owner's bare marker survives on stdout but is defanged on stderr, which is never a marker channel."""
     dispatch = _import_dispatch()
-    _fake_detector_root(proj, dispatch, monkeypatch, "ticket-dispatch", "printf '[janitor-ticket]\\n'\nprintf '[janitor-ticket]\\n' >&2\n")
+    # pinned old behaviour (a payload-less ticket token printed) changed by janitor#381 decision (b):
+    # the token now needs its ticket line. \302\267 is the UTF-8 middle dot U+00B7 (octal, POSIX printf).
+    ticket_stdout = "printf '[janitor-ticket]\\nT-ABCD1234 \\302\\267 janitor-repair-agent\\n'\n"
+    _fake_detector_root(proj, dispatch, monkeypatch, "ticket-dispatch", ticket_stdout + "printf '[janitor-ticket]\\n' >&2\n")
     dispatch._run_detector("ticket-dispatch", interval=0)
     captured = capfd.readouterr()
     out, err = captured.out, captured.err
     assert "[janitor-ticket]" in out.splitlines()
+    assert "T-ABCD1234 · janitor-repair-agent" in out.splitlines()
     assert "⟦janitor-ticket⟧" in err
     assert "[janitor-" not in err
 

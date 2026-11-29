@@ -52,6 +52,18 @@ export const replay = (trajectory: Round[], step: number, factor: number): { ver
   return { verdict: exhausted(trajectory, step, factor), round: trajectory.length }
 }
 
+// WHY the clock is process CPU time when the runtime has it (release-gate flake 2026-11-29: two linear scans judged superlinear, ratios 29.9 and 30.4 against a limit of 20.8, at a 1-minute load average of 184 on 14 cores): wall time keeps running while the process is preempted, and under
+// 13x oversubscription a long run is preempted far more often than a short one, so the big minimum never converged down to its true cost. CPU time (user + system) is not spent while the process is preempted, so host load stops inflating the
+// big run, and a quadratic scan still costs quadratic CPU, so the detection power is unchanged. Without process.cpuUsage the wall clock stays.
+const hasCpuClock = typeof process !== "undefined" && typeof process.cpuUsage === "function"
+export const CLOCK: "cpu" | "wall" = hasCpuClock ? "cpu" : "wall"
+const cpuMicros = (): number => {
+  const usage = process.cpuUsage()
+  return usage.user + usage.system
+}
+const stamp = (): number => (hasCpuClock ? cpuMicros() : performance.now())
+const elapsed = (started: number): number => (hasCpuClock ? (cpuMicros() - started) / 1000 : performance.now() - started)
+
 // `run` returns a number (a length, a count) so the work cannot be discarded as unused; the sum of the results is returned as `sink`.
 export const measureLinear = (
   run: (text: string) => number,
@@ -64,9 +76,9 @@ export const measureLinear = (
   const factor = options.factor ?? LIMIT_FACTOR
   let sink = 0
   const once = (text: string): number => {
-    const started = performance.now()
+    const started = stamp()
     sink = (sink + run(text)) % 1e15
-    return performance.now() - started
+    return elapsed(started)
   }
   let smallText = make(smallSize)
   let bigText = make(bigSize)
@@ -129,9 +141,9 @@ export const minMs = (run: () => number, n: number): { ms: number; sink: number 
   let sink = run() % 1e15
   let ms = Infinity
   for (let i = 0; i < n; i++) {
-    const started = performance.now()
+    const started = stamp()
     sink = (sink + run()) % 1e15
-    ms = Math.min(ms, performance.now() - started)
+    ms = Math.min(ms, elapsed(started))
   }
   return { ms, sink }
 }

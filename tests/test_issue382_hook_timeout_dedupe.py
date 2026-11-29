@@ -5,6 +5,7 @@ Real detector subprocess over real transcript files in tmp_path; synthetic ids a
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -123,3 +124,56 @@ def test_unreadable_hooks_json_keeps_default_routing(tmp_path: Path) -> None:
     rows = e.hook_001()
     assert len(rows) == 1
     assert "actor" not in rows[0]
+
+
+
+def _expanded(e: _Env, command: str) -> str:
+    """The same command with the plugin-root variable already expanded to this plugin's absolute root."""
+    return command.replace("${CLAUDE_PLUGIN_ROOT}", str(e.plugin))
+
+
+def test_script_rel_literal_and_expanded_forms_agree(tmp_path: Path) -> None:
+    spec = importlib.util.spec_from_file_location("hook_timeout_scan_under_test", str(_DETECTOR))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    plugin = tmp_path / "plugin"
+    plugin.mkdir()
+    literal = mod._script_rel(_OWN_CMD)
+    assert literal == "scripts/hooks/fake-hook.py"
+    expanded_cmd = _OWN_CMD.replace("${CLAUDE_PLUGIN_ROOT}", str(plugin))
+    assert mod._script_rel(expanded_cmd, plugin) == literal
+    assert mod._script_rel(expanded_cmd) is None  # no root given: the old behaviour
+    assert mod._script_rel(_BARE_CMD, plugin) is None
+
+
+def test_expanded_form_of_a_janitor_hook_is_not_foreign(tmp_path: Path) -> None:
+    """HOOK-001 for a janitor hook whose command carries the expanded absolute root keeps the default routing."""
+    e = _Env(tmp_path)
+    e.write(_killed(_expanded(e, _OWN_CMD)))
+    e.run()
+    rows = e.hook_001()
+    assert len(rows) == 1
+    assert "actor" not in rows[0]
+
+
+def test_expanded_and_literal_forms_of_one_hook_are_one_record(tmp_path: Path) -> None:
+    e = _Env(tmp_path)
+    e.write(_killed(_OWN_CMD), _killed(_expanded(e, _OWN_CMD)))
+    e.run()
+    assert len(e.hook_001()) == 1
+
+
+def test_hook_002_still_works_for_literal_and_expanded_forms(tmp_path: Path) -> None:
+    """A slow-but-alive janitor hook (>= 80% of its budget) is recorded once per hour, in either spelling."""
+    e = _Env(tmp_path)
+    ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    def slow(command: str) -> str:
+        att = {"type": "hook_success", "hookName": "Stop", "hookEvent": "Stop", "command": command, "durationMs": 9000}
+        return json.dumps({"type": "attachment", "sessionId": _SESSION, "timestamp": ts, "attachment": att})
+
+    e.write(slow(_OWN_CMD), slow(_expanded(e, _OWN_CMD)))
+    e.run()
+    rows = [x for x in e.entries() if x["code"] == "HOOK-002"]
+    assert len(rows) == 1

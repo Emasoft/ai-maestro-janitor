@@ -86,6 +86,11 @@ def test_ticket_cli_proposals_reports_git_failure_in_one_line(tmp_path: Path, fa
     _assert_one_line(proc, "ticket_cli", tmp_path)
 
 
+# Why timeout(450): the test runs fleet_status up to 2 x 90 s, plus fixture and process
+# setup; the old 3 x 120 s loop bound would exceed the suite-wide --timeout=300 (ci.yml and
+# scripts/publish.py _PYTEST_CMD, thread method), which kills the whole xdist worker ("node
+# down"). 450 s covers 2 x 90 s with headroom; the kill is inferred, not observed.
+@pytest.mark.timeout(450)
 @pytest.mark.skipif(
     sys.platform != "darwin" or shutil.which("lsof", path="/usr/bin:/bin:/usr/sbin:/sbin") is None,
     reason="fleet_status end to end is checked on macOS only: its fleet probes (ps, lsof, osascript, tmux) were never run on Linux and the test asserts exactly one stderr line",
@@ -93,9 +98,30 @@ def test_ticket_cli_proposals_reports_git_failure_in_one_line(tmp_path: Path, fa
 def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_worktree_list_git_path: str) -> None:
     """fleet_status exits 1 with one stderr line when `git worktree list` fails while gathering the kanban."""
     project = _project(tmp_path)
+    # Why the precondition check: fleet_status only reaches the kanban git call for a session
+    # the fleet scan SAW. The scan probes with `ps` (timeout 10 s, fleet_scan.py `_run`) and
+    # `lsof` (timeout 8 s, `_cwd_of`); both swallow a timeout into "" (fail-open), so under
+    # heavy suite load the fake session is silently missed, the git call never happens and
+    # fleet_status exits 0 with an "empty fleet" headline. That is a missed precondition,
+    # not the git behaviour under test. When the session was seen, the headline printed by
+    # scripts/fleet_status.py:742 reads "<n> running claude instance(s)"; retry a missed
+    # scan once, and if it stays missed fail naming the precondition instead of a misleading
+    # "exit 0 != 1" on the git assertion. The fake session is created ONCE, outside the
+    # loop: `_fake_claude_session` mkdirs without exist_ok, so re-entering it would raise.
+    scan_missed = True
+    proc: subprocess.CompletedProcess[str] | None = None
     with _fake_claude_session(tmp_path, project):
-        proc = subprocess.run(
-            [sys.executable, str(FLEET_STATUS), "--text", "--no-open"],
-            cwd=project, capture_output=True, text=True, env=_env(project, failing_worktree_list_git_path), timeout=120,
-        )
+        for _attempt in range(2):
+            proc = subprocess.run(
+                [sys.executable, str(FLEET_STATUS), "--text", "--no-open"],
+                cwd=project, capture_output=True, text=True, env=_env(project, failing_worktree_list_git_path), timeout=90,
+            )
+            scan_missed = proc.returncode == 0 and "running claude instance(s)" not in proc.stdout
+            if not scan_missed:
+                break
+    assert proc is not None
+    assert not scan_missed, (
+        "precondition failed: the fleet scan never saw the fake claude session "
+        f"(ps/lsof probe timed out or was denied), so no git call was made. stdout: {proc.stdout!r}"
+    )
     _assert_one_line(proc, "fleet_status", tmp_path)
