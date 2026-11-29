@@ -302,6 +302,23 @@ def _invite_enabled(state) -> bool:
     return state.is_truthy_env("CLAUDE_PLUGIN_OPTION_MEMORY_RECALL_INVITE", default=True)
 
 
+def _turn_nudge(state, prompt: str, project_dir: str | None) -> str | None:
+    """The line naming the current TRDD (TRDD-UDQLNMWP, option memory_turn_nudge, default ON), or None.
+
+    WHY its own option and not the invite's: the invite is about the prompt, this line is about the card the
+    session works on; an owner may want one without the other. A lookup failure only drops the line.
+    """
+    if not state.is_truthy_env("CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE", default=True):
+        return None
+    try:
+        import memory_turn_nudge  # noqa: E402 -- local module beside state, put on sys.path by _load_libs
+
+        ids, known = memory_turn_nudge.current_trdds(prompt, project_dir)
+        return memory_turn_nudge.nudge_line(ids, known)
+    except Exception:  # noqa: BLE001 -- the hook always exits 0; a broken nudge must not drop the recall
+        return None
+
+
 def _format_context(recall_out: str) -> str | None:
     """Turn recall's `path — description` lines into a compact additionalContext
     block, or None when there are no usable lines. Caps total length so a few
@@ -434,6 +451,9 @@ def main() -> int:
     # not surface it). Only an EMPTY corpus (returned above) stays fully silent.
     if _invite_enabled(state):
         context = f"{context}\n{_INVITE}" if context is not None else _INVITE
+    nudge = _turn_nudge(state, stripped, project_dir)
+    if nudge is not None:
+        context = f"{context}\n{nudge}" if context is not None else nudge
     if context is None:
         return 0
 

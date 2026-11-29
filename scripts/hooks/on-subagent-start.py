@@ -28,6 +28,30 @@ import os
 import sys
 from pathlib import Path
 
+# The janitor's own agents work the memory corpus themselves; a recall nudge would only add noise there.
+_JANITOR_AGENT_PREFIX = "ai-maestro-janitor:"
+
+
+def _nudge_line(state, plugin_root: str, agent_type: str, project_dir: str) -> str | None:
+    """The line naming the current TRDD for a new subagent (TRDD-UDQLNMWP), or None.
+
+    WHY at SubagentStart: UserPromptSubmit fires for the main loop only, so a subagent never sees the recall
+    invite; additionalContext of this hook reaches the subagent. Option memory_turn_nudge (default ON). The
+    payload carries no prompt, so the card comes from the branch name or the WORK columns only.
+    """
+    if agent_type.startswith(_JANITOR_AGENT_PREFIX) or not project_dir:
+        return None
+    if not state.is_truthy_env("CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE", default=True):
+        return None
+    # memory_turn_nudge imports its siblings bare, which needs scripts/lib on sys.path as well.
+    lib_dir = str(Path(plugin_root) / "scripts" / "lib")
+    if lib_dir not in sys.path:
+        sys.path.insert(0, lib_dir)
+    import memory_turn_nudge  # noqa: E402 - local module, not PyPI
+
+    ids, known = memory_turn_nudge.current_trdds("", project_dir)
+    return memory_turn_nudge.nudge_line(ids, known)
+
 
 def main() -> int:
     raw = ""
@@ -119,6 +143,18 @@ def main() -> int:
                     print("[on-subagent-start] manifest add failed; log line not written", file=sys.stderr)
             except (OSError, ValueError):
                 pass
+    # A separate guard: the manifest record is the recovery handle and must not depend on the nudge.
+    try:
+        line = _nudge_line(state, plugin_root, desc, os.environ.get("CLAUDE_PROJECT_DIR", "").strip() or cwd_fallback)
+        if line is not None:
+            sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": line}}))
+    except Exception:  # noqa: BLE001 - fail-open, always exit 0; a lost nudge costs one line of context
+        # why: the nudge is optional context, so its failure is named on stderr and the spawn goes on.
+        try:
+            if sys.stderr is not None:
+                print("[on-subagent-start] current-TRDD nudge failed; no line added", file=sys.stderr)
+        except (OSError, ValueError):
+            pass
     return 0
 
 
