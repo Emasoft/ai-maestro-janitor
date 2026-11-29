@@ -39,10 +39,12 @@ async function kick($: EngineInterface, state: State, homeDir: string): Promise<
   const mtime = (await $.fs.exists(alive)) ? (await $.fs.stat(alive)).mtimeMs : null
   if (!needsKick(mtime, state.lastKick, now)) return
   state.lastKick = now
-  // WHY uv: the worker is a PEP 723 script, run the way hooks/hook-run.sh runs every janitor hook. --kick
-  // returns at once and starts a detached drain only when none holds the lock (measured: a setsid child of
-  // a $.process.run launcher returned in 48-59 ms and outlived the claude process).
-  await $.process.run(['uv', 'run', '--script', '--quiet', $.plugin.root + '/scripts/memory_distill_worker.py', '--kick'], { timeoutMs: 20_000 })
+  // WHY uv: the worker is a PEP 723 script for Python 3.11 or later, run the way hooks/hook-run.sh runs every
+  // janitor hook (the system python3 here is 3.9). --kick returns once it has started a detached drain, and only
+  // when none holds the lock (measured: a setsid child of a $.process.run launcher outlived the claude process).
+  // A kick took 0.4 to 1.2 s through uv on 2026-11-29 under load, and comes at most once per KICK_EVERY_MS and only
+  // when no worker is alive; 5 s bounds a hung uv, and a kick that fails is caught and tried again 30 s later.
+  await $.process.run(['uv', 'run', '--script', '--quiet', $.plugin.root + '/scripts/memory_distill_worker.py', '--kick'], { timeoutMs: 5_000 })
 }
 
 export const register: Register = (on, options) => {
