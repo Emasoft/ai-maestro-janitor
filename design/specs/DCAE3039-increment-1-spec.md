@@ -1,6 +1,6 @@
 # TRDD-DCAE3039 increment 1: the janitor installs and repairs the pre-commit gate by itself
 
-Owner order 2026-11-29 (verbatim on the card): each project's janitor detects the state of the git hook after an update reloads it and repairs it through a background agent, without disturbing the main agent. The card's STATE block is authoritative; this spec splits the work into two parallel parts with a fixed interface.
+Owner order 2026-11-29 (verbatim on the card): each project's janitor detects the state of the git hook after an update reloads it and repairs it through a background agent, without disturbing the main agent. The card's STATE block is authoritative; this spec splits the work into two parallel parts with a fixed interface. SUPERSEDED IN PART: the corrections dated 2026-11-29 in the card's STATE block (after this spec's commit) win where they differ: one allowlist, `.janitor-secret-allow` from scripts/lib/staged_secret_scan.py, no `.janitor-secrets-allow.tsv`, no `allow` subcommand, no HEAD triage by the repair agent.
 
 ## Measured facts this rests on
 - When a global core.hooksPath is set, one install there covers every repo without its own; many repos set their own local hooksPath, most of them a git-tracked folder (git-hooks/, .githooks/).

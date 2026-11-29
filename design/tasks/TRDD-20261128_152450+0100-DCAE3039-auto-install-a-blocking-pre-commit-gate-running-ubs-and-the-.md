@@ -4,7 +4,7 @@ title: Auto-install a blocking pre-commit gate running UBS and the secret shield
 column: todo
 status: tasked
 created: 2026-11-28T15:24:50+0100
-updated: 2026-11-29T05:31:51+0100
+updated: 2026-11-29T05:39:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -50,6 +50,7 @@ Repair: a hook cannot spawn an agent, so it injects one instruction to spawn a b
 Safety before activation: the shared hooks folder turns the gate on for every repo at once, so the allowlist ships in the same release, the install takes a machine-wide lock, the hook text sets PATH (bun and ubs usually live in a Homebrew or user bin folder, absent from a minimal PATH), and the scanner's false-positive count on fixture-heavy repos (report-sanitizer, secrets-shield-core) is measured before the gate refuses there.
 When the shared hooks folder already holds a pre-commit hook from another tool or session, the installer chains it as pre-commit.pre-janitor, and the owner of that hook is told not to rewrite pre-commit in place.
 Review amendments 2026-11-29 (sent to both workers): ensure exits 4 and arms nothing when bun or ubs is missing, so a machine without them never gets a gate that refuses every commit (installing them is increment 2); tests needing bun or ubs skip with a stated reason when absent; the UBS policy is the option CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE (block or advisory, default block, owner ruling pending); the repair agent triages HEAD and commits the allowlist BEFORE running ensure, commits only when the index lock is free, and lists every allowlist entry in its report. Still open: in a shared hooks folder the first install arms the gate for other repos before their own triage runs; detection obeys the machine-wide kill switch.
+Correction 2026-11-29 after reading scripts/lib/staged_secret_scan.py (supersedes the spec's allowlist items and the earlier HEAD-triage amendment): the secret step reuses that engine's scan_index, which skips a finding whose whole line text is already in the HEAD blob (unchanged fixture lines do not block; an edited or new fixture line does) and honours the committed `.janitor-secret-allow` (entries made with --print-allow-entries); no second allowlist format and no `allow` subcommand. The gate calls scan_index, not main(): main() goes inert under the kill switch or without the DATA dir, and the owner ordered the gate to keep working whatever the janitor's state. The repair agent never writes the allowlist; a committing agent blocked by a fake fixture adds the entry itself. The detection hook still stops under the kill switch (installing is a janitor action).
 
 ## Acceptance
 - [ ] In a running session (armed or not) of a git repo without the gate, the next prompt after the plugin update launches the background repair and the gate is installed; a later prompt changes nothing.
