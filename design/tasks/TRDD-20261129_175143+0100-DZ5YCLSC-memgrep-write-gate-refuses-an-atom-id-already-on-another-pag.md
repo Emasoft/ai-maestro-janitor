@@ -1,10 +1,10 @@
 ---
 trdd-id: DZ5YCLSC
 title: memgrep write gate refuses an atom id already on another page of the scope
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:43+0100
-updated: 2026-11-29T17:51:43+0100
+updated: 2026-11-29T20:07:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T17:51:43+0100
+implementation-commits: [43e305da8]
 ---
 
 # memgrep write gate refuses an atom id already on another page of the scope

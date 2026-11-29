@@ -1,10 +1,10 @@
 ---
 trdd-id: 6YXLIC18
 title: memgrep merge dry run prints the plan and the tombstone carries node_type and tier
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:44+0100
-updated: 2026-11-29T17:51:44+0100
+updated: 2026-11-29T20:07:20+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T17:51:44+0100
+implementation-commits: [43e305da8]
 ---
 
 # memgrep merge dry run prints the plan and the tombstone carries node_type and tier

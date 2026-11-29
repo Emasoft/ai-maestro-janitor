@@ -1,10 +1,10 @@
 ---
 trdd-id: GX5169YH
 title: Memory claim ages from the claim time and the close step is bound to its dispatch id
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:44+0100
-updated: 2026-11-29T17:51:44+0100
+updated: 2026-11-29T20:07:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T17:51:44+0100
+implementation-commits: [0856c6195]
 ---
 
 # Memory claim ages from the claim time and the close step is bound to its dispatch id

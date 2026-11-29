@@ -1,10 +1,10 @@
 ---
 trdd-id: V4IV9153
 title: Consolidate can redirect MEMORY.md links through a sanctioned command
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:45+0100
-updated: 2026-11-29T17:51:45+0100
+updated: 2026-11-29T20:08:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T17:51:45+0100
+implementation-commits: [43e305da8, 1760380683ae]
 ---
 
 # Consolidate can redirect MEMORY.md links through a sanctioned command

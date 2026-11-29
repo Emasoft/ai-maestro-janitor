@@ -1,10 +1,10 @@
 ---
 trdd-id: 9RCOIION
 title: Secret shield KNOWN-MISSES lists the openssl, aws configure and unlabeled token shapes still visible
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:44+0100
-updated: 2026-11-29T17:51:44+0100
+updated: 2026-11-29T20:07:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T17:51:44+0100
+implementation-commits: [d2493753c, a06f46ae0]
 ---
 
 # Secret shield KNOWN-MISSES lists the openssl, aws configure and unlabeled token shapes still visible
