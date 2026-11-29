@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.11.1] — 2026-11-29
+
+### Bug Fixes
+
+- **test:** Link bun into the box home so the minimal-PATH hook test runs on Linux CI (TRDD-U10M95PQ) (e5b8dd9)
+- **test:** Give the host-pressure release test chores a 1-hour interval so a loaded run cannot re-run a released chore (TRDD-H8UK78H2) (a096bbc)
+
+### Documentation
+
+- Add TRDD-U3LOA13K — shield hook bun hint and PATH prefix are macOS-only (5fb890e)
+- Add TRDD-U10M95PQ — minimal-PATH shield hook test failed on Linux CI; in testing, fix in e5b8dd9a5, awaiting the 3.11.1 CI run (7455d88)
+- Add TRDD-H8UK78H2 — host-pressure release test raced on a 1-second chore interval; in testing, fix in a096bbc58 (b758328)
+- Card janitor#389 as TRDD-HR92PIEG (fb3aca2)
+- Card janitor#390 as TRDD-T5Y4L31I (6bce699)
+- Card janitor#391 as TRDD-HZROIRJY (c6353c5)
+- Card janitor#392 as TRDD-GZLK6BFH (dbc16cd)
+- Card janitor#393 as TRDD-FD26VU7J (ff0e63f)
+- Card janitor#394 as TRDD-8NPTQ1QB (0757195)
+- Card janitor#395 as TRDD-N6HV4A3D (5db319f)
+- Card janitor#396 as TRDD-PZH4WF2P (5cf6ece)
 ## [3.11.0] — 2026-11-29
 
 ### Bug Fixes
@@ -51,6 +71,7 @@ All notable changes to this project will be documented in this file.
 
 - Fetch sanitize-reports from reports-sanitizer-plugin, not the old slug (janitor#384) (dbf3d5a)
 - **cspell:** Accept PGPASSWORD, TZIODQSG and payloadless (TRDD-FQVEILVK) (263a0e1)
+- Bump version to 3.11.0 (1839748)
 
 ### Testing
 
