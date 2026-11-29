@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts" / "memory_candidates_cli.py"
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
+import memory_content_precheck  # noqa: E402
 import memory_refusals  # noqa: E402
 
 
@@ -377,3 +378,67 @@ def test_consolidate_names_the_unreadable_page_not_an_empty_list(tmp_path):
         bad.chmod(0o644)
     assert code == 0
     assert [ln for ln in out.splitlines() if ln] == ["sealed.md\tunreadable-page"]
+
+
+def _tombstone(d: Path, name: str) -> Path:
+    """A merged-away page as merge-mem-topic leaves it: frontmatter kept, body reads
+    `Merged into [[X]]`, no atoms and no lessons."""
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    p.write_text(
+        f"---\nname: {name[:-3]}\ndescription: a page\nnode_type: memory\n"
+        "tier: component\nmetadata:\n  type: reference\n---\n"
+        f"\n# {name[:-3]}\n\nMerged into [[survivor]] on 2026-11-11.\n\n## Notes and lessons learned\n",
+        encoding="utf-8",
+    )
+    return p
+
+
+def test_consolidate_never_lists_a_merged_away_tombstone(tmp_path):
+    """A tombstone is no merge leaf: a live page of the same tier and type does not pair
+    with it, so nothing is listed (the tombstone leaked into the consolidate list)."""
+    _curated(tmp_path, "live.md", tier="component")
+    _tombstone(tmp_path, "gone.md")
+
+    code, out = _cli("--intervention", "consolidate", "--scope", "LOCAL", "--root", str(tmp_path))
+
+    assert code == 0
+    assert out.strip() == ""
+
+
+def test_consolidate_lists_the_live_pair_and_leaves_the_tombstone_out(tmp_path):
+    """Two live pages beside a tombstone of the same tier and type are listed as the
+    pair only; the tombstone is not named."""
+    _curated(tmp_path, "a.md", tier="component")
+    _curated(tmp_path, "b.md", tier="component")
+    _tombstone(tmp_path, "gone.md")
+
+    code, out = _cli("--intervention", "consolidate", "--scope", "LOCAL", "--root", str(tmp_path))
+
+    assert code == 0
+    assert [ln for ln in out.splitlines() if ln] == ["a.md,b.md\tsame-tier-type"]
+
+
+def test_a_merged_into_line_on_a_page_that_still_holds_atoms_stays_a_leaf(tmp_path):
+    """Only a pure pointer is a tombstone: a page with a live atom marker and a stray
+    `Merged into` line is still a merge leaf and is still listed."""
+    a = _curated(tmp_path, "a.md", tier="component", marker=True)
+    a.write_text(
+        a.read_text(encoding="utf-8") + "\nMerged into [[survivor]] on 2026-11-11.\n",
+        encoding="utf-8",
+    )
+    _curated(tmp_path, "b.md", tier="component")
+
+    code, out = _cli("--intervention", "consolidate", "--scope", "LOCAL", "--root", str(tmp_path))
+
+    assert code == 0
+    assert [ln for ln in out.splitlines() if ln] == ["a.md,b.md\tsame-tier-type"]
+
+
+def test_consolidate_has_work_is_false_for_a_live_page_beside_a_tombstone(tmp_path):
+    """The scheduler gate shares the lister grouping: a tombstone adds no merge work, so
+    consolidate_has_work reports the corpus idle."""
+    _curated(tmp_path, "live.md", tier="component")
+    _tombstone(tmp_path, "gone.md")
+
+    assert memory_content_precheck.consolidate_has_work(tmp_path) is False
