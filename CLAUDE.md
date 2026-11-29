@@ -24,12 +24,13 @@ paid on every turn; see [[janitor-architecture]] for the architecture hub.
   job rejected 3.4.14 on 7 of them. Pyright joined the gate 2026-09-04 (TRDD-MYQGMAQZ) and
   FAILS CLOSED — a pyright that cannot be launched blocks the publish rather than warning.
 - Release pipeline: `uv run scripts/publish.py`
+- Guarded release (use this, not publish.py directly): `uv run scripts/release_guarded.py --minor` (or `--patch`/`--major`; `--dry-run` runs every check without publishing). It checks the branch and a clean tree, syncs the dev extras with `uv sync --locked` (refuses a stale lock), checks commit identities, lists the dev cards on the board (informational), scans the unpushed commits for machine-specific text (built-in patterns plus the LOCAL `.claude/local/release-leak-patterns.txt`, which must exist; `--no-local-patterns` scans with the built-in patterns only), waits for the 5-minute load to drop below 80, refuses if HEAD moved, then runs publish.py.
 - Bundled wiki-search crate (memgrep): `cargo install --path scripts/memgrep`
 
 ## Working rules (USER, 2026-08-14 — not optional)
 
 - **NEVER `git push`. Publishing and pushing to GitHub go through `scripts/publish.py`
-  ONLY** (`--patch` / `--minor` / `--major`). The pre-push hook is BRANCH-AWARE: a push of
+  ONLY** (`--patch` / `--minor` / `--major`) — start it through `scripts/release_guarded.py`, which runs every pre-publish check and then publish.py (publish.py stays the only process that pushes). The pre-push hook is BRANCH-AWARE: a push of
   the default branch or any tag runs the full release gate, refused by process ancestry
   unless `publish.py` started it — it re-runs lint, tests and CPV `--strict`
   immediately before the push, which is the point. A FEATURE-branch push is allowed without

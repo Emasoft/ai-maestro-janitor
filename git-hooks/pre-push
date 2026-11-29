@@ -45,7 +45,8 @@ default_branch="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/d
 # Full release gate: only publish.py may push the default branch / tags.
 run_release_gate() {
     if command -v uv >/dev/null 2>&1; then
-        uv run python scripts/publish.py --gate
+        # WHY: a plain `uv run` re-syncs the venv without the dev extras and removes pytest mid-gate.
+        uv run --extra dev python scripts/publish.py --gate
         return $?
     fi
     # NO uv: `python3` is whatever is first on PATH and is NOT checked against
