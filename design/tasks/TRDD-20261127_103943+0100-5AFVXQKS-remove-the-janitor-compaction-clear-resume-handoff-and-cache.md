@@ -4,7 +4,7 @@ title: Remove the janitor compaction, clear, resume, handoff and cache-expiry ma
 column: design
 status: tasked
 created: 2026-11-27T10:39:43+0100
-updated: 2026-11-28T15:25:06+0100
+updated: 2026-11-29T06:04:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -48,3 +48,7 @@ Inventory: reports_dev/sonnet-worker/20261127_111441+0100-compaction-removal-inv
 A1 landed in a98b0732e (hooks.json entries, four skills, cold-cache daemon task, options, argv refusal). The worker broke the tool contract while writing the refusal test, its docstring, janitor-resume SKILL.md and its report; the main agent reviewed the diff, ran ruff, pyright, both JSON parses, test_dispatch_phases.py (284 passed) and the changed test files, and accepted the content. Server check (main agent, ~/ai-maestro/lib/cold-cache-clear.ts:75-125): the lane runs only when AIM_COLD_CACHE_CLEAR=1, detects the launcher by the string run-cold-cache-clear in the newest cached dispatch.py, and treats a non-zero rc as a log line (beat rc=N), never a failure; so exit 2 is safe. Follow-up for the server owner: retire that lane. Dangling references to the deleted skills remain until A2 (idle-clear nudge, stop-hook clear, context guard, user_intent, plugin.json option texts, README).
 - Step B done 2026-11-28: the nudge's owner-message reader and its age, timestamp and quote helpers moved to the new kept module scripts/lib/owner_message.py; dispatch.py imports it at its three sites. D3 deviation: the lineage-record read (session_continuity.owner_record) was dropped, not moved, because its only writer (clear_fields with a state dir) ran from the unhooked post-clear SessionStart hook, so nothing kept writes owner-messages/ any more. Leftover state-dir owner-messages/*.json files join step D's machine leftovers. Verified: tests/test_dispatch_phases.py plus tests/test_owner_message.py 202 passed; the new and old readers agreed on 25 of 25 real transcripts; ruff, mypy and pyright clean.
 - 2026-11-28: step C done (a5bca9843; full suite 18393 passed, pyright, mypy, ruff clean). The release goes out now under the owner's order "i need the new janitor published and installed asap!", with step D still open: docstrings in kept code (jsonl_walk, transcript_roles, transcript_redact, cron_period, terminal_trigger, token_meter, orphaned_memory_maint, state pane-key docstring, on-session-end) that name deleted modules; README; rules and the heartbeat-protocol row; wikimem pages; machine leftovers (owner-messages/*.json, resume flags). Follow-up: the daemon still writes daemon-wake-covered.ts, which nothing reads after step C. Step A2's own verification (629 passed in 25 files) was partial; the full suite caught the gaps, fixed in 3988938d5.
+
+## STATE
+
+Step D defect found 2026-11-29 (released in 3.10.0): scripts/detectors/claudemd-migration-queue.py still queues the CLAUDE.md wikimem-index write 'for the next compaction', but its only consumer, scripts/hooks/post-compact-resume.py, was removed in step C, so the queue never drains and the detector keeps filing proposals (fastedit TRDD-D2PY6EQT) whose approval would rewrite CLAUDE.md and reset every session's prompt cache. Fix in step D: retire the queue detector and its proposal, or give the write a consumer that runs at a moment that already pays the invalidation.
