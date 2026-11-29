@@ -598,13 +598,43 @@ def consolidate_has_work(
     )
 
 
+_MERGE_POINTER_RE = re.compile(r"^Merged into \[\[[^\]]+\]\]( on \d{4}-\d{2}-\d{2})?\.?$")
+
+
+def is_merge_tombstone(text: str) -> bool:
+    """True iff this page is a merged-away TOMBSTONE and nothing else: the body holds exactly
+    one `Merged into [[X]]` pointer line, plus headings and blank lines, and no atom marker and
+    no footnote lesson. merge-mem-topic leaves exactly this shape in place of a merged page
+    (janitor-memory-consolidate merge-protocol.md section 8).
+
+    WHY (ticket T-69GF2ZXV): a tombstone keeps its tier and type, so it was grouped as a merge
+    leaf. It holds no content, so no merge can fold it, yet it made its group look like work and
+    was named in the consolidate candidate list. The shape test is strict on purpose: any atom,
+    lesson or other prose means it is not a tombstone and it stays a merge leaf (fail toward
+    listing, never toward a silent suppress)."""
+    if any(memory_edit_verify._ATOM_MARKER_RE.match(ln) for ln in text.splitlines()):
+        return False
+    _fm, body = _split_page(text)
+    pointers = 0
+    for ln in body.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("#"):
+            continue
+        if _MERGE_POINTER_RE.match(s):
+            pointers += 1
+            continue
+        return False  # any other prose, footnote definition or list: not a pure pointer
+    return pointers == 1
+
+
 def _group_candidates_by_tier_type(
     root: Path,
 ) -> dict[tuple[object, object], list[Path]] | None:
     """Every candidate page in `root`, grouped by `(tier, type)` — the structural
     grouping gate 1 of `consolidate_has_work` and the group-listing CLI share
     (janitor#227). Only tiers in `memory_edit_verify._MERGEABLE_TIERS` are grouped
-    (a `hub` — or a tier-less raw note — is never a legal-merge leaf).
+    (a `hub` — or a tier-less raw note — is never a legal-merge leaf; a merged-away
+    tombstone is skipped too, see `is_merge_tombstone`).
 
     Returns `None` on ANY unreadable page — the FAIL-OPEN sentinel every caller here
     must treat as "cannot prove this corpus is idle" (libs audit L-11)."""
@@ -618,6 +648,8 @@ def _group_candidates_by_tier_type(
         tier = fm.get("tier")
         if tier not in memory_edit_verify._MERGEABLE_TIERS:
             continue  # hub / tier-less raw note → never a legal-merge leaf
+        if is_merge_tombstone(text):
+            continue  # merged-away pointer: nothing to fold, so it is never a merge leaf
         key = (tier, fm.get("type"))
         by_key.setdefault(key, []).append(p)
     return by_key
