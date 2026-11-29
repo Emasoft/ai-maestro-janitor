@@ -4,7 +4,7 @@ title: Safe worktree retirement and build-output reclaim under an owner-approved
 column: todo
 status: tasked
 created: 2026-11-29T14:10:28+0100
-updated: 2026-11-29T21:28:06+0100
+updated: 2026-11-29T22:14:57+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -55,3 +55,4 @@ L5: C, ask flow: new agent janitor-worktree-agent (Haiku; Bash, Read, Grep, Glob
 L6: D, removal: re-check everything, move other ignored files to .trashcan, then git worktree remove without --force, branch kept; a worktree outside its repo with non-regenerable ignored files is kept and listed.
 L7: Provisional decisions taken by the main agent because the owner did not answer within 5 minutes (2026-11-29), to be re-asked: worktree_steward defaults to ask-only for fresh installs and is set to on in the owner's own config; outside-repo worktrees are kept and listed.
 L8: NEXT ACTION: implement A, then B; C and D after.
+L9: The owner's rule of non-interference (golden PRRD rule 35, 2026-11-29) applies: removing a finished worktree and deleting build output are maintenance chores; whenever the evidence does not settle a worktree's fate, the investigator asks the project's main agent by SendMessage and never decides itself.
