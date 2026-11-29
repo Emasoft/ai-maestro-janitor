@@ -19,6 +19,9 @@ import pytest
 pytestmark = pytest.mark.real_subprocess("git", "python3")
 
 _ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(_ROOT / "scripts" / "lib"))
+from exe_path import exe  # noqa: E402
+
 _HOOK = _ROOT / "scripts" / "hooks" / "on-prompt-submit-precommit-gate.py"
 _HOOKS_JSON = _ROOT / "hooks" / "hooks.json"
 _DATA_NAME = "ai-maestro-janitor-ai-maestro-plugins"
@@ -58,7 +61,7 @@ class Box:
     def git(self, *args: str, cwd: Path | None = None) -> str:
         env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.xdg),
                "GIT_CONFIG_GLOBAL": str(self.git_global), "GIT_CONFIG_NOSYSTEM": "1"}
-        done = subprocess.run(["git", *args], cwd=cwd or self.repo, capture_output=True, text=True,
+        done = subprocess.run([exe("git"), *args], cwd=cwd or self.repo, capture_output=True, text=True,
                               timeout=60, check=True, env=env)
         return done.stdout
     @property

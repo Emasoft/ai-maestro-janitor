@@ -22,6 +22,7 @@ _GUARD = _ROOT / "scripts" / "gitignore_guard.py"
 sys.path.insert(0, str(_ROOT / "scripts" / "lib"))
 
 import gitignore_coverage as gc  # noqa: E402
+from exe_path import exe  # noqa: E402
 
 _ALL_PATTERNS = [".env", ".env.*", "id_rsa*", "*.pem", "*.key"]
 
@@ -53,7 +54,7 @@ class Sandbox:
         assert hooks.resolve().is_relative_to(tmp.resolve()), f"hooks folder {hooks} is outside {tmp}"
 
     def git(self, *args: str) -> str:
-        done = subprocess.run(["git", "-C", str(self.repo), *args], capture_output=True, text=True,
+        done = subprocess.run([exe("git"), "-C", str(self.repo), *args], capture_output=True, text=True,
                               timeout=60, check=True, env=self.env)
         return done.stdout
 
@@ -66,7 +67,7 @@ class Sandbox:
         return self.repo / ".gitignore"
 
     def ignored(self, path: str) -> bool:
-        done = subprocess.run(["git", "-C", str(self.repo), "check-ignore", "-q", "--no-index", path],
+        done = subprocess.run([exe("git"), "-C", str(self.repo), "check-ignore", "-q", "--no-index", path],
                               capture_output=True, text=True, timeout=60, check=False, env=self.env)
         return done.returncode == 0
 
