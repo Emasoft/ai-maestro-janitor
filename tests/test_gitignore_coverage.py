@@ -11,11 +11,15 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 _REPO = Path(__file__).resolve().parent.parent
 _DETECTOR = _REPO / "scripts" / "detectors" / "gitignore-coverage.py"
 _TRACKED_IGNORED_DETECTOR = _REPO / "scripts" / "detectors" / "tracked-ignored.py"
 sys.path.insert(0, str(_REPO / "scripts" / "lib"))
+sys.path.insert(0, str(_REPO / "scripts"))
 
+import findings_ledger  # noqa: E402
 import gitignore_coverage as gc  # noqa: E402
 from exe_path import exe  # noqa: E402
 
@@ -161,9 +165,12 @@ def test_on_a_seeded_repo_a_negated_marker_is_not_contamination_but_a_tracked_do
     (repo / ".env").write_text("x=1\n")
     git("add", ".gitignore", ".trashcan/.gitkeep", ".env")
     git("commit", "-qm", "seed")
-    contamination = [ln for ln in _run_detector(repo) if "still TRACKED" in ln]
+    lines = _run_detector(repo)
+    # The tracked .env is a credential file: HIGH since TRDD-V4DQJ1NV, so the old advisory "still TRACKED" line is empty.
+    contamination = [ln for ln in lines if "credential file(s) are TRACKED" in ln]
     assert len(contamination) == 1
     assert ".env" in contamination[0] and ".gitkeep" not in contamination[0]
+    assert not [ln for ln in lines if "still TRACKED" in ln]
 
 
 def test_criterion_2_on_a_seeded_repo_a_tracked_dotenv_with_no_rule_prints_contamination(
@@ -182,10 +189,11 @@ def test_criterion_2_on_a_seeded_repo_a_tracked_dotenv_with_no_rule_prints_conta
     git("commit", "-qm", "seed")
 
     lines = _run_detector(repo)
-    coverage = [ln for ln in lines if "NOT covered" in ln]
-    contamination = [ln for ln in lines if "still TRACKED: .env" in ln]
-    assert coverage and "dotenv (add `.env`)" in coverage[0]
-    assert contamination and "git rm --cached" in contamination[0]
+    # `.env` is a credential class: both findings are HIGH since TRDD-V4DQJ1NV (the coverage line names the guard command).
+    coverage = [ln for ln in lines if "HIGH:" in ln and "NOT covered" in ln]
+    contamination = [ln for ln in lines if "HIGH:" in ln and "credential file(s) are TRACKED" in ln]
+    assert coverage and "dotenv (`.env`)" in coverage[0]
+    assert contamination and ".env" in contamination[0] and "git rm --cached" in contamination[0]
     assert (repo / ".gitignore").exists() is False              # the detector only reads
 
 
@@ -243,3 +251,165 @@ def test_exactly_one_detector_reports_a_no_private_class_ignored_tracked_file(
     assert not coverage_hits
     assert len(tracked_ignored_hits) == 1
     assert "private class" not in tracked_ignored_hits[0]
+
+
+# ---- credential classes: HIGH on every fire, fixed by the guard (TRDD-V4DQJ1NV) -------------------
+
+_GUARD = _REPO / "scripts" / "gitignore_guard.py"
+_COVERING = ".env\n.env.*\nid_rsa*\n*.pem\n*.key\n"
+
+
+def _hermetic_env(tmp: Path) -> dict[str, str]:
+    """HOME, XDG_CONFIG_HOME (git default excludes file) and the git config in tmp, janitor dirs in tmp."""
+    for sub in ("home", "xdg", "data", "global-state"):
+        (tmp / sub).mkdir(exist_ok=True)
+    (tmp / "gitconfig").write_text("")
+    return {
+        **os.environ,
+        "HOME": str(tmp / "home"),
+        "XDG_CONFIG_HOME": str(tmp / "xdg"),
+        "GIT_CONFIG_GLOBAL": str(tmp / "gitconfig"),
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "JANITOR_DATA_DIR": str(tmp / "data"),
+        "JANITOR_GLOBAL_STATE_DIR": str(tmp / "global-state"),
+        "CLAUDE_PLUGIN_DATA": str(tmp / "data"),
+    }
+
+
+class _Repo:
+    def __init__(self, tmp: Path) -> None:
+        self.env = _hermetic_env(tmp)
+        self.path = tmp / "repo"
+        self.path.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        hooks = Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks").strip())
+        assert hooks.resolve().is_relative_to(tmp.resolve()), f"hooks folder {hooks} is outside {tmp}"
+
+    def git(self, *args: str) -> str:
+        done = subprocess.run([exe("git"), "-C", str(self.path), *args], capture_output=True, text=True,
+                              timeout=60, check=True, env=self.env)
+        return done.stdout
+
+    def detector(self, extra_env: dict[str, str] | None = None) -> list[str]:
+        env = {**self.env, "CLAUDE_PROJECT_DIR": str(self.path), **(extra_env or {})}
+        proc = subprocess.run([sys.executable, str(_DETECTOR)], capture_output=True, text=True, env=env, timeout=120)
+        assert proc.returncode == 0, proc.stderr
+        return [ln for ln in proc.stdout.splitlines() if ln.startswith("⟦gitignore-coverage⟧")]
+
+    def guard(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(_GUARD), "ensure", "--repo", str(self.path)],
+                              capture_output=True, text=True, timeout=60, check=False, env=self.env)
+
+
+def _high(lines: list[str]) -> list[str]:
+    return [ln for ln in lines if "HIGH:" in ln]
+
+
+def test_credential_offenders_skip_templates_negations_and_protected_paths() -> None:
+    """HIGH only for a real credential file: not a template, not a `!` re-include, not PROJECT scope, not a non-credential class."""
+    tracked = [".env", "app/.env.production", ".env.example", "cfg/.env.local.sample", "keys/server.pem",
+               "tests/fixture.pem", "design/x.key", "scripts_dev/x.py", "debug.log"]
+    got = gc.credential_offenders(tracked, is_negated=lambda p: p == "tests/fixture.pem")
+    assert got == [".env", "app/.env.production", "keys/server.pem"]
+    # the ordinary advisory list still holds the template and the non-credential classes
+    assert ".env.example" in gc.tracked_offenders(tracked)
+
+
+@pytest.mark.real_subprocess("git", "python3")
+def test_an_uncovered_credential_class_is_a_high_line_and_a_ledger_row_and_others_stay_advisory(tmp_path: Path) -> None:
+    """No .gitignore: the credential classes print as HIGH (with the guard command), the other classes as the old advisory line."""
+    repo = _Repo(tmp_path)
+    lines = repo.detector()
+    high = _high(lines)
+    assert len(high) == 1 and "5 credential class(es) NOT covered" in high[0]
+    assert f"gitignore_guard.py ensure --repo {repo.path}" in high[0]
+    advisory = [ln for ln in lines if "private class(es) NOT covered" in ln]
+    assert len(advisory) == 1 and "HIGH" not in advisory[0] and "dotenv" not in advisory[0]
+    rows = [e for e in findings_ledger.entries(project_dir=repo.path) if e["code"] == "GITIGNORE-CRED"]
+    assert [(e["sev"], e["src"]) for e in rows] == [("HIGH", "gitignore-coverage")]
+
+
+@pytest.mark.real_subprocess("git", "python3")
+def test_the_high_line_repeats_on_every_run_until_the_guard_fixes_it(tmp_path: Path) -> None:
+    """Two detector runs both print HIGH; after the guard runs, the credential HIGH line is gone."""
+    repo = _Repo(tmp_path)
+    assert _high(repo.detector()) and _high(repo.detector())
+    assert repo.guard().returncode == 0
+    assert _high(repo.detector()) == []
+
+
+@pytest.mark.real_subprocess("git", "python3")
+def test_a_covered_repo_prints_no_credential_line(tmp_path: Path) -> None:
+    """Rules in place and nothing tracked: no HIGH line, no credential name anywhere."""
+    repo = _Repo(tmp_path)
+    (repo.path / ".gitignore").write_text(_COVERING)
+    assert _high(repo.detector()) == []
+
+
+@pytest.mark.real_subprocess("git", "python3")
+def test_a_tracked_credential_file_is_high_with_the_human_remedy_and_is_never_touched(tmp_path: Path) -> None:
+    """A tracked .env behind a covering rule: HIGH naming `git rm --cached`; the detector and the guard leave it tracked."""
+    repo = _Repo(tmp_path)
+    (repo.path / ".env").write_text("A=1\n")
+    (repo.path / ".gitignore").write_text(_COVERING)
+    repo.git("add", "-f", ".env", ".gitignore")
+    repo.git("commit", "-qm", "seed")
+    high = _high(repo.detector())
+    assert len(high) == 1 and "1 credential file(s) are TRACKED" in high[0] and ".env" in high[0]
+    assert "git rm --cached" in high[0] and "janitor never does" in high[0]
+    assert repo.guard().returncode == 0
+    assert repo.git("ls-files").split() == [".env", ".gitignore"] and (repo.path / ".env").is_file()
+    assert any("1 credential file(s)" in ln for ln in _high(repo.detector()))  # still HIGH on the next fire
+
+
+@pytest.mark.real_subprocess("git", "python3")
+def test_a_tracked_env_example_is_only_the_old_advisory_line(tmp_path: Path) -> None:
+    """The committed template is not a credential: no HIGH, but the advisory TRACKED line keeps naming it."""
+    repo = _Repo(tmp_path)
+    (repo.path / ".env.example").write_text("A=\n")
+    (repo.path / ".gitignore").write_text(_COVERING)
+    repo.git("add", "-f", ".env.example", ".gitignore")
+    repo.git("commit", "-qm", "seed")
+    lines = repo.detector()
+    assert _high(lines) == []
+    assert any("still TRACKED: .env.example" in ln for ln in lines)
+
+
+@pytest.mark.real_subprocess("git", "python3")
+def test_a_git_failure_never_becomes_a_high_finding(tmp_path: Path) -> None:
+    """Git that cannot answer check-ignore reads as "everything uncovered"; that is no measurement, so it stays out of HIGH."""
+    repo = _Repo(tmp_path)
+    # A GIT_DIR that does not exist makes every git call fail while the project root still looks like a repo.
+    lines = repo.detector({"GIT_DIR": str(tmp_path / "no-such-git-dir")})
+    assert _high(lines) == []
+    # ...and the credential classes still show, as the old advisory line (unknown is not silence).
+    assert any("private class(es) NOT covered" in ln and "dotenv" in ln for ln in lines)
+
+
+def _quiet_pipeline(detector: str, text: str) -> str:
+    import dispatch  # noqa: PLC0415 -- scripts/ is put on sys.path below, only these tests need it
+
+    return dispatch._dedupe_drift_text(detector, dispatch._quiet_filter(detector, text))
+
+
+def test_the_dispatcher_keeps_the_high_line_on_every_fire_and_the_advisory_line_in_the_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Real dispatcher functions on a tmp project: HIGH survives the quiet filter AND the once-a-day dedupe, repeatedly;
+    the advisory line from the same detector is dropped to the ledger; an identical advisory from another detector is deduped."""
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_HEARTBEAT_VERBOSE", raising=False)
+    high = "⟦gitignore-coverage⟧ HIGH: 5 credential class(es) NOT covered by .gitignore: dotenv (`.env`)"
+    advisory = "⟦gitignore-coverage⟧ 2 private class(es) NOT covered by .gitignore: logs (add `*.log`)"
+    for _ in range(3):
+        assert _quiet_pipeline("gitignore-coverage", high + "\n").strip() == high
+    assert _quiet_pipeline("gitignore-coverage", advisory + "\n") == ""
+    # the ledger caps a code at 24 characters, so the code reads ADVISORY-GITIGNORE-COVER
+    rows = [e for e in findings_ledger.entries() if e["code"].startswith("ADVISORY-GITIGNORE") and "logs (add" in e["msg"]]
+    assert len(rows) >= 1
+    # control: a plain drift line from a detector NOT in the repeat set is shown once a day, then deduped
+    line = "[some-other-detector] drift worth a look"  # not an advisory detector, so the quiet filter keeps it
+    assert _quiet_pipeline("some-other-detector", line + "\n").strip() == line
+    assert _quiet_pipeline("some-other-detector", line + "\n").strip() != line

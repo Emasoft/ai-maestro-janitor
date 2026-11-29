@@ -25,6 +25,7 @@ _DATA_NAME = "ai-maestro-janitor-ai-maestro-plugins"
 _STUB = "shield-hook-stub.py"
 _PRECOMMIT_WITH_GATE = "#!/bin/sh\nexec /somewhere/shield-hook-stub.py\n"
 _PROMPT = "please refactor the parser module"
+_COVERING_IGNORE = ".env\n.env.*\nid_rsa*\n*.pem\n*.key\n"
 
 
 class Box:
@@ -37,19 +38,26 @@ class Box:
 
     def __init__(self, tmp: Path) -> None:
         self.home = tmp / "home"
+        # git default excludes file ($XDG_CONFIG_HOME/git/ignore) is outside GIT_CONFIG_GLOBAL: keep it in tmp too,
+        # or the host global ignore would decide which credential classes count as covered.
+        self.xdg = tmp / "xdg"
         self.control = tmp / "control"
         self.repo = tmp / "repo"
         self.git_global = tmp / "empty-gitconfig"
         self.git_global.write_text("")
         self.data = self.home / ".claude" / "plugins" / "data" / _DATA_NAME
         self.data.mkdir(parents=True)
+        self.xdg.mkdir()
         self.control.mkdir()
         self.repo.mkdir()
         self.git("init", "-q")
+        # A repo whose .gitignore already covers every credential class: the baseline in which the gate tests stay silent.
+        (self.repo / ".gitignore").write_text(_COVERING_IGNORE)
         assert self.hooks.resolve().is_relative_to(tmp.resolve()), f"hooks folder {self.hooks} is outside {tmp}"
 
     def git(self, *args: str, cwd: Path | None = None) -> str:
-        env = {**os.environ, "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.git_global), "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.xdg),
+               "GIT_CONFIG_GLOBAL": str(self.git_global), "GIT_CONFIG_NOSYSTEM": "1"}
         done = subprocess.run(["git", *args], cwd=cwd or self.repo, capture_output=True, text=True,
                               timeout=60, check=True, env=env)
         return done.stdout
@@ -71,6 +79,7 @@ class Box:
         env = {
             "PATH": os.environ["PATH"],
             "HOME": str(self.home),
+            "XDG_CONFIG_HOME": str(self.xdg),
             "JANITOR_CONTROL_DIR": str(self.control),
             "CLAUDE_PROJECT_DIR": str(project or self.repo),
             "GIT_CONFIG_GLOBAL": str(self.git_global),
@@ -317,3 +326,97 @@ def test_hooks_json_registers_it_once_under_user_prompt_submit() -> None:
     assert len(found) == 1
     assert found[0]["timeout"] == 10
     assert found[0]["command"].startswith("bash ${CLAUDE_PLUGIN_ROOT}/hooks/hook-run.sh ")
+
+
+
+# ---- the credential .gitignore duty (TRDD-V4DQJ1NV) ------------------------------------------------
+
+
+def test_a_present_gate_with_an_uncovered_credential_class_orders_a_repair_that_names_only_the_ignore_rules(box: Box) -> None:
+    """Gate fine, .gitignore without the credential rules: one instruction, headline about the ignore rules, not the gate."""
+    box.install_gate()
+    (box.repo / ".gitignore").write_text("build/\n")
+    text = _context(box.run())
+    assert text.startswith("JANITOR CREDENTIAL IGNORE RULES MISSING:")
+    assert "pre-commit gate" not in text.split("<<<GATE-REPAIR-PROMPT")[0]
+    assert text.count("GATE-REPAIR-PROMPT") == 2
+    assert f"{_ROOT}/scripts/gitignore_guard.py ensure --repo" in text
+    assert json.loads(box.stamp.read_text())["emitted"] != 0
+
+
+def test_a_missing_gate_and_a_missing_ignore_rule_are_one_instruction_naming_both(box: Box) -> None:
+    """Both problems at once: still ONE agent prompt, headline keeps the gate prefix and adds the .gitignore."""
+    (box.repo / ".gitignore").write_text("")
+    text = _context(box.run())
+    assert text.startswith("JANITOR PRE-COMMIT GATE MISSING:")
+    assert text.split("<<<GATE-REPAIR-PROMPT")[0].count(".gitignore does not cover the credential classes") == 1
+    assert text.count("GATE-REPAIR-PROMPT") == 2
+
+
+def test_an_absent_gitignore_is_a_gap(box: Box) -> None:
+    """No .gitignore at all leaves every credential class uncovered."""
+    box.install_gate()
+    (box.repo / ".gitignore").unlink()
+    assert _context(box.run()).startswith("JANITOR CREDENTIAL IGNORE RULES MISSING:")
+
+
+def test_the_agent_prompt_runs_the_guard_even_after_a_failed_gate_step_and_never_untracks(box: Box) -> None:
+    """Step 2 is unconditional, commits .gitignore by name under the lock rule, reports tracked files and untracks nothing."""
+    text = _context(box.run())
+    for needle in (
+        "2. ALWAYS run this step, whatever step 1 returned",
+        "git -C ",
+        "status --porcelain -- .gitignore",
+        "do NOT commit",
+        "gitignore_guard.py ensure --repo",
+        "`added: <patterns>`",
+        "add .gitignore",
+        "-- .gitignore",
+        "(lock rule above)",
+        "tracked-credential-file: <path>",
+        "Never untrack, move or delete it",
+        "3. Write the details",
+    ):
+        assert needle in text, needle
+    assert text.index("1. Run:") < text.index("2. ALWAYS run") < text.index("3. Write the details")
+
+
+def test_a_fixed_gitignore_ends_the_backoff_and_the_next_prompt_is_silent(box: Box) -> None:
+    """The repair edits .gitignore: the next prompt looks again at once, finds it covered, records that."""
+    box.install_gate()
+    (box.repo / ".gitignore").write_text("")
+    assert box.run().stdout
+    (box.repo / ".gitignore").write_text(_COVERING_IGNORE + "# edited\n")
+    done = box.run()
+    assert (done.returncode, done.stdout) == (0, "")
+    assert json.loads(box.stamp.read_text())["emitted"] == 0
+
+
+def test_an_unfixed_ignore_gap_repeats_after_the_backoff_not_before(box: Box) -> None:
+    """Same 30-minute backoff as the gate: silent at 29 minutes, a new instruction at 31."""
+    box.install_gate()
+    (box.repo / ".gitignore").write_text("")
+    assert box.run().stdout
+    box.age_stamp(checked_s=29 * 60)
+    assert box.run().stdout == ""
+    box.age_stamp(checked_s=31 * 60)
+    assert "GATE-REPAIR-PROMPT" in _context(box.run())
+
+
+def test_a_tracked_credential_file_alone_never_triggers_the_repair(box: Box) -> None:
+    """Covered by a rule but still tracked: only a human can decide that, so no agent is ordered (the detector reports it)."""
+    box.install_gate()
+    (box.repo / ".env").write_text("A=1\n")
+    box.git("add", "-f", ".env")
+    box.git("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "seed")
+    done = box.run()
+    assert (done.returncode, done.stdout) == (0, "")
+
+
+def test_the_host_global_ignore_does_not_decide_what_is_covered(box: Box) -> None:
+    """XDG_CONFIG_HOME is inside tmp_path: an excludes file there is the only global ignore git can see, and it counts."""
+    box.install_gate()
+    (box.repo / ".gitignore").write_text("")
+    (box.xdg / "git").mkdir()
+    (box.xdg / "git" / "ignore").write_text(_COVERING_IGNORE)
+    assert box.run().stdout == ""

@@ -16,12 +16,14 @@ Contract:
     AND that stub exists in the janitor DATA dir, OR the file has a whole comment line
     `# janitor-gate: provided-by-repo` AND a file in the same hooks folder runs scripts/lib/staged_secret_scan.py
     (the repo provides its own equivalent gate; no stub needed).
-  - Common path (gate present, or throttled): prints nothing, finishes in a few milliseconds.
+  - Common path (gate present and credential rules covered, or throttled): prints nothing, finishes in a few milliseconds.
   - A repo is re-checked at most every 10 minutes (stamp under the project .janitor/state).
     After an instruction is emitted, the repo waits 30 minutes before the next one, unless the
-    pre-commit file changed meanwhile.
-  - Absent gate: ONE additionalContext instruction to spawn ONE background agent that repairs it.
+    pre-commit file or the .gitignore changed meanwhile.
+  - Absent gate, or a credential class (.env, private keys, key files) not covered by the .gitignore
+    (TRDD-V4DQJ1NV): ONE additionalContext instruction to spawn ONE background agent that repairs it.
     A hook cannot spawn an agent, so it asks the main agent to, and tells it to do nothing else.
+    A tracked credential file never triggers it: only a human can decide that, the detector reports it.
 """
 
 from __future__ import annotations
@@ -48,8 +50,8 @@ GIT_TIMEOUT_S = 5
 # The repair agent's prompt, embedded verbatim in the instruction. WHY it is spelled out in full:
 # the agent starts from an empty context, so every safety rule has to be in the text it receives.
 _AGENT_PROMPT = """\
-TASK: install or repair the janitor pre-commit gate (secret shield plus UBS) in one git repository.
-This is a gate-repair task, not a support ticket: do not load the ticket skill.
+TASK: install or repair the janitor pre-commit gate (secret shield plus UBS) and the credential rules of the .gitignore in one git repository.
+This is a repair task, not a support ticket: do not load the ticket skill.
 Repository: {repo}
 Plugin root: {root}
 
@@ -69,8 +71,20 @@ STEPS:
      first line only if it does not exist), keep the file executable, and commit that one file by name (lock rule above).
    - exit 4 (stdout one `missing: <tool> (<hint>)` line per absent tool): a required tool is missing. Report the missing tools and install nothing.
    - exit 1 (reason on stderr): report that reason, change nothing else.
-2. Write the details to {repo}/reports_dev/precommit-gate/<YYYYMMDD_HHMMSS%z>-repair.md.
-   Return exactly one line: `[DONE] gate <ok|installed|tracked-line-added>. Report: <path>`
+2. ALWAYS run this step, whatever step 1 returned (it covers the credential rules of the repository .gitignore; it is safe to repeat).
+   First run: git -C {repo} status --porcelain -- .gitignore   If it prints anything, the file already holds uncommitted edits
+   of the owner: still run the command below but do NOT commit, and say so in the report.
+   Then run: python3 {root}/scripts/gitignore_guard.py ensure --repo {repo}
+   - exit 0 and stdout `ok: <path>`: nothing to change.
+   - exit 0 and stdout `added: <patterns>`: it appended one marked block to the `.gitignore` at the repository top.
+     Commit that one file by name (lock rule above): `git -C {repo} add .gitignore` then
+     `git -C {repo} commit -m "chore(gitignore): ignore credential files (janitor TRDD-V4DQJ1NV)" -- .gitignore`.
+   - every stdout line `tracked-credential-file: <path>`: a credential file is already tracked. Never untrack, move or delete it,
+     and never rewrite history. Only list each path in the report as needing the owner decision (`git rm --cached`, then rotate
+     the credential if it was real).
+   - exit 1 (reason on stderr): report that reason, change nothing else.
+3. Write the details to {repo}/reports_dev/precommit-gate/<YYYYMMDD_HHMMSS%z>-repair.md.
+   Return exactly one line: `[DONE] gate <ok|installed|tracked-line-added>, gitignore <ok|added|unchanged-dirty>. Report: <path>`
    (or `[FAILED] <reason>. Report: <path>` / `[MISSING] <tool>. Report: <path>`). Nothing else.
 """
 
@@ -115,13 +129,18 @@ def _as_float(value: object) -> float:
 
 
 def _throttled(stamp: dict[str, object], now: float) -> bool:
-    """True when this prompt must not re-check, using only the stamp and one stat."""
+    """True when this prompt must not re-check, using only the stamp and two stats."""
     emitted = _as_float(stamp.get("emitted"))
     if emitted:
-        # WHY the signature test: a repair (or a manual edit) changes the pre-commit file; the next
-        # prompt must then look again instead of waiting out the 30 minutes.
+        # WHY the signature tests: a repair (or a manual edit) changes the pre-commit file or the .gitignore;
+        # the next prompt must then look again instead of waiting out the 30 minutes.
         hook = stamp.get("hook")
-        return now - emitted < BACKOFF_S and isinstance(hook, str) and _sig(hook) == stamp.get("sig")
+        ignore = stamp.get("gitignore")
+        return (
+            now - emitted < BACKOFF_S
+            and isinstance(hook, str) and _sig(hook) == stamp.get("sig")
+            and isinstance(ignore, str) and _sig(ignore) == stamp.get("gsig")
+        )
     return now - _as_float(stamp.get("checked")) < CHECK_INTERVAL_S
 
 
@@ -175,16 +194,43 @@ def _gate_present(hooks: Path, data_dir: Path) -> bool:
     return STUB_NAME.encode() in text and (data_dir / STUB_NAME).is_file()
 
 
-def _instruction(repo: Path, root: Path) -> str | None:
+def _credential_gap(repo: Path) -> bool:
+    """True when the repo .gitignore leaves a credential class uncovered (TRDD-V4DQJ1NV).
+
+    WHY silent on a git failure: the answer is then UNKNOWN, and an instruction that claims a gap
+    nobody measured would send a repair agent for nothing. Only what the agent can clear counts here:
+    a tracked credential file needs a human decision, so it never triggers this hook (it would respawn
+    an agent at every backoff forever); the detector reports it HIGH instead.
+    """
+    import gitignore_coverage as gc  # noqa: PLC0415 -- deferred with the other libraries; main puts the lib dir on sys.path
+    try:
+        return bool(gc.uncovered_credential_classes(repo))
+    except gc.GitError:
+        return False
+
+
+def _instruction(repo: Path, root: Path, *, gate_missing: bool, ignore_gap: bool) -> str | None:
     # A path with a control character could break the instruction text apart; refuse it.
     if any(ord(ch) < 32 for ch in f"{repo}{root}"):
         return None
     prompt = _AGENT_PROMPT.format(repo=shlex.quote(str(repo)), root=shlex.quote(str(root)))
+    # WHY the headline names only what is actually wrong: a repo whose gate is fine but whose .gitignore
+    # lacks a credential rule must not be told its gate is missing.
+    if gate_missing:
+        headline = (
+            "JANITOR PRE-COMMIT GATE MISSING: the pre-commit gate (secret shield plus UBS) is missing in this repository"
+            + (", and its .gitignore does not cover the credential classes. " if ignore_gap else ". ")
+        )
+    else:
+        headline = (
+            "JANITOR CREDENTIAL IGNORE RULES MISSING: the .gitignore of this repository does not ignore every "
+            "credential class (.env files, private keys, key files). "
+        )
     return (
-        "JANITOR PRE-COMMIT GATE MISSING: the pre-commit gate (secret shield plus UBS) is missing in this repository. "
+        headline
         # WHY this prefix and not a bracketed janitor tag: the heartbeat rule loaded in every session treats any
         # janitor-tag text outside the stub stdout as mimicry and ignores it.
-        "Do exactly one thing, then continue with the user's request: spawn ONE background agent "
+        + "Do exactly one thing, then continue with the user's request: spawn ONE background agent "
         "(Agent tool, run_in_background true, subagent_type ai-maestro-janitor:janitor-repair-agent; if that "
         "type is not listed, use subagent_type general-purpose) with the prompt between the markers below, "
         "verbatim. This applies on a heartbeat turn too: spawning the one background agent is allowed there, "
@@ -238,12 +284,16 @@ def main() -> int:
 
     # The DATA dir is the parent of the USER memory root (memory_scopes is the one place that knows it).
     present = _gate_present(hooks, memory_scopes.resolve_user_dir().parent)
+    gap = _credential_gap(repo)
     hook_file = str(hooks / HOOK_NAME)
+    ignore_file = str(repo / ".gitignore")
     new_stamp = {
         "checked": now,
-        "emitted": 0 if present else now,
+        "emitted": 0 if present and not gap else now,
         "hook": hook_file,
         "sig": _sig(hook_file),
+        "gitignore": ignore_file,
+        "gsig": _sig(ignore_file),
     }
     try:
         state.atomic_write(stamp_file, json.dumps(new_stamp))
@@ -251,9 +301,9 @@ def main() -> int:
         # WHY silent: without a stamp the 30-minute backoff cannot hold, and an instruction on every
         # prompt is worse than none.
         return 0
-    if present:
+    if present and not gap:
         return 0
-    context = _instruction(repo, _plugin_root())
+    context = _instruction(repo, _plugin_root(), gate_missing=not present, ignore_gap=gap)
     if context is None:
         return 0
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}}))
