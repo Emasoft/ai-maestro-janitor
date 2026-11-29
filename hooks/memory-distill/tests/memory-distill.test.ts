@@ -11,10 +11,10 @@ const SUB = HOME + '/.claude/projects/-work/s1/subagents/agent-a1.jsonl'
 const SPOOL = spoolDir(HOME)
 const ALIVE = HOME + '/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/memory-distill/worker.alive'
 
-type World = { writes: Map<string, string>; runs: string[][]; sizes: Map<string, number>; now: { t: number }; alive: { mtime: number | null } }
+type World = { writes: Map<string, string>; runs: string[][]; sizes: Map<string, number>; now: { t: number }; alive: { mtime: number | null }; fail: { write: boolean; run: boolean } }
 
 function engine(on: any): World {
-  const w: World = { writes: new Map(), runs: [], sizes: new Map([[MAIN, 1000]]), now: { t: 1_700_000_000_000 }, alive: { mtime: null } }
+  const w: World = { writes: new Map(), runs: [], sizes: new Map([[MAIN, 1000]]), now: { t: 1_700_000_000_000 }, alive: { mtime: null }, fail: { write: false, run: false } }
   on('turn.start', ($: any, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('session.info', () => ({ value: { transcriptPath: MAIN } }))
@@ -25,10 +25,12 @@ function engine(on: any): World {
   on('fs.exists', ($: any, e: any) => ({ value: w.sizes.has(e.path) || (e.path === ALIVE && w.alive.mtime !== null) }))
   on('fs.stat', ($: any, e: any) => ({ value: e.path === ALIVE ? { kind: 'file', size: 0, mtimeMs: w.alive.mtime, isLink: false } : { kind: 'file', size: w.sizes.get(e.path) ?? 0, mtimeMs: 0, isLink: false } }))
   on('fs.write', ($: any, e: any) => {
+    if (w.fail.write) throw new Error('disk full')
     w.writes.set(e.path, e.text)
     return { value: undefined }
   })
   on('process.run', ($: any, e: any) => {
+    if (w.fail.run) throw new Error('uv: command not found')
     w.runs.push(e.argv ?? e)
     return { value: { exitCode: 0, stdout: '', stderr: '' } }
   })
@@ -136,6 +138,23 @@ describe('engine', () => {
     await endTurn($, 't1')
     expect(w.writes.size).toBe(1)
     expect(w.runs.length).toBe(0)
+  })
+
+  test('a spool write or a kick that fails after the turn leaves the turn result as it was', async ($, on) => {
+    const w = engine(on)
+    await startTurn($, 't0', 'a question here')
+    const ok = await endTurn($, 't0')
+    w.now.t += 60_000
+    w.fail.run = true
+    await startTurn($, 't1', 'a second question')
+    expect(await endTurn($, 't1')).toEqual(ok)
+    expect(w.writes.size).toBe(2)
+    w.now.t += 60_000
+    w.fail.write = true
+    await startTurn($, 't2', 'a third question')
+    expect(await endTurn($, 't2')).toEqual(ok)
+    expect(w.writes.size).toBe(2)
+    expect(w.runs.length).toBe(1)
   })
 
   test('memory_distill_enabled false registers no hook', { options: { memory_distill_enabled: false } }, async ($, on) => {

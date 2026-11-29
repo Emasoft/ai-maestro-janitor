@@ -176,6 +176,19 @@ def test_process_job_skips_a_janitor_curator_subagent(tmp_path: Path) -> None:
     assert out["outcome"] == "janitor-agent"
 
 
+def test_process_job_reads_a_first_subagent_turn_whose_start_size_is_unknown(tmp_path: Path) -> None:
+    """startSize -1 is what the mod sends when the transcript did not exist at turn.start, which is the case
+    for a subagent's first turn (its file appears with its first record). The worker reads the turn anyway."""
+    sub = tmp_path / "s1" / "subagents" / "agent-a1.jsonl"
+    end = _write_transcript(sub, _turn_rows("Count the Python files under scripts.", "There are 42 files. " * 20))
+    ctx = mdw.Context(mdw.paths_for(tmp_path))
+    ctx.preflights["locals-mlx"] = mdw.Preflight(False, "stop before the model", 0, time.time())
+    job = mdw.parse_job(_job(tmp_path, agentId="a1", startSize=-1, endSize=end))
+    assert job is not None
+    # profile-not-ready is reached only after the turn was found, rendered and judged non-trivial.
+    assert mdw.process_job(job, ctx, time.time())["outcome"] == "profile-not-ready"
+
+
 def test_process_job_skips_a_trivial_turn_and_a_review_fork(tmp_path: Path) -> None:
     """A short answer has nothing to keep; a review fork judges other work and is not memory."""
     end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("say ok please now", "ok"))
