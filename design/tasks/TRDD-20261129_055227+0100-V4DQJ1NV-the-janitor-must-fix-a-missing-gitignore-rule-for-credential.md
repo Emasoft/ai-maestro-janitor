@@ -1,10 +1,10 @@
 ---
 trdd-id: V4DQJ1NV
 title: The janitor must fix a missing gitignore rule for credential files by itself instead of filing a low advisory
-column: testing
+column: human_review
 status: tasked
 created: 2026-11-29T05:52:27+0100
-updated: 2026-11-29T15:41:54+0100
+updated: 2026-11-29T15:53:28+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -27,6 +27,7 @@ approval-datetime: 2026-11-29T05:52:27+0100
 - 2026-11-29T05:52:58+0100 — column → dev by main-agent@ai-maestro-janitor. owner order 2026-11-29: the janitor owns the gitignore and must fix credential rules itself
 - 2026-11-29T15:26:22+0100 — column → testing by main-agent@ai-maestro-janitor. Code lands in release 3.11.0 (feat 8318e255b, fix b61443fdf, test ec424f829); the field check after the release decides complete.
 - 2026-11-29T15:41:52+0100 — correction by main-agent@ai-maestro-janitor: the 2026-11-29 pre-push history scrub rewrote the hashes in the line above; the same commits are now feat 4f4776459, fix c221607a6, test 621e5dcc2. Code check (reports_dev/sonnet-worker/20261129_154036+0100-v4dqj1nv-clauses.md): auto-fix, never-untrack and HIGH for a tracked credential file ship as written; two clauses ship narrower than this card's Fix text: the prompt check runs armed or not but at most once per 10 minutes (30-minute backoff after it asks for a repair), and the HIGH report repeats on each hourly detector run, not on every heartbeat fire. The card stays in testing until those two are accepted or changed.
+- 2026-11-29T15:53:28+0100 — column → human_review by main-agent@ai-maestro-janitor. Waits for the owner's decision on two clauses that ship narrower than the card's Fix text (prompt check at most once per 10 minutes; HIGH repeated per hourly detector run); nobody is testing it, so testing was the wrong column.
 
 ## STATE
 
