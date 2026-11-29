@@ -17,7 +17,7 @@ import trdd_common  # type: ignore[import-not-found]  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> str:
-    return subprocess.run(
+    return subprocess.run(  # nosec B607 - test helper: git is resolved from PATH on purpose
         ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
     ).stdout
 
