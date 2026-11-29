@@ -286,6 +286,10 @@ def raise_issue(
     origin: str = "",
     project_dir: str | None = None,
     now: int | None = None,
+    # janitor#376: NOT named `scope` — wikimem-syntax and memgrep-index-health already pass `scope=` through **data as the
+    # `{scope}` title slot, so a named `scope` parameter would swallow it. "local" files a PROJECT-domain proposal card
+    # in the gitignored LOCAL design root.
+    design_scope: str = "project",
     **data: object,
 ) -> Raised:
     """Turn a detected issue into WORK. The one call a detector makes; the code decides everything else.
@@ -387,6 +391,7 @@ def raise_issue(
         origin=org,
         project_dir=project_dir,
         now=now,
+        scope=design_scope,
     )
     if proposed is None:
         # The finding is ALREADY an open ticket — approved, and the queue owns it now. Silence here is
