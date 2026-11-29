@@ -1,0 +1,222 @@
+"""Tests for scripts/memory_distill_worker.py, the machine-wide spool drain of the memory mod (TRDD-UDQLNMWP).
+
+Real files, the real memgrep binary on a temp corpus, the real redaction bridge on bun, and real git. The one
+stub is llm-ext (a script in tmp_path/bin): the coordinator holds every local-model run until the janitor
+release lands, and the pipeline around the model is what these tests check.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import memory_distill_turn as mdt
+import pytest
+
+_WORKER = Path(__file__).resolve().parent.parent / "scripts" / "memory_distill_worker.py"
+_spec = importlib.util.spec_from_file_location("memory_distill_worker", _WORKER)
+assert _spec is not None and _spec.loader is not None
+mdw = importlib.util.module_from_spec(_spec)
+sys.modules["memory_distill_worker"] = mdw
+_spec.loader.exec_module(mdw)
+
+DETAIL = "Profile: locals-mlx\nMode: local\nBackend: locals-local (openai_api)\nURL: http://127.0.0.1:9090\nModel: m-one\nSecond model: m-two\nTimeout: 1800s\n"
+CALIBRATED = (
+    "locals-mlx locals 'm-one': calibrated 2026-11-14T23:51:09.938Z; fill_tokens fact 0, aggregate 0, bug 0; unfit for fact: quality-limited\n"
+    "locals-mlx locals 'm-two': calibrated 2026-11-28T19:47:24.926Z; fill_tokens fact 6553, aggregate 0, bug 0\n"
+)
+EVIDENCE = "the daemon test starts its child without start_new_session, so killpg never reaches the grandchild"
+
+
+def _job(tmp_path: Path, **over: object) -> dict:
+    base = {"v": 1, "sessionId": "s1", "agentId": None, "turnId": "t1", "transcriptPath": str(tmp_path / "s1.jsonl"), "startSize": 0, "endSize": 0, "root": str(tmp_path / "proj"), "profile": "locals-mlx", "endedAt": int(time.time() * 1000)}
+    base.update(over)
+    return base
+
+
+def _turn_rows(opener: str, answer: str) -> list[dict]:
+    return [
+        {"type": "user", "promptId": "p1", "origin": {"kind": "human"}, "message": {"role": "user", "content": opener}},
+        {"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": answer}]}},
+    ]
+
+
+def _write_transcript(path: Path, rows: list[dict]) -> int:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    return path.stat().st_size
+
+
+def _ready_ctx(tmp_path: Path) -> object:
+    ctx = mdw.Context(mdw.paths_for(tmp_path), names=("jdoe",))
+    ctx.preflights["locals-mlx"] = mdw.Preflight(True, "ready", 12_000, time.time())
+    return ctx
+
+
+def test_parse_job_accepts_the_mod_record_and_refuses_a_bad_one(tmp_path: Path) -> None:
+    """Every field is checked: an id that is not one path segment or a relative path is refused."""
+    assert mdw.parse_job(_job(tmp_path)) is not None
+    assert mdw.parse_job(_job(tmp_path, agentId="../x")) is None
+    assert mdw.parse_job(_job(tmp_path, transcriptPath="rel.jsonl")) is None
+    assert mdw.parse_job(_job(tmp_path, v=2)) is None
+
+
+def test_ready_jobs_waits_for_a_settled_file_and_drops_broken_and_excess_ones(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A fresh file waits, an old unparsable one is dropped, and the oldest beyond the cap go first."""
+    spool = tmp_path / "spool"
+    spool.mkdir()
+    monkeypatch.setattr(mdw, "SPOOL_CAP", 2)
+    now = time.time()
+    for name in ("1-a.json", "2-b.json", "3-c.json"):
+        (spool / name).write_text(json.dumps(_job(tmp_path, turnId=name[2])), encoding="utf-8")
+        os.utime(spool / name, (now - 30, now - 30))
+    (spool / "4-d.json").write_text("{not json", encoding="utf-8")
+    os.utime(spool / "4-d.json", (now - 900, now - 900))
+    jobs, dropped = mdw.ready_jobs(spool, now)
+    assert dropped == {"over-cap": 2, "broken-spool-file": 1}
+    assert [p.name for p, _ in jobs] == ["3-c.json"]
+    young = spool / "5-e.json"
+    young.write_text(json.dumps(_job(tmp_path)), encoding="utf-8")
+    assert all(p != young for p, _ in mdw.ready_jobs(spool, time.time())[0])
+
+
+def test_judge_profile_accepts_a_local_calibrated_profile_and_sizes_the_turn() -> None:
+    """Local, on loopback, every model calibrated: ready, with a budget from the smallest fact fill."""
+    ready = mdw.judge_profile(DETAIL, CALIBRATED, "locals-mlx")
+    assert ready.ok is True
+    assert ready.budget_chars == 6553 * 3 - len(mdw.mda.INSTRUCTIONS) - 1500
+
+
+def test_judge_profile_refuses_a_remote_mode_a_remote_url_or_a_model_still_calibrating() -> None:
+    """Each of the three would send the turn away or hold the worker lock for hours."""
+    assert mdw.judge_profile(DETAIL.replace("Mode: local", "Mode: remote-ensemble"), CALIBRATED, "locals-mlx").ok is False
+    assert mdw.judge_profile(DETAIL.replace("127.0.0.1", "api.example.com"), CALIBRATED, "locals-mlx").ok is False
+    calibrating = CALIBRATED.replace("'m-two': calibrated 2026-11-28T19:47:24.926Z; fill_tokens fact 6553", "'m-two': not calibrated (A passed")
+    assert mdw.judge_profile(DETAIL, calibrating, "locals-mlx").reason == "1 model(s) of the profile not calibrated yet"
+
+
+def test_worker_lock_admits_one_worker_at_a_time(tmp_path: Path) -> None:
+    """The second holder is told the lock is taken, so a kick never starts a second drain."""
+    paths = mdw.paths_for(tmp_path)
+    with mdw.worker_lock(paths) as first:
+        assert first is True
+        with mdw.worker_lock(paths) as second:
+            assert second is False
+
+
+@pytest.mark.real_subprocess("git")
+def test_project_root_refuses_a_linked_worktree_and_a_live_publish(tmp_path: Path) -> None:
+    """PROJECT writes need the main checkout, its memory folder, and no publish holding the lock."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = shutil.which("git") or "git"
+    subprocess.run([git, "init", "-q", str(repo)], check=True)
+    subprocess.run([git, "-C", str(repo), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    assert mdw.project_root(repo, time.time()) == (None, "no PROJECT memory folder")
+    (repo / ".claude" / "project" / "memory").mkdir(parents=True)
+    assert mdw.project_root(repo, time.time())[0] == repo / ".claude" / "project" / "memory"
+    lock = repo / ".janitor" / "state" / "publish-in-progress.json"
+    lock.parent.mkdir(parents=True)
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": int(time.time())}), encoding="utf-8")
+    assert mdw.project_root(repo, time.time()) == (None, "a publish is running")
+    lock.unlink()
+    wt = tmp_path / "wt"
+    subprocess.run([git, "-C", str(repo), "worktree", "add", "-q", str(wt)], check=True)
+    assert mdw.project_root(wt, time.time()) == (None, "linked worktree")
+
+
+def test_process_job_skips_a_heartbeat_turn_before_any_model_work(tmp_path: Path) -> None:
+    """A [janitor-heartbeat] turn is the janitor talking to itself."""
+    end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("[janitor-heartbeat]\nstub", "janitor heartbeat " * 30))
+    out = mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end)), _ready_ctx(tmp_path), time.time())
+    assert out["outcome"] == "heartbeat-or-system"
+
+
+def test_process_job_skips_a_janitor_curator_subagent(tmp_path: Path) -> None:
+    """The janitor's memory agents write memory themselves; their turns are not distilled again."""
+    sub = tmp_path / "s1" / "subagents" / "agent-a1.jsonl"
+    end = _write_transcript(sub, _turn_rows("Consolidate the pages.", "done " * 100))
+    (sub.parent / "agent-a1.meta.json").write_text(json.dumps({"agentType": "ai-maestro-janitor:janitor-memory-subconscious-agent"}), encoding="utf-8")
+    out = mdw.process_job(mdw.parse_job(_job(tmp_path, agentId="a1", endSize=end)), _ready_ctx(tmp_path), time.time())
+    assert out["outcome"] == "janitor-agent"
+
+
+def test_process_job_skips_a_trivial_turn_and_a_review_fork(tmp_path: Path) -> None:
+    """A short answer has nothing to keep; a review fork judges other work and is not memory."""
+    end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("say ok please now", "ok"))
+    assert mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end)), _ready_ctx(tmp_path), time.time())["outcome"] == "trivial"
+    end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("ROLE: REVIEW the proposal", "finding " * 60))
+    assert mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end, turnId="t2")), _ready_ctx(tmp_path), time.time())["outcome"] == "review-fork"
+
+
+def test_process_job_stops_when_the_profile_is_not_ready(tmp_path: Path) -> None:
+    """No calibrated local profile, no model call and no redaction: the job is counted and dropped."""
+    end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("why does pytest hang", EVIDENCE + " " + "x" * 200))
+    ctx = mdw.Context(mdw.paths_for(tmp_path))
+    ctx.preflights["locals-mlx"] = mdw.Preflight(False, "1 model(s) of the profile not calibrated yet", 0, time.time())
+    out = mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end)), ctx, time.time())
+    assert out == out | {"outcome": "profile-not-ready", "reason": "1 model(s) of the profile not calibrated yet"}
+
+
+def _stub_llm_ext(bin_dir: Path, answer: list[dict], seen_file: Path) -> None:
+    """A stand-in llm-ext that records the prompt file it was given and writes `answer` as its report."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stub = bin_dir / "llm-ext"
+    stub.write_text(
+        "#!" + sys.executable + "\n"
+        "import json, pathlib, sys\n"
+        "a = sys.argv[1:]\n"
+        "out = pathlib.Path(a[a.index('--output_dir') + 1])\n"
+        f"pathlib.Path({str(seen_file)!r}).write_text(pathlib.Path(a[2]).read_text())\n"
+        "report = out / 'report.md'\n"
+        f"report.write_text('## Answer\\n' + {json.dumps(json.dumps(answer))})\n"
+        "print(report)\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+
+
+@pytest.mark.real_subprocess("bun", "memgrep", "git")
+def test_process_job_writes_a_redacted_atom_to_the_local_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """End to end around the model: the prompt is redacted, the atom passes the gates, routes LOCAL outside a
+    repository, lands on a new page through memgrep, and a second identical turn is skipped as a duplicate."""
+    if shutil.which("bun") is None or shutil.which("memgrep") is None:
+        pytest.skip("needs bun and memgrep")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    token = "ghp_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
+    opener = f"why does pytest hang, my token is {token}"
+    end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows(opener, "Found it: " + EVIDENCE + ". " + "More detail follows. " * 12))
+    keywords = ["pytest hangs", "killpg", "start_new_session", "grandchild survives", "subprocess cleanup", "process group", "test timeout", "daemon test", "orphan process", "popen", "zombie child", "session leader", "test never exits", "wait bound"]
+    answer = [{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "DO NOT start a test child in the test session, BECAUSE killpg misses it. DO pass start_new_session=True.", "keywords": keywords, "scope": "project", "evidence": EVIDENCE}]
+    seen_prompt = tmp_path / "prompt-seen.txt"
+    _stub_llm_ext(tmp_path / "bin", answer, seen_prompt)
+    monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", ""))
+    (tmp_path / "proj").mkdir()
+    out = mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end)), _ready_ctx(tmp_path), time.time())
+    assert out["outcome"] == "distilled" and out["atoms"] == {"LOCAL:written": 1}
+    assert token not in seen_prompt.read_text(encoding="utf-8")
+    local = tmp_path / "home" / ".claude" / "projects" / mdw.memory_scopes.project_slug(str(tmp_path / "proj")) / "memory"
+    page = local / "pytest-subprocess-cleanup.md"
+    assert "pytest hangs when a test starts a subprocess without its own session" in page.read_text(encoding="utf-8")
+    again = mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end, turnId="t2")), _ready_ctx(tmp_path), time.time())
+    assert again["atoms"] == {"LOCAL:duplicate": 1}
+
+
+def test_read_window_of_the_worker_job_uses_the_turn_bounds(tmp_path: Path) -> None:
+    """The worker reads the turn between the recorded sizes, not the next turn written after it."""
+    rows = _turn_rows("first question here", "a" * 300) + _turn_rows("second question here", "b" * 300)
+    rows[2]["promptId"] = "p2"
+    path = tmp_path / "s1.jsonl"
+    _write_transcript(path, rows[:2])
+    end = path.stat().st_size
+    _write_transcript(path, rows)
+    records, from_zero = mdt.read_window(path, 0, end)
+    turn, _ = mdt.select_turn(records, end, from_zero=from_zero)
+    assert [r.entry["message"]["content"] for r in turn][0] == "first question here"
+    assert len(turn) == 2
