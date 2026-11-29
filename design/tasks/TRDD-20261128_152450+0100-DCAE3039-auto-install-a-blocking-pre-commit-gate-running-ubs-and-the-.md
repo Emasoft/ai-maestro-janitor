@@ -4,7 +4,7 @@ title: Auto-install a blocking pre-commit gate running UBS and the secret shield
 column: todo
 status: tasked
 created: 2026-11-28T15:24:50+0100
-updated: 2026-11-29T03:04:58+0100
+updated: 2026-11-29T05:20:57+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -29,7 +29,7 @@ To design: (1) where the auto-install runs (SessionStart per git repo, idempoten
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-29
 
-NEXT ACTION: build increment 1 (the standalone hook script and its installer) after the 3.10.0 release lands.
+NEXT ACTION: build increment 1 in worktree branch feat/precommit-gate-dcae3039 while 3.10.0 publishes: per-prompt detection, a background-agent repair, the gate (secret shield plus UBS on staged files), an allowlist, PATH set in the hook text, a machine-wide install lock; release it as the next version. Self-installing UBS, bun and the core is increment 2.
 
 OWNER, 2026-11-28 (verbatim, second message): "note that the armed or disarmed state of the janitor should not influence the pre-commit git hook. it must be installed independently, as an improvement to the project. the hook itself should install ubs or the secrets-shield core from github if the janitor plugin is not installed. complete autonomy. janitor plugin or not, once the hook is created it must stay and work by itself. if its dependencies are removed, it will reinstall it. if the user wants to remove the pre-commit hook, it should do it manually or asking claude to do it for him. this is also why the secrets-shield core is an independent library that any hook can install and import."
 
@@ -43,9 +43,15 @@ Design (decided 2026-11-28, from verified facts):
 - secrets-shield-core: fetched from GitHub at a pinned tag (v0.1.2 published 2026-11-28) and checked against a hash, cached outside the repo.
 - core.hooksPath: when set (husky, pre-commit, lefthook), the installer chains into the hooks folder git actually uses, never .git/hooks blindly.
 - False positives: UBS uses a ubs:ignore comment on the line; the secret scanner has no per-line ignore today, so the hook gets a reviewed allowlist file holding only path, kind and a hash, never the value. Owner: "fix all false-positives" — every finding the gate would block on in this repo is fixed or marked before the gate is switched on.
+OWNER, 2026-11-29 (verbatim, fourth message, refusing a manual install from the main session): "no, you must not do directly.. the janitor plugin of each project must do it.. you must update the janitor plugin, and reinstall it, and this event should automatically make all janitor plugins run "reload-plugins" (as this is a function of every janitor i told you to implement). then the janitor updated plugin will automatically detect the situation of the git hook and implement/fix what is necessary to enforce it, using a background subagent to do the changes without disturbing the main agent."
+Facts measured 2026-11-29: when a global core.hooksPath is set, one install there covers every repo without its own hooksPath; many repos set their own, so each project's janitor installs into the folder git uses for that repo, and a tracked hooks folder (git-hooks/, .githooks/) refuses the installer and needs a source edit by that project's own agent. No released version and no code at HEAD installs the gate automatically (the arm_prepare.py hit is a docstring). This repo already scans the index for secrets in git-hooks/prepare-commit-msg (TRDD-FNPDFZWU) and runs UBS as advisory in git-hooks/pre-commit.
+Trigger: /reload-plugins does not fire SessionStart and the heartbeat needs an armed session, so detection runs in a per-prompt hook (UserPromptSubmit), throttled by a stamp, independent of the arm state.
+Repair: a hook cannot spawn an agent, so it injects one instruction to spawn a background agent (ai-maestro-janitor:janitor-repair-agent; if that type is missing after a reload, the same prompt in a general-purpose agent) that runs the installer and triages findings; the main agent does nothing else.
+Safety before activation: the shared hooks folder turns the gate on for every repo at once, so the allowlist ships in the same release, the install takes a machine-wide lock, the hook text sets PATH (bun and ubs usually live in a Homebrew or user bin folder, absent from a minimal PATH), and the scanner's false-positive count on fixture-heavy repos (report-sanitizer, secrets-shield-core) is measured before the gate refuses there.
+When the shared hooks folder already holds a pre-commit hook from another tool or session, the installer chains it as pre-commit.pre-janitor, and the owner of that hook is told not to rewrite pre-commit in place.
 
 ## Acceptance
-- [ ] A SessionStart in a git repo without the hook installs it; a second start changes nothing.
+- [ ] In a running session (armed or not) of a git repo without the gate, the next prompt after the plugin update launches the background repair and the gate is installed; a later prompt changes nothing.
 - [ ] The installed hook works with the janitor plugin uninstalled and with the janitor disarmed.
 - [ ] With UBS, bun or the core deleted, the next commit reinstalls each from its pinned, hash-checked source.
 - [ ] A staged file with a real secret, or a UBS critical finding, blocks the commit; marking it (ubs:ignore, allowlist entry) lets it through.
