@@ -1,6 +1,6 @@
 ---
-prrd-version: 3.0
-updated: "2026-11-29T22:14:43+0100"
+prrd-version: 4.0
+updated: "2026-11-29T22:20:12+0100"
 project: ai-maestro-janitor
 project-id: ai-maestro-janitor
 canonical-source: design/requirements/PRRD.md
@@ -57,6 +57,7 @@ spec: `~/.claude/rules/prrd-design-rules.md`.
 - **G33.1** — jss example tools, compatibility — the owner's words of 2026-11-18, verbatim, said before G27.1-G32.1 were added: "before adding them to the golden rules make sure that to fix any error in the code (bash code must be 3.2 and 5.2 and zsh compatible, macos and linux both)"
 - **G34.1** — Every issue becomes a ticket or a TRDD — the owner's words of 2026-11-19, verbatim: "issues must be solved not just reported. every issue must become either a janitor ticket or a TRDD. the janitor must ensure that, enforce that, nudge that!"
 - **G35.1** — Janitor non-interference (owner, 2026-11-29, verbatim): "JANITOR RULE OF NOT INTERFERENCE: the janitor will never take decisions influencing the design or the development choices. but it can decide about dev ops and configuration issues, for the aim of ensuring that the project development choices are being followed and implemented without issues. the writing operations of the janitor will only be maintainance chores and formatting fixes, security or secrets redaction or quarantining, or at best updating dependencies or adding standard configuration entries in config files or applying predefined rulesets. no true new decision about a project design or development is made by the janitor, ever. Even when forced to fill a decision or design void, it will ask the main agent first via sendmessage."
+- **G36.1** — Scope of G35 (owner, 2026-11-29, verbatim): "note that, to be clear, that non interference rule applies to the actual janitor plugin and its machinery/subagents/background-agents, not to you, the main agent that is developing the janitor plugin. you are the main agent, so by definition your job is to take design and development decisions!"
 
 ## 🥈 SILVER — MANAGER-mutable (agents propose via COS)
 
