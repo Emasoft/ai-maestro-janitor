@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 import memory_distill_turn as mdt
 import pytest
@@ -53,7 +54,7 @@ def _write_transcript(path: Path, rows: list[dict]) -> int:
     return path.stat().st_size
 
 
-def _ready_ctx(tmp_path: Path) -> object:
+def _ready_ctx(tmp_path: Path) -> Any:
     ctx = mdw.Context(mdw.paths_for(tmp_path), names=("jdoe",))
     ctx.preflights["locals-mlx"] = mdw.Preflight(True, "ready", 12_000, time.time())
     return ctx
