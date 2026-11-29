@@ -143,6 +143,8 @@ BEFORE the merge — never inside it (why: Resources § Why backlink redirect is
 **Two indexes hold links; `MEMORY.md`'s pointer lines are the one `memgrep links` cannot
 see** — miss it and the merged note reads as MISSING (janitor#182).
 
+After the merge commits, and only if the step-5 check matched, redirect the `MEMORY.md` pointer lines with the command in [merge-protocol § Step 5](references/merge-protocol.md).
+
 Full procedure (the `memgrep links --from` invocations, holder-first ordering,
 prose-mention surfacing, `MEMORY.md` pointer repair) — read before executing:
 [merge-protocol § Step 5](references/merge-protocol.md).

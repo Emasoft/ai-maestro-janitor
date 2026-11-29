@@ -792,6 +792,41 @@ def redirect_memory_md_links(text: str, retired_slugs, survivor_slug: str) -> st
     return _MD_LINK_RE.sub(_swap, text)
 
 
+# WHY: `_MD_LINK_RE` cannot match a target with a `#fragment` or `?query` (those characters are
+# outside its class), so `redirect_memory_md_links` silently leaves such a link on the retired page.
+_MD_LINK_SKIPPED_RE = re.compile(r"\]\(\s*([A-Za-z0-9._/-]+\.md[#?][^)\s]*)\s*\)")
+
+
+def memory_md_link_targets(text: str, retired: str) -> list[str]:
+    """The raw targets of every MEMORY.md link `redirect_memory_md_links` rewrites for `retired`.
+
+    Same regex and same stem rule as the redirect (the last path segment minus `.md` equals the
+    slug), so a sub-path link (`sub/<retired>.md`) is listed too: the redirect rewrites it.
+    """
+    slug = (retired or "").strip()
+    if not slug:
+        return []
+    return [t for t in _MD_LINK_RE.findall(text or "") if t.rsplit("/", 1)[-1][: -len(".md")] == slug]
+
+
+def count_memory_md_links(text: str, retired: str) -> int:
+    """How many links `redirect_memory_md_links` rewrites for `retired` (one per link)."""
+    return len(memory_md_link_targets(text, retired))
+
+
+def skipped_memory_md_links(text: str, retired: str) -> list[str]:
+    """Targets of links to `retired` that carry a `#fragment` or `?query`: the redirect skips them."""
+    slug = (retired or "").strip()
+    if not slug:
+        return []
+    out: list[str] = []
+    for t in _MD_LINK_SKIPPED_RE.findall(text or ""):
+        stem = re.split(r"[#?]", t, maxsplit=1)[0].rsplit("/", 1)[-1][: -len(".md")]
+        if stem == slug:
+            out.append(t)
+    return out
+
+
 def no_dangling_memory_md_refs(
     memory_md_text: str, retired_slugs, survivor_slug: str | None = None
 ) -> tuple[bool, list[str]]:

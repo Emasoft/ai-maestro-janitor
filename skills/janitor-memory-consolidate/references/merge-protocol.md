@@ -249,8 +249,8 @@ janitor#145 lineage: a holder edit never rides inside the merge verb's two-page
 batch (`merge-mem-topic` touches exactly `--from` + `--into`; anything else is an
 UNVERIFIED write inside a verified one). So each step-5 holder is repointed with
 its OWN `reference-mem-topic` call, done BEFORE the merge even begins.
-(A step-5 holder here counts the harness index file `MEMORY.md` too, whenever
-it still points at a retired slug.)
+(`MEMORY.md` is NOT such a holder: the gate does not check it, so it is redirected AFTER
+the merge commits — see step 5, THE SECOND INDEX.)
 
 ```bash
 for holder in <holder-rel-paths...>; do
@@ -306,7 +306,8 @@ leaves a recoverable duplicate, never a loss) — **done**.
 
 - **SUCCESS** = the verb exited 0 (LOCAL/USER applied on disk;
   PROJECT, if enabled, staged-not-pushed). `memgrep reindex` if present (the index
-  is memgrep's — do NOT touch `MEMORY.md`). Report the one-line result.
+  is memgrep's). Then, only if the step-5 grep matched, redirect the `MEMORY.md` pointer
+  lines (step 5, THE SECOND INDEX); touch nothing else in `MEMORY.md`. Report the one-line result.
 - **Gate refusal** — nothing was written anywhere (gated before any commit). Read
   the printed reasons, fix at the source, and retry. **Bounded retry ≤ 3.** After 3
   failures, mutate NOTHING, and surface a finding: `[janitor-memory] merge <A>+<B>
@@ -327,9 +328,11 @@ call, before the merge begins** (janitor#145 lineage — see step 6: a holder ed
 cannot ride along in the merge verb's two-page batch). Find the inbound links with `memgrep links
 --from` (`--from NOTE` = NOTE's *backlinks* — who points AT it):
 
+(In every command of this step, retype "$MEMDIR" and each REPLACE-WITH-… value as literal text: shell variables do not survive between Bash calls.)
+
 ```bash
-memgrep links --from "$A_SLUG" "$MEMDIR"   # pages linking [[A]]
-memgrep links --from "$B_SLUG" "$MEMDIR"   # pages linking [[B]]
+memgrep links --from "REPLACE-WITH-SLUG-OF-A" "$MEMDIR"   # pages linking [[A]]
+memgrep links --from "REPLACE-WITH-SLUG-OF-B" "$MEMDIR"   # pages linking [[B]]
 ```
 
 Note every holder page — you will repoint the link to the survivor `C` with that
@@ -343,25 +346,44 @@ Do not edit other scopes.
 
 **THE SECOND INDEX — `MEMORY.md` (janitor#182, mandatory).** `memgrep links` sees only the
 wikimem `[[wikilink]]` graph. The harness `MEMORY.md` at the scope root is a SEPARATE index with
-its own `- [Title](<page-slug>.md) — hook` lines, and a merge that deletes the retired page leaves
-its line pointing at a file that no longer exists. A future session follows it, finds nothing, and
-reads the note as **missing** rather than **merged** — the one outcome consolidation exists to
-prevent. Check it, and stage it whenever it points at a retired slug:
+its own `- [Title](<page-slug>.md) — hook` lines. `merge-mem-topic` does NOT delete the retired
+page: it leaves a tombstone ("Merged into [[survivor]]"), so right after the merge the `MEMORY.md`
+line points at the tombstone, not at a missing file. The redirect makes the index point straight
+at the survivor, and it becomes essential once a tombstone is pruned: the line would then point at
+a file that no longer exists, and a future session would read the note as **missing** rather than
+**merged** — the one outcome consolidation exists to prevent. Skip this step when the scope has
+no MEMORY.md (PROJECT scope usually has none; it lives in the LOCAL memory dir). For PROJECT scope
+a staged (not pushed) merge counts as committed for this step. Check it, and redirect it after the
+merge commits whenever it points at a retired slug:
 
 ```bash
-grep -n "](${B_SLUG}.md)" "$MEMDIR/MEMORY.md"   # and $A_SLUG if A is the one retiring
+grep -n "](REPLACE-WITH-RETIRED-SLUG.md)" "$MEMDIR/MEMORY.md"   # once per retired page: A, B, or both when C is a new page
 ```
 
-If it matches, redirect it in its OWN `--op repair` transaction — same as any
-other holder (step 6), never inside the merge transaction — and **redirect the
-target only**: `](retired.md)` → `](survivor.md)`, leaving the title and hook
-text byte-for-byte. This is a POINTER REPAIR, not curation: you are fixing a
-link your own deletion broke. It does not license editing, reordering, or
-pruning any other line in that file, which remains the harness's.
-`memory_edit_verify.redirect_memory_md_links()` performs exactly this rewrite, and
-`no_dangling_memory_md_refs()` is the matching check. (MEMORY.md is the harness's
-file, NOT a wikimem page — the memgrep-verbs-only rule does not forbid fixing a
-pointer here; it is the one sanctioned non-verb edit, and only in this redirect
+Run this check BEFORE the merge, to know whether a redirect is due. If it matches, the
+redirect runs AFTER `merge-mem-topic` has committed (step 9), never before it: the merge gate
+does not check `MEMORY.md`, so redirecting first would leave the retired note unindexed if the
+merge is then refused, and it would read as missing. (Wikilink holders are the opposite:
+the gate DOES check wikilinks, so they go first, step 6.) The survivor page must also exist
+before the index points at it; the command refuses (exit 2) when it does not.
+
+**Redirect the target only**: `](retired.md)` → `](survivor.md)`, leaving the title and hook
+text byte-for-byte. This is a POINTER REPAIR, not curation: you are fixing a link the merge
+broke. It does not license editing, reordering, or pruning any other line in that file, which
+remains the harness's.
+
+```bash
+uv run --script "${CLAUDE_PLUGIN_ROOT}/scripts/memory_md_redirect.py" "$MEMDIR/MEMORY.md" --retired "REPLACE-WITH-RETIRED-SLUG" --survivor "REPLACE-WITH-SURVIVOR-SLUG"
+```
+
+This is NOT part of a `memory_txn_cli.py ... --op repair` transaction and does not join one: it
+is a separate atomic write (tmp file + `os.replace`) made after the merge has committed. Add
+`--dry-run` to preview; it writes nothing. A real run exits 2 on an unedited `REPLACE-WITH-` value or a
+missing survivor page (a `--dry-run` only warns about the survivor). The survivor page must sit next to MEMORY.md. A real run then checks its own result with
+`no_dangling_memory_md_refs()` from `scripts/lib/memory_edit_verify.py`: it exits 3 and names
+each dangling reference if one remains, and otherwise prints `no dangling MEMORY.md references`.
+(MEMORY.md is the harness's file, NOT a wikimem page — the memgrep-verbs-only rule does not
+forbid fixing a pointer here; it is the one sanctioned non-verb edit, and only in this redirect
 shape.)
 
 ## No-third-page check (pre-merge)
