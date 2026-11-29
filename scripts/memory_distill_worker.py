@@ -323,11 +323,11 @@ def preflight(profile: str, cache: dict[str, Preflight], now: float) -> Prefligh
     else:
         try:
             detail = subprocess.run([llm, "settings", "profile", "--show", profile, "--quiet"], capture_output=True, text=True, timeout=60, check=False)
-            calib = subprocess.run([llm, "models", "calibration-status", "--quiet"], capture_output=True, text=True, timeout=60, check=False)
+            calibration = subprocess.run([llm, "models", "calibration-status", "--quiet"], capture_output=True, text=True, timeout=60, check=False)
         except (OSError, subprocess.TimeoutExpired):
             result = Preflight(False, "llm-ext did not answer the preflight")
         else:
-            result = judge_profile(detail.stdout, calib.stdout, profile)
+            result = judge_profile(detail.stdout, calibration.stdout, profile)
     result.checked_at = now
     cache[profile] = result
     return result

@@ -62,7 +62,7 @@ describe('pure rules', () => {
   test('a subagent transcript is derived from the main one, and a bad id gives none', () => {
     expect(subagentTranscript(MAIN, 's1', 'a1')).toBe(SUB)
     expect(subagentTranscript(MAIN, 's1', '../a1')).toBe(null)
-    expect(subagentTranscript('/x/notjsonl', 's1', 'a1')).toBe(null)
+    expect(subagentTranscript('/x/transcript.txt', 's1', 'a1')).toBe(null)
   })
   test('spool names sort oldest first and refuse an id that is not one path segment', () => {
     const a = spoolName(999, 't1') as string

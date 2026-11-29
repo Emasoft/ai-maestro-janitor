@@ -47,7 +47,7 @@ def test_branch_ids_match_only_cards_that_exist(tmp_path: Path) -> None:
     """A branch token of 8 characters names a card only when a card file has that id."""
     known = mtn.card_index([_card(tmp_path, "UDQLNMWP", "dev", "2026-11-01T10:00:00+0100")])
     assert mtn.branch_ids("feat/memory-mod-udqlnmwp", known) == ["UDQLNMWP"]
-    assert mtn.branch_ids("feat/abcdefgh-udqlnmwq", known) == []
+    assert mtn.branch_ids("feat/abcdefgh-other", known) == []
 
 
 def test_active_ids_take_work_columns_newest_updated_first(tmp_path: Path) -> None:

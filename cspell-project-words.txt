@@ -8,6 +8,7 @@ SECRETWORD
 SQBTMGYW
 STANDIN
 SUCC
+UDQLNMWP
 aaaaaaab
 aaaaaaac
 aaaabbbb
@@ -3960,6 +3961,7 @@ ucket
 ucount
 udfff
 udit
+udqlnmwp
 uest
 uffa
 ufrag
