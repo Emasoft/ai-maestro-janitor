@@ -2,6 +2,107 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.10.0] — 2026-11-29
+
+### Bug Fixes
+
+- **design-tracked:** Report old untracked cards, never stage them (TRDD-ZTNYD0Q1) (eb43ba2)
+- **ledger-to-card:** A human-only finding is never dispatched to a repair agent (T-0H7UCVTK) (342a939)
+- **credential-audit:** Gitignore only real secret files, never by name or wildcard (TRDD-EUANRSOU) (1385d4f)
+- **memory-librarian:** Count symlinked PROJECT pages as PROJECT, not USER (TRDD-M1TUVX22) (47ec07c)
+- **bg_launch:** Bound every git call and gate the binary override to pytest (TRDD-JM1U649N) (5a4595f)
+- **reports-purge:** Keep the routine seen-file trim receipt out of stdout (T-A6K0ZP8Y) (6e2c68f)
+- **secret-shield:** Devitalize source lines trufflehog reads as GitLab tokens (TRDD-030OUBEO) (e3f0db8)
+- **bg_launch:** Launch janitor background sessions with --dangerously-skip-permissions (TRDD-JM1U649N) (a88470c)
+- **ledger-to-card:** Route orphaned-resume-flag and trashcan-purge to the janitor (TRDD-JM1U649N) (336899e)
+- **secret-shield tests:** Grow instead of failing when a round times the big text under 2 ms (70719cd)
+- **ci-parity:** Clear bandit B607/B108 in bg_launch and add 19 cspell words (TRDD-JM1U649N) (4c94748)
+- **cspell:** Scope the new spelling exceptions instead of allowing them repo-wide (TRDD-5AFVXQKS, TRDD-UDQLNMWP, TRDD-X0M029N7, TRDD-3092LQ5N) (8e81337)
+
+### Documentation
+
+- 4K7V0GFW names a5b7027e as its implementation commit (TRDD-4K7V0GFW) (0b3bcc7)
+- Archive the cards of issues 365-368; 364 residual on OWH1R0M9 (TRDD-FQVEILVK) (fea8836)
+- Card 030OUBEO for one shared secrets-shield engine package (TRDD-030OUBEO) (5cc88f7)
+- Cards ZTNYD0Q1 and Y7Q6KESF for the card auto-stage and one-line atom split defects (588e950)
+- Card TU1XG4F5 for the red v3.9.9 Tests job, replacing ADIFHEC5 (TRDD-TU1XG4F5) (701b890)
+- TU1XG4F5 to todo; its blocker is a user decision, not a probe (TRDD-TU1XG4F5) (219bcb8)
+- Cards IRAZ965A (orphaned memory passes) and 3OJZYD3F (trddgrep author default) (TRDD-3OJZYD3F) (f5ff873)
+- Card EUANRSOU, the .env* gitignore rule untracks committed templates (TRDD-EUANRSOU) (fea28dc)
+- 030OUBEO phase decision, TypeScript core repo now and Rust gated (TRDD-030OUBEO) (2270983)
+- Card 6B7SA9VO from ticket T-E8DZWVDN, the Stop hook's inline OAuth beacon restamp (TRDD-6B7SA9VO) (0dd28cd)
+- Card JM1U649N, the janitor works tickets and chores in background sessions (TRDD-JM1U649N) (f781b75)
+- JM1U649N records two owner orders on janitor scope (TRDD-JM1U649N) (4cfc7f0)
+- M1TUVX22 corrects the mechanism stated in commit 47ec07c9 (TRDD-M1TUVX22) (e11db71)
+- JM1U649N design decisions from the constraint research (TRDD-JM1U649N) (bb02bcb)
+- JM1U649N probe results and review corrections (TRDD-JM1U649N) (f1d25a2)
+- JM1U649N records increment 1 commit and the launcher stop check (TRDD-JM1U649N) (3699c27)
+- JM1U649N adds the missing ticket-open verb as an increment (TRDD-JM1U649N) (35f6949)
+- JM1U649N corrects the ticket-open gap and qualifies the inc1 test count (TRDD-JM1U649N) (dd5e380)
+- JM1U649N verifies the open_ticket domain gate and the open question it raises (TRDD-JM1U649N) (a5312cb)
+- JM1U649N records increment 2, its unmeasured points and an accepted risk (TRDD-JM1U649N) (4df1952)
+- JM1U649N records 5a4595f17 and withdraws the accepted-risk note (TRDD-JM1U649N) (95b49f4)
+- JM1U649N records the live launch measurement (TRDD-JM1U649N) (25805d5)
+- JM1U649N qualifies the live-launch measurement (TRDD-JM1U649N) (8eba70a)
+- JM1U649N gates daemon wiring on the released guard (TRDD-JM1U649N) (e4f6375)
+- JM1U649N decides the ticket-open boundary (TRDD-JM1U649N) (8781eeb)
+- Add TRDD-A892GZLP, the repo gitignore hides reports/ (TRDD-A892GZLP) (b3e6ec1)
+- JM1U649N verifies the probe plugin root and frames decision 8 as a vetoable reading (TRDD-JM1U649N) (ef05255)
+- JM1U649N records increment 3 and refines decision 8 (TRDD-JM1U649N) (6145d32)
+- **bg_launch:** Record the measured session states in the cap comment (TRDD-JM1U649N) (20f195e)
+- JM1U649N records that finished sessions stay listed for 30+ min (TRDD-JM1U649N) (a5652b7)
+- Add TRDD-AEDUJQCT, ledger-to-card carding routine daily advisories (T-A6K0ZP8Y) (a9c6eea)
+- Record e3f0db83e on 030OUBEO and the git-writer clash on JM1U649N (TRDD-JM1U649N) (d459eec)
+- JM1U649N records the owner order to launch background sessions with --dangerously-skip-permissions (TRDD-JM1U649N) (f2365d8)
+- Add TRDD-A8MKURHM, janitor asks the user to restore bypassPermissions (TRDD-A8MKURHM) (f30bdb2)
+- Record decision-7 findings on JM1U649N, move A8MKURHM to design (TRDD-JM1U649N) (e44d91c)
+- Track the six ledger-made proposals with a main-agent triage (TRDD-JM1U649N) (a416ea9)
+- Add TRDD-3092LQ5N, janitor-agent tool overrides subagent frontmatter per launch (TRDD-3092LQ5N) (4d6474d)
+- Record the stash evaluation and archive on 7KRS0ESP (TRDD-7KRS0ESP) (57f2bdf)
+- Record janitor-agent design answers and ship conditions (TRDD-3092LQ5N) (04c773c)
+- Record the secrets-shield-core consumer contract on 030OUBEO (TRDD-030OUBEO) (d0ec0f7)
+- Add TRDD-5AFVXQKS, remove the janitor compaction and cache-expiry machinery (TRDD-5AFVXQKS) (5247b4a)
+- Add TRDD-UDQLNMWP, per-turn memory extraction mod with a local model (TRDD-UDQLNMWP) (335a358)
+- UDQLNMWP waits on 5AFVXQKS in a field the board reads (TRDD-UDQLNMWP) (141f13d)
+- UDQLNMWP reads the last turn from the session transcript when the mod event lacks it (TRDD-UDQLNMWP) (acbfd50)
+- UDQLNMWP passes the redacted last turn inside the llm-ext prompt (TRDD-UDQLNMWP) (a902aba)
+- UDQLNMWP filters the turn with quicksilver techniques before the model sees it (TRDD-UDQLNMWP) (6faca8d)
+- UDQLNMWP separates the quicksilver techniques from in-text redaction (TRDD-UDQLNMWP) (2790c81)
+- Record the compaction-removal decisions and increments (TRDD-5AFVXQKS) (631215c)
+- Record step A1 and the server-lane check on 5AFVXQKS (TRDD-5AFVXQKS) (ffdf601)
+- Add TRDD-X0M029N7, recognise the _localscope.md LOCAL suffix (TRDD-X0M029N7) (407ac96)
+- Decide the secrets-shield-core install mechanism on 030OUBEO (TRDD-030OUBEO) (3942e02)
+- Track three ledger-made proposals (TRDD-2PFLWPW0, TRDD-HOA31CUR, TRDD-WQZQ0BK0) (4f09ed5)
+- Add TRDD-DCAE3039, record step C and the early release on 5AFVXQKS (TRDD-DCAE3039, TRDD-5AFVXQKS) (e7d9e5f)
+- **readme:** Drop the removed compaction watchdog, skills and options (TRDD-5AFVXQKS) (268acd0)
+- Record the owner's pre-commit gate orders, design and acceptance on DCAE3039 (TRDD-DCAE3039) (64dbde5)
+- Track three ledger-made proposals written during the release run (TRDD-JB4OTL7G, TRDD-SIP9I1MR, TRDD-VE90HJKH) (37d5707)
+
+### Features
+
+- **janitor:** JANITOR_BG_SESSION guard for janitor-launched background sessions (TRDD-JM1U649N) (6cfef2f)
+- **janitor:** Launcher library for janitor background sessions (TRDD-JM1U649N) (55d2392)
+- **tickets:** Ticket_cli.py open lets a main agent hand a janitor-tooling fault to the janitor (TRDD-JM1U649N) (3b0fea1)
+- **janitor-agent:** Harness tool that sets any subagent field per launch, unwired (TRDD-3092LQ5N) (1c0ca16)
+
+### Miscellaneous Tasks
+
+- Install pinned trufflehog in the Tests job (TRDD-TU1XG4F5) (765f3c6)
+- **daemon:** Mark two UBS secret-compare false positives (TRDD-5AFVXQKS) (8d2d350)
+- Mark three UBS secret-compare false positives in the nudge dedupe (TRDD-5AFVXQKS) (84b1bf1)
+- **cspell:** Allow SHASUMS, the name of bun's checksum file (TRDD-DCAE3039) (127b0a0)
+
+### Refactor
+
+- Unhook the janitor compaction, clear and cold-cache pieces, step A1 (TRDD-5AFVXQKS) (a98b073)
+- Remove the janitor compaction, clear and resume phases and guards, step A2 (TRDD-5AFVXQKS) (be224b3)
+- Move the keep-going owner-message reader to owner_message, step B (TRDD-5AFVXQKS) (fb4b716)
+- Delete the removed compaction, clear, resume and handoff code, step C (TRDD-5AFVXQKS) (a5bca98)
+
+### Testing
+
+- **ledger-to-card:** State the mapping rule in the docstring, not a history claim (TRDD-JM1U649N) (5deb1d1)
+- Fix the four suite breaks the compaction removal left (TRDD-5AFVXQKS) (3988938)
 ## [3.9.9] — 2026-11-20
 
 ### Bug Fixes
@@ -273,6 +374,7 @@ All notable changes to this project will be documented in this file.
 - **spell:** Allow the five words the 3.9.9 ci-preflight cspell probe reported (TRDD-BAQB9SYO) (1c7e521)
 - **cspell:** Add three escape fragments to the project word list (TRDD-SWQXCIOS) (1e155b8)
 - **secret-scan:** Exempt 15 fake fixture findings in the release range v3.9.8..HEAD (TRDD-FNPDFZWU) (306928a)
+- Bump version to 3.9.9 (4153503)
 
 ### Refactor
 

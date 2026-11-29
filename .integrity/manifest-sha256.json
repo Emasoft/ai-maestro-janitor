@@ -1,7 +1,7 @@
 {
   "files": {
     "CLAUDE.md": "6bf53c8d10c13dc726694876bc044e3b604cf57be162669d20771938a32efb79",
-    "README.md": "b8612926f6d388fda9065c6e4715c6127be5b15b56e24c5fc257037dfeff928a",
+    "README.md": "613decd4d7c1068c74b57264fae3998b915dd9b2956916000606f015a02550ad",
     "commands/janitor-memory-user-add.md": "7d9d059612ceff14768651d7d8fd089121792d20cb3fb32263a836c2ee9af7b5",
     "commands/janitor-memory-user-search.md": "6132cbf652db6496beb69e5225ddcea1151931166db1c8505d5352b56084e245",
     "commands/janitor-memory-user-share.md": "b47f2a66da18ed76d4e39fe3329983b70f2aae635a38bbf67d91e9263c14af25",
@@ -31,12 +31,10 @@
     "skills/janitor-autofix-on/SKILL.md": "88b9a7acefa228d2669d1cbefa04c184b2062dd1994e086d694ecc9547a042c3",
     "skills/janitor-branch-protection-setup/SKILL.md": "dcb511ae9b6e959ab4409185a25016978b6fa285ecc3e4783635214c4c8b80f7",
     "skills/janitor-capture-all-logins/SKILL.md": "4bcead789f27a47f706192b4cc4eaecd215efa46097ca4d2da31262a5ef1e6e8",
-    "skills/janitor-compact-context/SKILL.md": "9b00fa1f9a5bdb418aaf6cefa2b8a5b38fef61018fac07e503f7f0b581fb31ef",
-    "skills/janitor-credential-window-audit/SKILL.md": "27a39bee7ddbb9af92156558699f99fa9602199b508e082a883e4b3ee70efc9e",
+    "skills/janitor-credential-window-audit/SKILL.md": "698ed5091c06d869467b221916d0f908606d73d4362986314eb02fcf8181332f",
     "skills/janitor-dependabot-doctor/SKILL.md": "262659850d83e3b7aac9b4363187abbde0c155cec138328421af301529315b31",
     "skills/janitor-disarm/SKILL.md": "c95ccbea857ff55aee44831e22124297adcbfcc192d4d81e3ab07a7905c2d806",
     "skills/janitor-doctor/SKILL.md": "553b355bd208b89afc07e309097569f51816d5d59856fde81706a81b401c3e0e",
-    "skills/janitor-expand/SKILL.md": "26ffdeb7960d4635e7f525c1f46d30e5bf95eb828a3c7af066a6a4c9473b45e1",
     "skills/janitor-findings/SKILL.md": "b90d392270cd243b181d8147d70542ee290d2190f2096c1e4f6cf087c06b7105",
     "skills/janitor-fork-pr-cache-audit/SKILL.md": "b420101bb3cda9dd2880e75ccb38c1749d38ad2a7f7f2b0d14e60ea5e9111b9a",
     "skills/janitor-github-config-fix/SKILL.md": "841330434eb6c074f8f07d284a5d97e643d7f78bbfcd934b5a53090890db3f9a",
@@ -46,7 +44,6 @@
     "skills/janitor-global-arm/SKILL.md": "47ca890e1a30da0181fa758a9ae7072314af5c8d6f837b26e09c0fa579df2645",
     "skills/janitor-global-disarm/SKILL.md": "90fa04749c72560e6e512b1709d3e100f11460fd1b61ff2539b5fe36d99ffe18",
     "skills/janitor-global-reload-skills/SKILL.md": "82d2ec46a31083d9915a0946d18697a529d0278487c74c7b1cd0833553e01904",
-    "skills/janitor-handoff-and-clear/SKILL.md": "87913a5b018474eab482b751b5d272363db039b7ada2ac5fb6e24b61a6267dc5",
     "skills/janitor-identify-environment/SKILL.md": "8c39e1976fed5d19cb2b3192743e9f9d083c78c035d0d2786f776768ea831093",
     "skills/janitor-memory-atomize/SKILL.md": "53b2c18af55c77a97a7821ebec676fe109b181c5a285955b7cea1fd03d4c09bc",
     "skills/janitor-memory-bootstrap/SKILL.md": "e3352e64ac00f79d7f438fb7659f96263b4a23b7930f36a440d317702d00993f",
@@ -68,10 +65,10 @@
     "skills/janitor-plugin-upgrade/SKILL.md": "3ddb5c4d1ec6b8e19e9a7dfc0735a2729d50352c99ec398eab39cd050d16c303",
     "skills/janitor-project-cld-md-optimizer/SKILL.md": "cfd06596f348eacbb98891312d240eb7605913778c73d7e09a5fcceea7184b36",
     "skills/janitor-refresh-cc-logins/SKILL.md": "f426a1ca7acb6574b5fd09e11a8b7a6151d2415fbbdccbe5a5a7529cebfd12b6",
-    "skills/janitor-reload-plugins/SKILL.md": "c8f910add3be8fca5e8ec6be8b95a2a405cd8337e92a7a2e894dfa715cc6a809",
-    "skills/janitor-reload-skills/SKILL.md": "e7142df568bb4cfe84b5468333c1f02e4f69fc5b2d678ea05d050371cd1934ec",
+    "skills/janitor-reload-plugins/SKILL.md": "84ee25671ff466771346efe41b157df3445833082e2cca66f1e42170c75877b7",
+    "skills/janitor-reload-skills/SKILL.md": "780141351e810cdc9030479d29e38d3aff7fbf98f8682d8b317bec58bcacc0cb",
     "skills/janitor-repin-integrity/SKILL.md": "55dfbf9c17e4c470fa4c1c8b75cea648162187a01b1eaa60266e8dcaae4903c2",
-    "skills/janitor-resume/SKILL.md": "7f800f642214d7b3a6e5d6d69bf8b8958df0a81f579e0fb40caa95c45ce20ddb",
+    "skills/janitor-resume/SKILL.md": "d98dda27f5f24c0699d57ff9abc4755fcf50bfa659f5627db3003e5b8519f5ef",
     "skills/janitor-rotate-account-to/SKILL.md": "fff6df654c456a097a33230999f42a100e2be9b28799a8efccb46852f704fa77",
     "skills/janitor-safe-delete/SKILL.md": "fb62fffedfef9e167d65f5f9249942876eb73710ae48974fe26372820f2f3d2a",
     "skills/janitor-secrets-shield-scan/SKILL.md": "1c3e2e1da6b1bf2acfd711594200fce8e64edb8090623a835ea5e1b6fd073ad1",
@@ -82,8 +79,7 @@
     "skills/janitor-support-tickets/SKILL.md": "808ada9c1ae0eff12d5a4f3b17d50c8eeb1ad6833016ab9ddc6fafaa4784b0e4",
     "skills/janitor-support-work-ticket/SKILL.md": "48b7cea9366ca685fde71994b60d81504fc395f1cd715127ed8310f8751dbe0a",
     "skills/janitor-token-attribution/SKILL.md": "537ef47e2ac619dbaac260463ade7b198beb08df6170f142e20a765390e5a820",
-    "skills/janitor-token-report/SKILL.md": "b47e2d95dfbd386d4b41af373324c12082b9a0094f2a09cd999bfa76565f5847",
-    "skills/janitor-write-handoff/SKILL.md": "7d9bac18bb0ccbfca41704976ef965d69e4c71eb8ebbfe7f84156020aa23c57c"
+    "skills/janitor-token-report/SKILL.md": "e715a73e0144041b0391470d4865f12fef738a34e564790e1f3bd1503f8bac33"
   },
   "version": 1
 }
