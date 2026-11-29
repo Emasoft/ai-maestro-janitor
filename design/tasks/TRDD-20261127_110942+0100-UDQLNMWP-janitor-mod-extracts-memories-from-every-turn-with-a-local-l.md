@@ -4,7 +4,7 @@ title: Janitor mod extracts memories from every turn with a local llm-ext model 
 column: backburner
 status: tasked
 created: 2026-11-27T11:09:42+0100
-updated: 2026-11-27T11:32:38+0100
+updated: 2026-11-29T03:53:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -54,3 +54,7 @@ Owner (verbatim): "Correction: just using the llm-ext is not enough, because the
 Owner (verbatim): "the last turn must be passed to the llm-ext as part of the prompt to a local model profile, with the instructions on how to distill the memories out of the transcript." Requirement: the mod builds one llm-ext request to a local model profile whose prompt holds the distillation instructions plus the last turn text (from the mod event, or parsed from the transcript JSONL when the event lacks it); the redaction of secrets (design question 1) applies to that text before it is put in the prompt, whichever source it came from. The subagent transcript layout is the owner requirement still to be measured (design question 6), not a known fact.
 Owner (verbatim): "one smart thing would be to pass the last turn transcript through a filter that will remove useless or redundant parts, like a skill like quicksilver would do. You should examine how quicksilver works and apply the same techniques to the mod." Requirement: before the turn goes into the llm-ext prompt, a filter drops useless and redundant parts. The mods agent reads quicksilver (~/.claude/skills/quicksilver/scripts/qs.mjs and its SKILL.md) and reuses its techniques: collapsing repeated lines that differ only in numbers or ids into one pattern with its line numbers, splitting long items into overlapping chunks at line ends, skipping binary and secret-like content, and per-chunk keep-or-drop judgments. Constraint: quicksilver sends text to a remote decision model (Jev); this mod must keep the turn on the machine, so any model judgment in the filter uses the local profile, and the deterministic steps run first.
 Precision on the filter requirement: the technique list is per the quicksilver SKILL.md, to be checked against qs.mjs by the mods agent. Quicksilver skips secret-like FILES by name and does not scan content, so removing secret values inside the turn text is the separate redaction requirement (design question 1), not a quicksilver technique.
+
+## Owner decision 2026-11-29
+
+Owner (verbatim, 2026-11-29, relayed by the coordinator in answer to "Tell me if you want it on by default"): "yes. you can ask the advisor for possible improvements to the dedign of the mod (but carefully evaluate the advisor response, since the advisor is not the mods-expert-developer-agent, and does not have in depth knowledge of mods. ask the mods-expert to verify the advisor suggestion from a technical standpoint before implementing them)." Requirement: the mod is ON by default; the userConfig option stays so the owner can switch it off. Each advisor suggestion is verified against the mod docs, the generated types and probes before it is implemented.
