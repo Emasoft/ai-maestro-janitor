@@ -643,6 +643,14 @@ def test_a_minimal_path_commit_still_finds_python3_and_bun_and_scans(box: Box) -
     assert box.hook("install").returncode == 0
     minimal = {"HOME": str(box.home_dir), "PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": str(box.gitconfig), "GIT_CONFIG_NOSYSTEM": "1"}
     assert shutil.which("bun", path="/usr/bin:/bin") is None
+    # WHY the link: the hook puts /opt/homebrew/bin, /usr/local/bin and $HOME/.bun/bin in front of PATH. On a Linux CI
+    # runner setup-bun installs bun under the REAL home's .bun/bin, and this commit runs with the box's own HOME, so no
+    # prefix folder held bun (CI run 46294124337, TRDD-U10M95PQ). Linking it into the box home's .bun/bin, where bun's
+    # own installer puts it, keeps this test exercising the hook's PATH prefix on Linux instead of skipping it.
+    bun_link = box.home_dir / ".bun" / "bin" / "bun"
+    bun_link.parent.mkdir(parents=True, exist_ok=True)
+    bun_link.symlink_to(Path(tr.resolve_bun()).resolve(strict=True))
+    assert bun_link.resolve(strict=True).is_file() and os.access(bun_link, os.X_OK), bun_link
     _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
     before = box.commits()
     blocked = subprocess.run([exe("git"), "-C", str(box.repo), "commit", "-q", "-m", "c"], capture_output=True, text=True, timeout=TIMEOUT_S, env=minimal, check=False)
