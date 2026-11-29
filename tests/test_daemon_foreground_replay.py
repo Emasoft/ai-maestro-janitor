@@ -50,6 +50,7 @@ import os
 import re
 import sys
 import time
+import uuid
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -267,7 +268,12 @@ def _measure_machinery_overhead(
     cleared on entry and exit) so it writes nothing to the daemon.log the real assertions
     read, and leaves no last-run stamps or deferrals behind. The budget is lifted so every
     body dispatches, which makes this an upper bound on the real run (which may defer)."""
-    base = Path(os.environ["JANITOR_GLOBAL_STATE_DIR"]).parent / "overhead-calibration"
+    # Why a unique dir per call: two calls in one test (or a retry) would otherwise hit
+    # FileExistsError on the same calibration directory.
+    base = (
+        Path(os.environ["JANITOR_GLOBAL_STATE_DIR"]).parent
+        / f"overhead-calibration-{uuid.uuid4().hex}"
+    )
     gsd = base / "global-state"
     proj = base / "proj"
     gsd.mkdir(parents=True)
@@ -300,7 +306,8 @@ def _replay_and_assert(
     was deferred, and (d) elapsed wall time stays within `sum(scaled floor bodies) +
     scaled budget + max(scaled non-floor body)` — a floor task always runs in full,
     and at most one non-floor body is allowed to cross the budget and still run in
-    full — plus scheduling slack proportional to the bound itself."""
+    full — plus scheduling slack: 0.25 s + 10% of the bound + the measured dispatch
+    overhead x2, the overhead term capped at 1.0 s + 50% of the bound."""
     overhead = _measure_machinery_overhead(monkeypatch, pattern)  # separate state; before the replay
     tasks, scaled_budget, floor_sum, max_nonfloor, bodies = _build_replay_tasks(pattern, scale)
     monkeypatch.setattr(daemon, "_FOREGROUND_BUDGET_SEC", scaled_budget)
@@ -332,19 +339,25 @@ def _replay_and_assert(
         assert tick_idx < idx, f"oauth-rotator-tick must dispatch before '{name}' — {ctx}"
 
     bound = floor_sum + scaled_budget + max_nonfloor
-    # Why `+ 2 * overhead` (measured above, before the replay): the bound counts only the
-    # scaled bodies, but each replay also pays dispatch overhead (host-pressure probe,
-    # stamps, log writes) that is negligible on an idle host and large under load average
-    # 50-500 (observed 2.55 s elapsed vs bound 1.98 + 0.448 slack). The overhead is measured
-    # at the same load on the same machinery with bodies at 0 s; the factor 2 absorbs the
-    # load drifting between that measurement and the replay. A real regression (a body or
-    # the budget exceeded) still fails: it adds seconds, not the measured milliseconds.
-    epsilon = 0.25 + 0.10 * bound + 2 * overhead
+    # Why `+ min(2 * overhead, 1.0 + 0.5 * bound)` (overhead measured above, before the
+    # replay): the bound counts only the scaled bodies, but each replay also pays dispatch
+    # overhead (host-pressure probe, stamps, log writes) that is negligible on an idle host
+    # and large under load average 50-500 (observed 2.55 s elapsed vs bound 1.98 + 0.448
+    # slack). The overhead is measured at the same load on the same machinery with bodies
+    # at 0 s; the factor 2 absorbs the load drifting between that measurement and the
+    # replay. The term is CAPPED (1.0 s + half the bound): uncapped, a real dispatch-overhead
+    # regression would inflate `overhead` and be forgiven by its own measurement, so the
+    # test could never fail on it. A real regression (a body or the budget exceeded) still
+    # fails: it adds seconds, not the measured milliseconds. Consequence of the cap: the test
+    # tolerates MODERATE load only (limit about 4.4 s for the synthetic pattern, bound
+    # 1.98 s); at load average in the hundreds it can still fail, and the publish is run at
+    # moderate load.
+    epsilon = 0.25 + 0.10 * bound + min(2 * overhead, 1.0 + 0.5 * bound)
     assert elapsed <= bound + epsilon, (
         f"replayed pass took {elapsed:.3f}s > bound "
         f"floor_sum({floor_sum:.3f}) + budget({scaled_budget:.3f}) + "
         f"max_nonfloor({max_nonfloor:.3f}) = {bound:.3f} (+{epsilon:.3f}s slack, "
-        f"of which measured dispatch overhead {overhead:.3f}s x2) — {ctx}"
+        f"of which measured dispatch overhead {overhead:.3f}s x2, capped) — {ctx}"
     )
 
 
