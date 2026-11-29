@@ -29,17 +29,21 @@ Answer with ONLY a JSON array and nothing else. The answer for most turns is [].
 - "topic": a short kebab-case name of the subject, like "pytest-subprocess-cleanup"
 - "description": one sentence under 200 characters with the words a future reader would search with when the problem comes back (the symptom, the error text)
 - "body": the memory itself, under 800 characters; for a lesson use the form "DO NOT <x>, BECAUSE <why>. DO <y> instead."
-- "keywords": an array of 10 to 14 short search phrases, lower case
+- "keywords": an array of 14 to 18 different short search phrases, lower case: the symptom in plain words, the error text, the names involved
 - "scope": "local" for anything about this machine, this user or this setup; "project" for knowledge about the project code that any contributor could use; "user" for a lesson true in every project. When unsure, "local".
 - "evidence": a short passage copied EXACTLY, character for character, from the turn, that shows the memory is true
 
 Never copy secrets, tokens, passwords, user names, host names, e-mail addresses or paths under a home folder into any field."""
 
 MAX_ATOMS = 3
+# memgrep new-mem-atom refuses a --desc under 24 or over 200 characters, fewer than 10 keywords, and new-mem-topic
+# refuses a page description with fewer than 15 distinct ` / ` phrases (MEMGREP_MIN_PAGE_PHRASES; measured 2026-11-29).
+MIN_DESC = 24
 MAX_DESC = 200
+MIN_PAGE_PHRASES = 15
 MAX_BODY = 800
 MIN_KEYWORDS = 10
-MAX_KEYWORDS = 14
+MAX_KEYWORDS = 18
 MAX_KEYWORD_CHARS = 60
 MIN_EVIDENCE = 20
 SCOPES = ("local", "project", "user")
@@ -142,8 +146,8 @@ def validate(candidates: list[Any], turn_text: str) -> tuple[list[Atom], dict[st
         keywords = _keywords(candidate.get("keywords"))
         if not _TOPIC_RE.fullmatch(topic):
             drop("bad-topic")
-        elif len(description) > MAX_DESC:
-            drop("description-too-long")
+        elif not MIN_DESC <= len(description) <= MAX_DESC:
+            drop("description-length")
         elif len(body) > MAX_BODY:
             drop("body-too-long")
         elif scope not in SCOPES:
@@ -155,6 +159,21 @@ def validate(candidates: list[Any], turn_text: str) -> tuple[list[Atom], dict[st
         else:
             accepted.append(Atom(topic, description, body, tuple(_defang(k) for k in keywords), scope, evidence))
     return accepted, dropped
+
+
+def page_description(atom: Atom) -> str | None:
+    """The ` / `-joined description of a NEW page for `atom`, or None when the atom has too few distinct phrases.
+
+    A page description is the recall surface of every atom the page will hold, so memgrep wants at least
+    MIN_PAGE_PHRASES distinct phrasings. They are the atom's own words (its description, its topic, its keywords),
+    never padding: a phrase nobody would search with makes the page harder to find, not easier.
+    """
+    phrases: list[str] = []
+    for phrase in (atom.description, atom.topic.replace("-", " "), *atom.keywords):
+        clean = _norm(phrase.replace("/", " "))
+        if clean and clean.lower() not in {p.lower() for p in phrases}:
+            phrases.append(clean)
+    return " / ".join(phrases) if len(phrases) >= MIN_PAGE_PHRASES else None
 
 
 def private_hits(text: str, names: tuple[str, ...]) -> list[str]:

@@ -54,7 +54,23 @@ def test_validate_drops_a_candidate_whose_evidence_is_not_in_the_turn() -> None:
 def test_validate_drops_too_few_keywords_and_a_long_description() -> None:
     """memgrep refuses fewer than 10 keywords and a description over 200 chars, so neither is written."""
     atoms, dropped = mda.validate([_candidate(keywords=KEYWORDS[:9]), _candidate(description="x " * 120)], TURN)
-    assert atoms == [] and dropped == {"too-few-keywords": 1, "description-too-long": 1}
+    assert atoms == [] and dropped == {"too-few-keywords": 1, "description-length": 1}
+
+
+def test_validate_drops_a_description_too_short_to_triage() -> None:
+    """memgrep refuses a --desc under 24 characters (a label, not a triage surface)."""
+    atoms, dropped = mda.validate([_candidate(description="pytest hangs")], TURN)
+    assert atoms == [] and dropped == {"description-length": 1}
+
+
+def test_page_description_needs_fifteen_distinct_phrases_of_the_atom() -> None:
+    """A new page joins the atom's own phrases with ` / `; with fewer than 15 there is no new page."""
+    few = mda.validate([_candidate()], TURN)[0][0]
+    assert mda.page_description(few) is None
+    many = mda.validate([_candidate(keywords=KEYWORDS + ["zombie child", "session leader", "test never exits", "wait bound"])], TURN)[0][0]
+    text = mda.page_description(many)
+    assert text is not None and text.count(" / ") == 15
+    assert text.startswith(many.description + " / pytest subprocess cleanup / ")
 
 
 def test_validate_caps_the_number_of_atoms_per_turn() -> None:
