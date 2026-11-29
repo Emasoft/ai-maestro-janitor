@@ -131,6 +131,31 @@ def test_project_root_refuses_a_linked_worktree_and_a_live_publish(tmp_path: Pat
     assert mdw.project_root(wt, time.time()) == (None, "linked worktree")
 
 
+def test_process_job_drops_an_expired_turn_and_a_turn_already_seen(tmp_path: Path) -> None:
+    """A turn older than JOB_MAX_AGE_S is not distilled any more; a turn id in seen.json is not distilled twice."""
+    end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("why does pytest hang", "x" * 300))
+    ctx = _ready_ctx(tmp_path)
+    old = int((time.time() - mdw.JOB_MAX_AGE_S - 60) * 1000)
+    assert mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end, endedAt=old)), ctx, time.time())["outcome"] == "expired"
+    mdw.mark_seen(ctx.paths, "t1", time.time())
+    assert mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end)), ctx, time.time())["outcome"] == "seen"
+
+
+@pytest.mark.real_subprocess("memgrep")
+def test_recall_rows_never_offer_a_page_of_the_private_user_mem_store(tmp_path: Path) -> None:
+    """recall walks the LOCAL root recursively; a note under user-mem/ must never become a target page."""
+    memgrep = shutil.which("memgrep")
+    if memgrep is None:
+        pytest.skip("needs memgrep")
+    root = tmp_path / "memory"
+    (root / "user-mem").mkdir(parents=True)
+    note = "---\nname: zarvox\ndescription: \"zarvox flux compensator reset switch\"\nmetadata: {node_type: memory, type: feedback}\n---\npress it\n"
+    (root / "user-mem" / "zarvox.md").write_text(note, encoding="utf-8")
+    (root / "zarvox-public.md").write_text(note.replace("name: zarvox", "name: zarvox-public"), encoding="utf-8")
+    rows = mdw.recall_rows(memgrep, "LOCAL", root, "zarvox flux compensator reset switch")
+    assert rows and all("/user-mem/" not in page for _loc, page, _desc in rows)
+
+
 def test_process_job_skips_a_heartbeat_turn_before_any_model_work(tmp_path: Path) -> None:
     """A [janitor-heartbeat] turn is the janitor talking to itself."""
     end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows("[janitor-heartbeat]\nstub", "janitor heartbeat " * 30))
