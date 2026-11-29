@@ -170,6 +170,25 @@ def redact_texts(texts: list[str], *, homes: list[str] | None = None, timeout_s:
     return out
 
 
+def redact_texts_all(texts: list[str], *, homes: list[str] | None = None, timeout_s: float) -> list[str]:
+    """Every pass of the shield pipeline, then the JSON-escape pass; same order, same length, or raise RedactionUnavailable.
+
+    WHY two bridge ops (TRDD-UDQLNMWP): op "all" runs pipeline.ts redactAll (secrets, payment cards, email
+    addresses, home paths, in its own order); op "both" then reads each line that is JSON as JSON, so a secret
+    behind a JSON escape is hidden too. The memory distiller sends turn text to a model and writes memories that
+    may be pushed, so it needs every pass, which `redact_texts` (op "both" only) does not run.
+    """
+    bun = resolve_bun()
+    home_list = [str(Path.home())] if homes is None else homes
+    first = list(_bridge_results(bun, texts, home_list, timeout_s, op="all"))
+    if len(first) != len(texts):
+        raise RedactionUnavailable("redaction returned a different number of texts than it was given")
+    second = list(_bridge_results(bun, first, home_list, timeout_s, op="both"))
+    if len(second) != len(texts):
+        raise RedactionUnavailable("redaction returned a different number of texts than it was given")
+    return second
+
+
 def _copy_meta(src_stat: os.stat_result, homes: list[str]) -> dict[str, object]:
     """The metadata a copy is made under: source size and mtime, homes, bridge op and bridge code.
 
