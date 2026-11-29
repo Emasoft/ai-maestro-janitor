@@ -490,7 +490,7 @@ def test_an_old_claimed_record_with_no_completion_is_stale_and_expired(tmp_path)
     dispatch_id = "3333333333-cccccccc"
     payload = {
         "marker": "[janitor-memory-repair]", "intervention": "repair", "scope": "LOCAL",
-        "root": root, "stamped_at": old, "dispatch_id": dispatch_id,
+        "root": root, "stamped_at": old, "claimed_at": old, "dispatch_id": dispatch_id,
     }
     claimed = state_dir / f"{memory_dispatch_claim.CLAIMED_PREFIX}{dispatch_id}.json"
     claimed.write_text(json.dumps(payload), encoding="utf-8")
@@ -552,7 +552,7 @@ def test_an_old_claimed_record_with_a_finished_report_is_closed_not_expired(tmp_
     dispatch_id = "3333333333-cccccccc"
     payload = {
         "marker": "[janitor-memory-repair]", "intervention": "repair", "scope": "LOCAL",
-        "root": root, "stamped_at": old, "dispatch_id": dispatch_id,
+        "root": root, "stamped_at": old, "claimed_at": old, "dispatch_id": dispatch_id,
     }
     claimed = state_dir / f"{memory_dispatch_claim.CLAIMED_PREFIX}{dispatch_id}.json"
     claimed.write_text(json.dumps(payload), encoding="utf-8")

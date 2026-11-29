@@ -41,10 +41,7 @@ The simple-op skills (`janitor-memory-write` / `-update` / `-recall`) define the
 conventions main agents author by — read them to understand the corpus you steward
 (especially `skills/janitor-memory-write/references/wikimem-model.md`, the canonical data model).
 
-Your claim step's stdout also carries `CLAIM_ID=<id>` — `claim_one` records it to disk
-for you (janitor#242 review — a report-filename guess was unreliable), so the mandatory
-check-in below reads it back without needing this variable to survive into a later
-Bash call.
+Your claim step's stdout carries `CLAIM_ID=<id>`. Copy that value into the block below as `DISPATCH_ID` and pass `--dispatch-id "$DISPATCH_ID"` to every check-in, so each write lands on your own claim and never on another curator's (TRDD-GX5169YH).
 
 ## THE IRON RULES (every pass obeys all of them)
 
@@ -122,40 +119,26 @@ Do the WHOLE pass in your own context. Write the detailed report under
 `$MAIN_ROOT/reports_dev/janitor-memory-subconscious-agent/` (it carries memory-corpus state, so it is private; a report meant for `reports/` is run through `sanitize-reports <file>` first; the pre-commit hook also redacts staged `reports/` files with `sanitize-reports` and blocks the commit if it cannot). Return to your caller ONLY one
 line plus that report path — never page bodies, never the corpus.
 
-Run this block and use the path it PRINTS, verbatim. You fill in two WORDS (`PASS`,
-`SLUG`); you never type the timestamp:
+Run this block and use the path it PRINTS, verbatim. You fill in the words `PASS` and `SLUG`, and the literal `DISPATCH_ID`; you never type the timestamp:
 
 ```bash
-PASS=consolidate            # the pass you were launched for (matches your claim's "intervention") -- used both by the read-back below and the fallback
+PASS=consolidate            # the pass you were launched for (matches your claim's "intervention") -- used only by the fallback below
 SLUG=local                  # short subject for the filename — lowercase, e.g. your scope -- used only by the fallback below
+DISPATCH_ID=REPLACE-WITH-CLAIM_ID   # RETYPE the CLAIM_ID= value your claim step printed -- never guess it; every check-in below passes --dispatch-id "$DISPATCH_ID"
+if [[ ! "$DISPATCH_ID" =~ ^[0-9]+-[0-9a-f]{8}$ ]]; then echo "FATAL: set DISPATCH_ID to the CLAIM_ID value your claim step printed (<epoch digits>-<8 hex>)" >&2; exit 1; fi
 # RETYPE $STATE_DIR as your claim step's printed path -- shell vars set in an
 # earlier Bash call do not survive into this one. The path itself is READ BACK
 # from the claim record, never retyped by hand (a mistyped path used to abort
 # the pass with the claim left open, since a missing/garbled header match makes
 # the claim indistinguishable from an orphaned one -- janitor#242 follow-up).
-# || true: a miss must yield an empty path, not abort the block under set -e (the retry and fallback below handle it)
+# || true: a miss must yield an empty path, not abort the block under set -e (the fallback below handles it)
 REPORT_FILE="$(uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" \
-  report-path --state-dir "$STATE_DIR" --chore "$PASS" || true)"
-# Retry once WITHOUT --chore before falling back to create-and-paste: a
-# mistyped $PASS must not fork the report. `_resolve_claim` (memory_dispatch_claim.py)
-# fails CLOSED on ambiguity -- multiple in-flight claims for $STATE_DIR print a
-# diagnostic and return empty, never a guessed path -- so this retry either finds
-# the one true claim or falls through to the fallback exactly like the first
-# lookup would; it can never silently attribute the report to the wrong claim.
-# Gated on an EMPTY path alone, not on a missing header too: a non-empty
-# path with no dispatch_id= line is a skeleton-write defect, and re-querying
-# the same claim record returns the SAME path -- the retry cannot fix that,
-# only the create-and-paste fallback below can.
-if [ -z "$REPORT_FILE" ]; then
-  echo "report-path --chore $PASS found no in-flight claim; retrying without --chore" >&2
-  REPORT_FILE="$(uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" \
-    report-path --state-dir "$STATE_DIR" || true)"
-fi
+  report-path --state-dir "$STATE_DIR" --dispatch-id "$DISPATCH_ID" || true)"
 # Fallback (the write failed, or "report-path" found no in-flight claim to
-# read back even without --chore): create the file yourself -- this skips the
-# worktree resolution the primary path relies on, it is the LAST RESORT after
-# both read-backs above, not the one to harden -- and paste the two header
-# lines below verbatim as its first content lines.
+# read back): create the file yourself -- this skips the worktree resolution the
+# primary path relies on, it is the LAST RESORT after the read-back above, not the
+# one to harden -- and paste the two header lines below verbatim as its first
+# content lines.
 if [ -z "$REPORT_FILE" ] || ! grep -q 'dispatch_id=' "$REPORT_FILE" 2>/dev/null; then
   REPORT_FILE="${CLAUDE_PROJECT_DIR:-$PWD}/reports_dev/janitor-memory-subconscious-agent/$(date +%Y%m%d_%H%M%S%z)-$PASS-$SLUG.md"
   mkdir -p "$(dirname "$REPORT_FILE")"
@@ -173,10 +156,10 @@ grep -q 'dispatch_id=' "$REPORT_FILE" || { echo "FATAL: report header missing --
 echo "$REPORT_FILE"
 # Idempotent belt-and-braces: the claim step already recorded this path, this
 # just re-confirms it (and is the ONLY check-in needed after the fallback
-# above). No --chore/--scope: `set-report` resolves the one in-flight claim on
-# $STATE_DIR itself (janitor#242 MEMPASS-REPORT-MISSING).
+# above). The id binds the write to this pass's own claim (TRDD-GX5169YH):
+# set-report refuses rather than guess one.
 uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" \
-  set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
+  set-report --state-dir "$STATE_DIR" --dispatch-id "$DISPATCH_ID" "$REPORT_FILE"
 ```
 
 **Never compose that filename yourself** (janitor#248). A report was written with a
@@ -211,17 +194,10 @@ printf '<!-- janitor-outcome: %s -->\n' "$OUTCOME" >> "$REPORT_FILE"
 
 **MANDATORY next step — check your claim in** (never by report filename):
 `uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete
---state-dir "$STATE_DIR"` — RETYPE `$STATE_DIR` as your claim step's printed path (a fresh
-Bash call has no variables from an earlier one). No id, `--report`, `--chore`, or `--scope`
-needed: both the claim id and `$REPORT_FILE` are already recorded to disk, keyed by the
-single in-flight claim on `$STATE_DIR`. It closes the claim with that report path on the
-done record; the outcome marker you just wrote is read separately, by
+--state-dir "$STATE_DIR" --dispatch-id "$DISPATCH_ID"` — RETYPE `$STATE_DIR` and `$DISPATCH_ID` as the literals your claim step printed (a fresh Bash call has no variables from an earlier one). `--dispatch-id` names this pass's own claim, so the close cannot land on another curator's claim. No `--chore` or `--scope` is needed. It closes the claim with the report path the earlier `set-report` already recorded on it; the outcome marker you just wrote is read separately, by
 `report-to-trdd-drift`, not by this command.
 
-If the CLI refuses with `multiple in-flight claims present` (a second curator claimed a
-DIFFERENT chore/scope on this same `$STATE_DIR` before you completed), re-run naming yours:
-`complete --state-dir "$STATE_DIR" --chore <your chore> --scope <your scope>` — literals
-from your own claim step's output, never shell variables.
+If the CLI refuses, the id names no claim this pass can close (another curator's claim, a chore that does not match, or a mistyped id). Retry ONCE with the id corrected from your own `CLAIM_ID=` line, never without `--dispatch-id` and never with another curator's id (the refusal may list claims in flight, for diagnosis only). If the retry is refused too, report the refusal line and stop.
 
 **Only once that command has run do you return to your caller.** Your whole output is then
 one line plus `$REPORT_FILE`'s path — never page bodies, never the corpus.

@@ -1403,7 +1403,6 @@ def _suppress_stale_memory_markers(text: str, *, force: bool = False) -> str:
     """
     if not text or "[janitor-memory-" not in text:
         return text
-    import orphaned_memory_maint as omm
 
     state_dir = state.state_dir()
     now = int(time.time())
@@ -1448,7 +1447,8 @@ def _suppress_stale_memory_markers(text: str, *, force: bool = False) -> str:
             state_dir, chore, target_scope, target_root
         ):
             threshold = memory_dispatch_claim.claim_threshold_s(state_dir, _dispatch_id, payload, now=now)
-            age_s = omm.pending_age_s(payload, now=now)
+            # A claim ages from its claimed_at (or rename ctime), never from the pending stamp: janitor#385.
+            age_s = memory_dispatch_claim.claim_age_s(state_dir, _dispatch_id, payload, now=now)
             if age_s < threshold:
                 deferred_age_s = age_s
                 break

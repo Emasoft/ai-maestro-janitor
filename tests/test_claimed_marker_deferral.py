@@ -50,7 +50,7 @@ def _write_claimed(state_dir: Path, dispatch_id: str, chore: str, *, stamped_at:
     p.write_text(json.dumps({
         "marker": f"[janitor-memory-{chore}]", "intervention": chore,
         "scope": scope, "root": "/fake/project/memory", "stamped_at": stamped_at,
-        "dispatch_id": dispatch_id,
+        "claimed_at": stamped_at, "dispatch_id": dispatch_id,
     }), encoding="utf-8")
     return p
 
@@ -78,7 +78,7 @@ def test_marker_deferred_when_unexpired_claim_exists(tmp_path, monkeypatch):
         sd = state.state_dir()
         _write_claimed(sd, "100-abcd1234", CHORE, stamped_at=int(time.time()) - 100)
         out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert "[janitor-memory-split]\n" not in out
+        assert "[janitor-memory-split]" not in out.splitlines()
         assert "deferred" in out and "split claim is still in flight" in out
         assert "~1min" in out
     finally:
@@ -202,7 +202,8 @@ def _write_claimed_without_root(state_dir: Path, dispatch_id: str, chore: str, *
     p = state_dir / f"{mdc.CLAIMED_PREFIX}{dispatch_id}.json"
     p.write_text(json.dumps({
         "marker": f"[janitor-memory-{chore}]", "intervention": chore,
-        "scope": "PROJECT", "stamped_at": stamped_at, "dispatch_id": dispatch_id,
+        "scope": "PROJECT", "stamped_at": stamped_at, "claimed_at": stamped_at,
+        "dispatch_id": dispatch_id,
     }), encoding="utf-8")
     return p
 
@@ -245,7 +246,7 @@ def test_header_only_claim_under_six_hours_still_defers(tmp_path, monkeypatch):
         _write_report(tmp_path, "100-abcd1234")
         _write_pending(sd, "200-deadbeef", CHORE, stamped_at=now - 10)
         out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert "[janitor-memory-split]\n" not in out
+        assert "[janitor-memory-split]" not in out.splitlines()
         assert "deferred" in out
         assert (sd / f"{mdc.CLAIMED_PREFIX}100-abcd1234.json").exists()
     finally:
@@ -268,7 +269,7 @@ def test_seven_hour_claim_with_body_past_header_still_defers(tmp_path, monkeypat
         _write_report(tmp_path, "100-abcd1234", body="Pass in progress: 3 pages read.\n")
         _write_pending(sd, "200-deadbeef", CHORE, stamped_at=now - 10)
         out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert "[janitor-memory-split]\n" not in out
+        assert "[janitor-memory-split]" not in out.splitlines()
         assert "deferred" in out
         assert (sd / f"{mdc.CLAIMED_PREFIX}100-abcd1234.json").exists()
     finally:
@@ -288,7 +289,7 @@ def test_claim_without_root_still_defers_the_marker(tmp_path, monkeypatch):
         _write_claimed_without_root(sd, "100-abcd1234", CHORE, stamped_at=now - 100)
         _write_pending(sd, "200-deadbeef", CHORE, stamped_at=now - 50)
         out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert "[janitor-memory-split]\n" not in out
+        assert "[janitor-memory-split]" not in out.splitlines()
         assert "deferred" in out
     finally:
         _clear_state_cache()

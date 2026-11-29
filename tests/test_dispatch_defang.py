@@ -204,10 +204,11 @@ def test_marker_suppressed_when_claim_pool_is_empty(tmp_path, monkeypatch):
     try:
         sd = state.state_dir()
         _write_pending(sd, "100-abcd1234", "split")
-        claimed = mdc.claim_one(sd, "split")
+        # the claim time is the pending stamp (100), as claim_one records it for this fixture
+        claimed = mdc.claim_one(sd, "split", now=100)
         assert claimed is not None, "sanity: the dispatch really was claimed"
         out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert "[janitor-memory-split]" not in out, (
+        assert "[janitor-memory-split]" not in out.splitlines(), (
             "an already-claimed dispatch's marker must be suppressed"
         )
     finally:
@@ -271,7 +272,7 @@ def test_marker_suppression_records_one_ledger_finding_per_chore_per_day(tmp_pat
         state.state_dir().mkdir(parents=True, exist_ok=True)  # empty claim pool
         for _ in range(2):
             out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-            assert "[janitor-memory-split]" not in out
+            assert "[janitor-memory-split]" not in out.splitlines()
         entries, _size = findings_ledger._read_raw(None)  # noqa: SLF001 -- the /janitor-findings reader itself
         matches = [e for e in entries if e.get("code") == "MEMORY-MARKER-SUPPRESSED"]
         assert len(matches) == 1, "one record per chore per day — no duplicate on repeat suppression"

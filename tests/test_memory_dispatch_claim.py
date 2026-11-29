@@ -34,12 +34,13 @@ def _dispatch(sd: Path, epoch: int, intervention: str, scope: str = "LOCAL") -> 
 
 
 def _claimed(sd: Path, epoch: int, intervention: str, scope: str = "LOCAL") -> Path:
-    """A CLAIMED (not pending) per-dispatch record, for `expire_stale_claims` tests."""
+    """A CLAIMED (not pending) per-dispatch record, for `expire_stale_claims` tests. Written as
+    claim_one writes it: claimed_at is the claim time, here the same epoch as stamped_at."""
     p = sd / f"{mdc.CLAIMED_PREFIX}{epoch}-abcd1234.json"
     p.write_text(json.dumps({
         "marker": f"[janitor-memory-{intervention}]", "intervention": intervention,
         "scope": scope, "root": str(sd / f"{scope.lower()}-memory"), "stamped_at": epoch,
-        "dispatch_id": f"{epoch}-abcd1234",
+        "claimed_at": epoch, "dispatch_id": f"{epoch}-abcd1234",
     }), encoding="utf-8")
     return p
 
@@ -725,8 +726,9 @@ def test_claim_cli_prints_the_close_commands_but_peek_does_not(tmp_path):
     resolved = str(state_dir.resolve())
     assert f'complete --state-dir "{resolved}"' in proc.stdout, proc.stdout
     assert (
-        '(if complete exits 2 with "multiple claims in flight", add '
-        "--chore repair --scope LOCAL)" in proc.stdout
+        "(if complete exits 2, retry ONCE with the id corrected from your own CLAIM_ID= line above; "
+        "never without --dispatch-id and never another curator's id; if the retry is refused too, "
+        "report the refusal and stop)" in proc.stdout
     ), proc.stdout
 
     _dispatch(state_dir, 2_000_000, "repair")
@@ -1053,16 +1055,16 @@ def test_complete_fast_path_survives_a_prior_completed_chore(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# A claim `expire_stale_claims` already reclaimed is still completable (2026-09-15
-# review of 4a5d3434: a pass that reaches `complete` always closes cleanly, whichever
-# pool — CLAIMED or EXPIRED — its record currently sits in).
+# A claim `expire_stale_claims` already reclaimed is still completable when its dispatch
+# id is given, whichever pool (CLAIMED or EXPIRED) its record sits in (2026-09-15 review of
+# 4a5d3434). TRDD-GX5169YH D3: without an id, chore and scope no longer reach the EXPIRED pool.
 # ---------------------------------------------------------------------------
 
-def test_expired_claim_can_still_be_completed_via_explicit_flags(tmp_path, monkeypatch):
+def test_expired_claim_is_completed_when_its_dispatch_id_is_given(tmp_path, monkeypatch):
     """(d) claim expires (age exceeds cadence) -> explicit `set-report` still refuses
-    (it only ever targets a live CLAIMED record) but explicit `complete` succeeds
-    against the EXPIRED record, the done record is written, the expired record is
-    gone, and stderr notes the claim had already expired."""
+    (it only ever targets a live CLAIMED record) but `complete` given the dispatch id
+    of the record succeeds against the EXPIRED record (TRDD-GX5169YH D3): the done
+    record is written and the expired record is gone."""
     _fixed_cadence(monkeypatch)
     epoch = 1_000_000
     p = _claimed(tmp_path, epoch, "repair", scope="LOCAL")
@@ -1081,19 +1083,42 @@ def test_expired_claim_can_still_be_completed_via_explicit_flags(tmp_path, monke
 
     report = tmp_path / "report.md"
     report.write_text("notes\n", encoding="utf-8")
-    proc = _run_cli(["complete", "--state-dir", str(tmp_path), "--chore", "repair",
-                      "--scope", "LOCAL", "--report", str(report)])
+    proc = _run_cli(["complete", "--state-dir", str(tmp_path), "--dispatch-id", dead_id,
+                      "--chore", "repair", "--scope", "LOCAL", "--report", str(report)])
 
     assert proc.returncode == 0, proc.stderr
-    assert "had already expired — closing it anyway" in proc.stderr
     assert not expired_path.exists()
     done = tmp_path / f"{mdc.DONE_PREFIX}{dead_id}.json"
     assert done.is_file()
+    expected = f"memory_dispatch_claim: complete: dispatch {dead_id} had already expired; closing it by id"
+    assert expected in proc.stderr
+
+
+def test_expired_claim_is_not_completed_by_chore_and_scope_alone(tmp_path, monkeypatch):
+    """TRDD-GX5169YH D3: `complete` given only --chore/--scope no longer closes an
+    EXPIRED record, because that fallback could close the record of another pass ->
+    exit 2, and the EXPIRED record is still there."""
+    _fixed_cadence(monkeypatch)
+    epoch = 1_000_000
+    p = _claimed(tmp_path, epoch, "repair", scope="LOCAL")
+    dead_id = p.name[len(mdc.CLAIMED_PREFIX):-len(".json")]
+
+    mdc.expire_stale_claims(tmp_path, now=epoch + 30_000, max_age_s=0)
+    expired_path = tmp_path / f"{mdc.EXPIRED_PREFIX}{dead_id}.json"
+    assert expired_path.is_file()
+
+    report = tmp_path / "report.md"
+    report.write_text("notes\n", encoding="utf-8")
+    proc = _run_cli(["complete", "--state-dir", str(tmp_path), "--chore", "repair", "--scope", "LOCAL",
+                      "--report", str(report)])
+
+    assert proc.returncode == 2
+    assert expired_path.is_file()
+    assert not (tmp_path / f"{mdc.DONE_PREFIX}{dead_id}.json").exists()
 
 
 def test_expired_claim_argless_complete_still_exits_2(tmp_path, monkeypatch):
-    """(d) An argument-less `complete` never reaches into the EXPIRED pool — the
-    fallback is only for the explicit --chore/--scope form, so a claim that has
+    """(d, TRDD-GX5169YH D3) No id-less `complete` reaches the EXPIRED pool: a claim that has
     already expired stays a clean exit 2 for the plain arg-less call."""
     _fixed_cadence(monkeypatch)
     epoch = 1_000_000
