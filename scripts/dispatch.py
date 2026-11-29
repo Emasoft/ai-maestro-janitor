@@ -1242,25 +1242,28 @@ def _prune_old_drift_keys(name: str) -> None:
 # alone. A payload line is an ACTION CHANNEL line, exactly like the token it follows, never drift.
 _TICKET_PAYLOAD_RE = re.compile(r"T-[A-Z0-9]{8} · \S+")
 _TICKET_MARKER = "[janitor-ticket]"
+_RESUME_MARKER = "[janitor-resume]"
 _QUIET_MARKER = "[janitor-quiet]"
 
 
 def _action_payload_indexes(lines: list[str]) -> set[int]:
     """Indexes of the PAYLOAD lines of bare action tokens in `lines` (janitor#381, #377).
 
-    A payload line is a line after a bare `[janitor-<x>]` token line, up to the next token line.
-    `[janitor-ticket]` is narrower: only consecutive `T-XXXXXXXX · <agent>` lines count, so the
-    `[ticket] ... NEEDS A HUMAN` and proposal-reminder lines ticket-dispatch prints after them stay
-    ordinary drift. `[janitor-quiet]` and the `[janitor-memory-<chore>]` markers carry no payload
-    (a memory agent claims its assignment itself; the lines after one are the deferral notes
-    `_suppress_stale_memory_markers` prints, which stay ordinary drift)."""
+    Only two tokens carry payload lines. `[janitor-ticket]`: only the consecutive
+    `T-XXXXXXXX · <agent>` lines count, so the `[ticket] ... NEEDS A HUMAN` and proposal-reminder
+    lines ticket-dispatch prints after them stay ordinary drift. `[janitor-resume]`: every line up
+    to the next token line (the directive). EVERY other bare token (`[janitor-renew]`,
+    `[janitor-reload]`, `[janitor-reload-skills]`, `[janitor-self-disarm]`, `[janitor-quiet]`, every
+    `[janitor-memory-<chore>]`, any unknown token) carries NO payload: the lines after it are
+    ordinary drift and are filtered as such again (TRDD-7ZMQSXO6)."""
     out: set[int] = set()
     current: str | None = None
     for i, line in enumerate(lines):
         stripped = line.strip()
         if _RESERVED_MARKER_RE.fullmatch(stripped):
-            no_payload = stripped == _QUIET_MARKER or stripped.startswith("[janitor-memory-")
-            current = None if no_payload else stripped
+            # WHY (janitor#381 review): treating every token as payload-carrying exempted the
+            # drift after `[janitor-renew]` etc. from the unchanged-drift filter forever.
+            current = stripped if stripped in (_TICKET_MARKER, _RESUME_MARKER) else None
         elif not stripped or current is None:
             continue
         elif current == _TICKET_MARKER:
@@ -1314,6 +1317,12 @@ def _dedupe_drift_text(name: str, text: str) -> str:
     if not has_ticket_payload and any(k.strip() == _TICKET_MARKER for k in kept):
         kept = [k for k in kept if k.strip() != _TICKET_MARKER]
         state.log_line("dispatch", f"bare {_TICKET_MARKER} with no payload line not printed (detector {name!r})")
+        # WHY (janitor#381 review): dropping the token silently left the ticket recorded as
+        # dispatched with no agent started; one visible, non-token line tells the session.
+        kept.append(
+            "[ticket] a dispatch printed no ticket line; the ticket stays dispatched until the "
+            "stale reclaim (about 1 h) spends one of its attempts (janitor#381)"
+        )
     if any(
         _RESERVED_MARKER_RE.fullmatch(k.strip()) and k.strip() != _QUIET_MARKER for k in kept
     ):

@@ -31,8 +31,8 @@ def dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(tmp_path / "janitor-global-state"))
     monkeypatch.setenv("JANITOR_CONTROL_DIR", str(tmp_path / "janitor-control"))
     monkeypatch.setenv("HOME", str(tmp_path / "fake-home"))
-    for mod in ("dispatch", "global_state", "state"):
-        sys.modules.pop(mod, None)
+    for stale in ("dispatch", "global_state", "state"):
+        sys.modules.pop(stale, None)
     spec = importlib.util.spec_from_file_location(
         "janitor_dispatch_under_test_issue381", str(_PROJECT_ROOT / "scripts" / "dispatch.py")
     )
@@ -63,10 +63,35 @@ def test_ticket_payload_survives_next_to_repeating_drift(dispatch) -> None:
 
 
 def test_bare_ticket_token_without_payload_is_not_printed(dispatch) -> None:
-    """(b) A token that requires a payload is dropped when none remains, and marks no action."""
+    """(b) A token that requires a payload is dropped when none remains, and marks no action.
+
+    janitor#381 review: one visible non-token line says the dispatch printed no ticket line."""
     out = dispatch._dedupe_drift_text("ticket-dispatch", "[janitor-ticket]\n")
-    assert out == ""
+    assert out == (
+        "[ticket] a dispatch printed no ticket line; the ticket stays dispatched until the "
+        "stale reclaim (about 1 h) spends one of its attempts (janitor#381)\n"
+    )
+    assert "[janitor-ticket]" not in out
     assert dispatch._decision_fired is False
+
+
+def test_drift_after_a_payloadless_token_is_folded_again(dispatch) -> None:
+    """janitor#381 review: `[janitor-renew]` carries no payload, so unchanged drift after it folds."""
+    first_in = "[janitor-renew]\n[stale-task] idle for ~390min\n"
+    assert dispatch._dedupe_drift_text("stale-task", first_in) == first_in
+    second = dispatch._dedupe_drift_text(
+        "stale-task", "[janitor-renew]\n[stale-task] idle for ~371min\n"
+    )
+    assert second == (
+        "[janitor-renew]\n(1 drift line(s) unchanged since the last fire were not repeated)\n"
+    )
+
+
+def test_resume_directive_line_repeated_still_prints(dispatch) -> None:
+    """janitor#381 review: `[janitor-resume]` carries payload (the directive), never folded."""
+    out = "[janitor-resume]\nresume task X via SendMessage to agent-1\n"
+    assert dispatch._dedupe_drift_text("rate-limit", out) == out
+    assert dispatch._dedupe_drift_text("rate-limit", out) == out
 
 
 def test_action_token_suppresses_the_quiet_token(dispatch, capsys) -> None:
