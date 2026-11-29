@@ -1,7 +1,7 @@
 {
   "files": {
     "CLAUDE.md": "6bf53c8d10c13dc726694876bc044e3b604cf57be162669d20771938a32efb79",
-    "README.md": "613decd4d7c1068c74b57264fae3998b915dd9b2956916000606f015a02550ad",
+    "README.md": "1a3f3eebf1753b8a5ee4d5cd15ce68ea1deb043a73058a333d04b56f50ec6cd9",
     "commands/janitor-memory-user-add.md": "7d9d059612ceff14768651d7d8fd089121792d20cb3fb32263a836c2ee9af7b5",
     "commands/janitor-memory-user-search.md": "6132cbf652db6496beb69e5225ddcea1151931166db1c8505d5352b56084e245",
     "commands/janitor-memory-user-share.md": "b47f2a66da18ed76d4e39fe3329983b70f2aae635a38bbf67d91e9263c14af25",
@@ -51,7 +51,7 @@
     "skills/janitor-memory-consolidate/SKILL.md": "997bc0c9cbcdeef3496e4077b67553324d0eecfd17c770f6da632f754fc5de71",
     "skills/janitor-memory-enrich/SKILL.md": "e0f6307f35d6bce99c9c9d129424c0dc3bcd9e9f5e58105a7deab4ab86a54e96",
     "skills/janitor-memory-frequency/SKILL.md": "c4bd6a89c7cad54aad9528bd04bbb794625caccd5a855dce7d5f1c30e1fe7b5a",
-    "skills/janitor-memory-harvest/SKILL.md": "6ee810f302ce25bce68424f4b8f57515154a14394b52438a00f16031810f03a5",
+    "skills/janitor-memory-harvest/SKILL.md": "d90f30a9ddc839451d5aa6bf4248034fcec8ad1e0e10a41ecdc014bbfdf6a088",
     "skills/janitor-memory-recall/SKILL.md": "355a54dbb89e852b32e7beb4c9d9b771db108285197d892ae360d752c5034b8f",
     "skills/janitor-memory-record-recent/SKILL.md": "baeb4ea5ea03f69cf3500b9cf3c4a2b76fa7c08d1417ffa0326f3daed687d5ce",
     "skills/janitor-memory-relocate/SKILL.md": "b068ef8da0a52af75dd81f5b1f591b0fe11c3a97878063e76b2adeaeaafbcfa4",

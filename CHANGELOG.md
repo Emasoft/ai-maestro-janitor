@@ -2,6 +2,77 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.11.0] — 2026-11-29
+
+### Bug Fixes
+
+- **memory:** A merged-away tombstone is never a consolidate merge leaf (janitor ticket T-69GF2ZXV) (3c83bad)
+- **ci-parity:** Start git by resolved path in the gate code and add five spelling words (TRDD-DCAE3039, TRDD-V4DQJ1NV) (c221607)
+- **shield-hook:** Drop the os.environ PATH write that CPV flags as env injection (TRDD-DCAE3039) (61734be)
+- **memorize-nudge:** Do not count vendored files as project code (janitor#373) (7b491b0)
+- **dispatch:** Never fold an action token payload into unchanged drift (janitor#381, janitor#377) (26daae5)
+- **memory-harvest:** Skip detector reports with the shared is_note_file rule (janitor#378) (a6960ae)
+- **hook-timeout-scan:** Key HOOK-001 by hook command; foreign hooks go to the human (janitor#382) (79a3924)
+- **ledger-to-card:** Recent-only repeats, always-human codes, LOCAL cards (janitor#379, janitor#376) (bf2aa9d)
+- **trdd-common:** Make the LOCAL design root self-ignoring in every repo (janitor#376) (a1be904)
+- **dispatch:** Only ticket and resume tokens carry payload; show a dropped ticket token (janitor#381) (31e238d)
+- **hook-timeout-scan:** Read a janitor hook command in literal or expanded form (janitor#382) (f972dc4)
+- **publish:** Give CPV linters a budget that fits a loaded host; fix a pinned #381 fixture (6b926ad)
+- **types:** Satisfy mypy 1.19 narrowing in three places (no behaviour change) (d00b3ab)
+
+### Documentation
+
+- Record the CLAUDE.md queue left without a consumer by the compaction removal (TRDD-5AFVXQKS) (eb6b6e3)
+- Correct the CLAUDE.md queue finding, it failed to drain before 3.10.0 too (TRDD-5AFVXQKS) (bfa0d5f)
+- Add TRDD-PDN00SEB — LOCAL memgrep scope falls back to the raw cwd (janitor ticket T-LK6T8FXZ) (6b8d02e)
+- Card GitHub issues 371 and 372, which no TRDD tracked (TRDD-E30RUJM1, TRDD-TDDZB150) (2b389d8)
+- Record the owner's order that each janitor installs the gate itself, and the measured design facts (TRDD-DCAE3039) (8e5ebdd)
+- Spec increment 1 of the self-installing pre-commit gate (TRDD-DCAE3039) (3e679ac)
+- Record the review amendments to increment 1 of the gate (TRDD-DCAE3039) (a9ec9af)
+- Point increment 1 at the existing secret engine and allowlist (TRDD-DCAE3039) (6bfff26)
+- Card the janitor's failure to fix missing credential rules in .gitignore (TRDD-V4DQJ1NV) (ff0e91c)
+- Add TRDD-XUPFWQQI and TRDD-Y0OIE1WJ; move TRDD-0UVFDPQP to dev (c858ca6)
+- Add TRDD-H5XZFU8C, the janitor tracks every git worktree with its purpose and fate (127db3c)
+- **TRDD-H5XZFU8C:** A worktree removal is not recoverable; card back to design (a16af80)
+- **TRDD-H5XZFU8C:** Split the worktree card into five children; machine data stays LOCAL (d5acb09)
+- **TRDD-V4DQJ1NV:** Bump updated: on V4DQJ1NV and DCAE3039 for the generic measurement text (35adf51)
+- **TRDD-DCAE3039:** State the hook install facts generically, bump updated: (d41006b)
+- **TRDD-S6GX1DHN:** Settle the board before release 3.11.0 (0d559be)
+- **TRDD-FQVEILVK:** Re-column the remaining dev cards before release 3.11.0 (4e1a037)
+- Card the six open janitor issues that had no TRDD (janitor#380, #383, #385, #386, #388) (2bb5391)
+
+### Features
+
+- **precommit-gate:** Shield_hook ensure, UBS step and a hardened PATH in the gate (TRDD-DCAE3039) (598cb82)
+- **precommit-gate:** Per-prompt gate detection plus a privacy-scan fix for code receivers (TRDD-DCAE3039) (e49c6cf)
+- **gitignore:** The janitor adds missing credential ignore rules itself and reports gaps as HIGH (TRDD-V4DQJ1NV) (4f47764)
+
+### Miscellaneous Tasks
+
+- Fetch sanitize-reports from reports-sanitizer-plugin, not the old slug (janitor#384) (dbf3d5a)
+- **cspell:** Accept PGPASSWORD, TZIODQSG and payloadless (TRDD-FQVEILVK) (263a0e1)
+
+### Testing
+
+- **memory:** Regression tests for merged-away tombstones in consolidate (janitor ticket T-69GF2ZXV) (b89c7ab)
+- **ci-parity:** Start git by resolved path in the new gate tests (TRDD-DCAE3039, TRDD-V4DQJ1NV) (621e5dc)
+- **secret-shield:** Time the linearity harness in process CPU, not wall clock (f9cb7f6)
+- **daemon:** Bulk-lane due-pass test survives heavy load and a reaped child (0385163)
+- **daemon:** Foreground replay bound includes the measured dispatch overhead (669e5bf)
+- **memory-scopes:** Skip the harness-slug canary in a linked worktree (989eab3)
+- **daemon:** Prove the due pass never blocks on a bulk child with a call spy (fcbc761)
+- **daemon:** Cap the measured overhead term of the foreground replay bound (16f9594)
+- **memory-scopes:** Skip the slug canary only when a worktree has no harness dir (5c80685)
+- **precommit-ubs:** Give the real ubs end-to-end test its own 900 s timeout (87db02b)
+- **cli:** Fleet_status git-failure test checks its own precondition first (6a75652)
+- **issue376:** Mark the git helper nosec B607 (TRDD-FQVEILVK) (a7cda0a)
+
+### Merge
+
+- Self-installing pre-commit gate and the janitor's credential gitignore duty (TRDD-DCAE3039, TRDD-V4DQJ1NV) (6e6deba)
+- Fixes for janitor issues 373, 376-379, 381, 382 and 384 (60dbff2)
+- Review follow-ups for the janitor issue fixes (janitor#376, janitor#381) (6604f7f)
+- Release-gate fixes for a loaded host (shield timing, CPV budgets, load-fragile tests) (688dc5c)
 ## [3.10.0] — 2026-11-29
 
 ### Bug Fixes
@@ -91,6 +162,7 @@ All notable changes to this project will be documented in this file.
 - **daemon:** Mark two UBS secret-compare false positives (TRDD-5AFVXQKS) (8d2d350)
 - Mark three UBS secret-compare false positives in the nudge dedupe (TRDD-5AFVXQKS) (84b1bf1)
 - **cspell:** Allow SHASUMS, the name of bun's checksum file (TRDD-DCAE3039) (127b0a0)
+- Bump version to 3.10.0 (79121bb)
 
 ### Refactor
 
