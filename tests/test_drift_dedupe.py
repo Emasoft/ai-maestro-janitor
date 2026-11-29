@@ -107,6 +107,8 @@ def test_bare_marker_lines_are_never_suppressed(env_isolation: dict) -> None:
     """Action markers are the authorization channel, not a drift finding -- they must
     survive every repeat, unconditionally."""
     dispatch = _import_dispatch()
+    # pinned old behaviour (a payload-less ticket token printed) removed by janitor#381 decision (b).
+    payload = "[janitor-ticket]\nT-TZIODQSG · janitor-repair-agent\n"
     for _ in range(3):
-        out = dispatch._dedupe_drift_text("ticket-dispatch", "[janitor-ticket]\n")
-        assert out == "[janitor-ticket]\n"
+        out = dispatch._dedupe_drift_text("ticket-dispatch", payload)
+        assert out == payload

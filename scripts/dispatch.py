@@ -1235,6 +1235,43 @@ def _prune_old_drift_keys(name: str) -> None:
         if key.startswith(prefix) and not key.startswith(today):
             dedupe.emit_forget(seen_file, key)
 
+# janitor#381 / janitor#377: a `[janitor-ticket]` token printed with no `T-XXXXXXXX · <agent>` line,
+# while the ticket store already recorded the ticket as dispatched (no agent ever started). Cause: the
+# payload line of a repeated dispatch is byte-identical to the previous fire's, so the unchanged-drift
+# filter below folded it into "(N drift line(s) unchanged ... not repeated)" and the bare token printed
+# alone. A payload line is an ACTION CHANNEL line, exactly like the token it follows, never drift.
+_TICKET_PAYLOAD_RE = re.compile(r"T-[A-Z0-9]{8} · \S+")
+_TICKET_MARKER = "[janitor-ticket]"
+_QUIET_MARKER = "[janitor-quiet]"
+
+
+def _action_payload_indexes(lines: list[str]) -> set[int]:
+    """Indexes of the PAYLOAD lines of bare action tokens in `lines` (janitor#381, #377).
+
+    A payload line is a line after a bare `[janitor-<x>]` token line, up to the next token line.
+    `[janitor-ticket]` is narrower: only consecutive `T-XXXXXXXX · <agent>` lines count, so the
+    `[ticket] ... NEEDS A HUMAN` and proposal-reminder lines ticket-dispatch prints after them stay
+    ordinary drift. `[janitor-quiet]` and the `[janitor-memory-<chore>]` markers carry no payload
+    (a memory agent claims its assignment itself; the lines after one are the deferral notes
+    `_suppress_stale_memory_markers` prints, which stay ordinary drift)."""
+    out: set[int] = set()
+    current: str | None = None
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if _RESERVED_MARKER_RE.fullmatch(stripped):
+            no_payload = stripped == _QUIET_MARKER or stripped.startswith("[janitor-memory-")
+            current = None if no_payload else stripped
+        elif not stripped or current is None:
+            continue
+        elif current == _TICKET_MARKER:
+            if _TICKET_PAYLOAD_RE.fullmatch(stripped):
+                out.add(i)
+            else:
+                current = None
+        else:
+            out.add(i)
+    return out
+
 
 def _dedupe_drift_text(name: str, text: str) -> str:
     """Apply `_dedupe_drift_line` to every line of `text`, dropping suppressed repeats.
@@ -1244,14 +1281,25 @@ def _dedupe_drift_text(name: str, text: str) -> str:
     INCREASED versus the previous fire -- never at zero, never when a condition cleared
     (the count going down or staying flat says nothing new the reader needs). The
     previous count is read from and written to a per-detector state file so the
-    comparison survives across fires (TRDD-7ZMQSXO6)."""
+    comparison survives across fires (TRDD-7ZMQSXO6).
+
+    janitor#381 / #377: the payload lines of an action token bypass the filter (and are not
+    counted as suppressed), a `[janitor-ticket]` token left with no payload line is not printed
+    (a payload-less token gives the session nothing to act on), and any action token that is
+    printed marks the fire as acted so `_emit_quiet_if_idle` prints no `[janitor-quiet]`."""
+    global _decision_fired
     if not text:
         return text
     if name not in _SELF_DEDUPING_DETECTORS:
         _prune_old_drift_keys(name)
     kept: list[str] = []
     suppressed = 0
-    for line in text.splitlines():
+    in_lines = text.splitlines()
+    payload = _action_payload_indexes(in_lines)
+    for idx, line in enumerate(in_lines):
+        if idx in payload:
+            kept.append(line)
+            continue
         out_line = _dedupe_drift_line(name, line)
         if out_line is not None:
             kept.append(out_line)
@@ -1259,6 +1307,17 @@ def _dedupe_drift_text(name: str, text: str) -> str:
             _log_drift_printed(name, out_line)
         else:
             suppressed += 1
+    kept_payload = _action_payload_indexes(kept)
+    has_ticket_payload = any(
+        _TICKET_PAYLOAD_RE.fullmatch(kept[j].strip()) for j in kept_payload
+    )
+    if not has_ticket_payload and any(k.strip() == _TICKET_MARKER for k in kept):
+        kept = [k for k in kept if k.strip() != _TICKET_MARKER]
+        state.log_line("dispatch", f"bare {_TICKET_MARKER} with no payload line not printed (detector {name!r})")
+    if any(
+        _RESERVED_MARKER_RE.fullmatch(k.strip()) and k.strip() != _QUIET_MARKER for k in kept
+    ):
+        _decision_fired = True
     count_file = state.state_dir() / f"drift-lines-suppressed-count-{name}.txt"
     previous = state.read_int_state(count_file, 0)
     if suppressed > previous:
