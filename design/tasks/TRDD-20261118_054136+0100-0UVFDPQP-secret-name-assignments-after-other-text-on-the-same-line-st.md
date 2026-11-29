@@ -1,10 +1,10 @@
 ---
 trdd-id: 0UVFDPQP
 title: Secret-name assignments after other text on the same line stay visible in the shield core
-column: todo
+column: dev
 status: tasked
 created: 2026-11-18T05:41:36+0100
-updated: 2026-11-18T07:20:16+0100
+updated: 2026-11-29T12:40:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
