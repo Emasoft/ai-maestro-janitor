@@ -374,9 +374,8 @@ def _secret_scan(repo: Path) -> int:
     index-read `.janitor-secret-allow` list and the report text; a second copy of that logic and of the allow-list format would drift.
     0 clean, 1 a secret was found, 2 the scan could not run (also a refusal: a scan that did not run is not a clean scan).
     """
-    # The engine resolves bun with shutil.which on os.environ, so the hardened PATH goes into this (short-lived hook) process. GIT_INDEX_FILE
-    # stays: it is how the engine sees the temporary index of `git commit <path>` and `commit -a`.
-    os.environ["PATH"] = _tool_path()
+    # WHY no PATH write here: the installed hook text already exports the hardened PATH before this runs (hook_text), and
+    # transcript_redact.resolve_bun falls back to the standard bun locations; writing os.environ is flagged as env injection.
     try:
         res = scan_index(_toplevel(repo))
     except (ScannerError, transcript_redact.RedactionUnavailable) as exc:
