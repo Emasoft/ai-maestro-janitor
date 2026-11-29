@@ -407,3 +407,43 @@ Shape: a secret-name assignment after other text on its line: a CLI long flag wi
 Hidden instead: the same assignment as the whole line (password=<value>), and a JSON pair with the name as its key.
 Card: TRDD-0UVFDPQP
 Test: KNOWN DEFECT TRDD-0UVFDPQP assignment-after-text-on-the-same-line: a secret-name assignment after other text on the same line is not hidden, as the whole line it is
+
+## openssl-enc-k-value
+
+Reason: (d) open defect, planned on Emasoft/secrets-shield-core#7: the structural-context pass covers `openssl -k` (decision on janitor#383, step 3 of the fix). Visible today.
+Shape: `openssl enc -k <value>`, the password given as the argument of -k.
+Hidden instead: none recorded for this form.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION openssl-enc-k-value: a password given as the argument of openssl enc -k is not hidden
+
+## aws-configure-set-secret-key
+
+Reason: (d) open defect, planned on Emasoft/secrets-shield-core#7: `config set <secret-name> <value>` (aws, npm, yarn) is a structural context of the fix (decision on janitor#383, step 3). Visible today.
+Shape: `aws configure set aws_secret_access_key <value>`, the value after the secret name in a configure set command.
+Hidden instead: the same name with an equals sign, `aws_secret_access_key=<value>`, is hidden by the name gate (see standalone-aws-secret-40).
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION aws-configure-set-secret-key: a secret access key given after aws configure set aws_secret_access_key is not hidden
+
+## unlabeled-token-not-40-characters
+
+Reason: (d) open defect, planned on Emasoft/secrets-shield-core#7 as an opt-in rule set for unlabeled long tokens, run last, with the default output byte-identical (decision on janitor#383, step 4). Five probed tokens, none 40 characters long, visible today. Values not recorded here.
+Shape: five unlabeled tokens, with no name before them, whose length is not 40 characters.
+Hidden instead: none recorded for these tokens.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION unlabeled-token-not-40-characters: an unlabeled token of 32 characters with no name before it is not hidden
+
+## pgpassword-name
+
+Reason: (d) open defect, planned on Emasoft/secrets-shield-core#7: a name ending in password with no separator (PGPASSWORD) is a secret name (decision on janitor#383, step 1). Visible today, even as a whole line.
+Shape: the variable name `PGPASSWORD=<value>`, an assignment whose name is PGPASSWORD.
+Hidden instead: none found; the whole-line form is visible too.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION pgpassword-name: a PGPASSWORD assignment is not hidden, not even as a whole line
+
+## cookie-style-session-value
+
+Reason: (d) open defect, planned on Emasoft/secrets-shield-core#7: session is a secret name inside Cookie, Set-Cookie and curl -b values; a bare session=<value> line is hidden only for a long key-shaped value (decision on janitor#383, step 1). Visible today.
+Shape: the cookie-style pair `session=<value>`, with or without a Cookie header in front of it.
+Hidden instead: none found; the bare whole-line form and the Cookie header form are visible too.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION cookie-style-session-value: a session pair as a whole line, session=value, is not hidden
