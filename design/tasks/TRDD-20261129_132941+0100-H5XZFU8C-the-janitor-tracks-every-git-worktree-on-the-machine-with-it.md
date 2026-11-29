@@ -1,10 +1,10 @@
 ---
 trdd-id: H5XZFU8C
 title: The janitor tracks every git worktree on the machine with its purpose and fate and retires idle ones safely
-column: todo
+column: design
 status: tasked
 created: 2026-11-29T13:29:41+0100
-updated: 2026-11-29T13:32:12+0100
+updated: 2026-11-29T13:54:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -24,6 +24,7 @@ approval-datetime: 2026-11-29T13:29:41+0100
 ## Approval log
 
 - 2026-11-29T13:29:41+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T13:54:32+0100 — column → design. requirements under revision after review; destructive part needs owner approval
 
 ## Owner order
 
@@ -43,7 +44,7 @@ TRDD-0GZ5383A removed 32 worktrees of this repo by hand on 2026-11-19 and left 1
 
 1. Inventory: every linked worktree of every git repository the janitor sees on this machine, plus every worktree folder git no longer lists (orphans, inside or outside a repo), with size, branch, last commit, commits ahead of main, patch-equivalence in main, uncommitted count, lock, and whether a live process uses it.
 2. Purpose: record at creation who made the worktree, from which session, for which TRDD and why (a registry in the janitor DATA dir, fed by the hooks that see worktree creation and by the janitor own creators). A worktree with no record is unknown-purpose and is asked about.
-3. Fate: classify each as active, merge-pending, merged-clean, abandoned (no commit and no live session for N days) or unknown. Merged-clean: remove with plain git worktree remove (never --force; branch kept, so recoverable). Merge-pending: a merge card. Abandoned and unknown: listed for the owner with a one-line question. Uncommitted work is never deleted without the owner.
+3. Fate: classify each as active, merge-pending, merged-clean, abandoned (no commit and no live session for N days) or unknown. A removal is NOT recoverable by itself: plain git worktree remove keeps the branch but deletes every ignored file (reports_dev/, reports/, .claude/local/design/ LOCAL cards, .janitor/state, data copies), so no worktree is removed until the owner approves a retirement policy (review 2026-11-29). Merge-pending: a merge card. Abandoned and unknown: listed for the owner with a one-line question. Uncommitted work is never deleted without the owner.
 4. Fix the no-upstream skip in worktree-janitor.py (patch-equivalence in main is enough proof of merged).
 5. Report: one compact per-machine summary (count, GB, per class) on demand, and in the heartbeat only when an action is needed.
 Related: TRDD-0GZ5383A (one-off cleanup of this repo). Measurement: reports_dev/worktree-inventory/ (read-only inventory, 2026-11-29).
