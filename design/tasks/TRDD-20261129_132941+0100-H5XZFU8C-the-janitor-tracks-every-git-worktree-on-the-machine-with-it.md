@@ -56,7 +56,7 @@ Split on 2026-11-29 after two adversarial reviews: this card is the umbrella; th
 Superseded in the body: the removal of requirement 3 moves to child E and needs the owner; requirement 4 is child A, which also keeps the zero-ahead guard and drops the --force and branch-delete suggestion; the Why list also misses the origin/main dependency and the once-only emission (child A covers both).
 Measurement (read-only, 2026-11-29): a read-only inventory of one development machine found several hundred GB of linked worktrees, most of it regenerable build output; the per-machine numbers stay in LOCAL scope; the method is in child B.
 Related: TRDD-0GZ5383A (one-off cleanup of this repo, 13 worktrees left).
-NEXT ACTION: work child A; ask the owner the policy question of child E.
+NEXT ACTION: work child A; child E (TRDD-3Q2S97DT) holds the owner's rulings and a reviewed design, see its STATE.
 
 ## Acceptance
 
