@@ -613,9 +613,11 @@ def test_the_deferred_chores_come_back_ONE_PER_CALM_PASS(
     ran: list[str] = []
     tasks = []
     for name in ("chore-a", "chore-b", "chore-c"):
-        task = daemon.Task(name, 1, lambda n=name: ran.append(n))
+        # WHY 3600 and 7200 (TRDD-H8UK78H2): with a 1 s interval a chore released on one calm pass was due
+        # again on the next whenever the passes ran more than a second apart, as in the loaded release gate.
+        task = daemon.Task(name, 3600, lambda n=name: ran.append(n))
         task.last_run_path.parent.mkdir(parents=True, exist_ok=True)
-        task.last_run_path.write_text(str(int(time.time()) - 60), encoding="utf-8")
+        task.last_run_path.write_text(str(int(time.time()) - 7200), encoding="utf-8")
         assert task.is_due()
         tasks.append(task)
 
