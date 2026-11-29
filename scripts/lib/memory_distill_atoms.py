@@ -192,7 +192,10 @@ def route(atom: Atom, *, project_ok: bool, user_ok: bool, names: tuple[str, ...]
     """
     if atom.scope == "local":
         return "LOCAL", "model chose local"
-    text = "\n".join([atom.description, atom.body, *atom.keywords])
+    # WHY the topic and the evidence too: the topic becomes the file name and part of the description of a new
+    # page, and the evidence is quoted into the atom body (worker atom_body), so a home path, a user name or a
+    # shield marker in either would leave LOCAL with the atom (found by the adversarial review, 2026-11-29).
+    text = "\n".join([atom.topic, atom.description, atom.body, atom.evidence, *atom.keywords])
     hits = private_hits(text, names)
     if hits:
         return "LOCAL", "private: " + ", ".join(hits)

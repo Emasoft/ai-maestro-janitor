@@ -94,6 +94,16 @@ def test_route_keeps_a_private_memory_local_whatever_the_model_chose() -> None:
     assert mda.route(named, project_ok=True, user_ok=True, names=("jdoe",))[0] == "LOCAL"
 
 
+def test_route_checks_the_evidence_and_the_topic_too() -> None:
+    """The evidence is quoted into the page and the topic names the page file, so private data in either
+    pins the atom to LOCAL even when description, body and keywords are clean."""
+    turn = TURN + "\nASSISTANT: the lock sits at ~/.claude/state/x.lock and the jdoe runner holds it"
+    quoted = mda.validate([_candidate(evidence="the lock sits at ~/.claude/state/x.lock")], turn)[0][0]
+    assert mda.route(quoted, project_ok=True, user_ok=True, names=())[0] == "LOCAL"
+    named = mda.validate([_candidate(topic="jdoe-runner-lock")], turn)[0][0]
+    assert mda.route(named, project_ok=True, user_ok=True, names=("jdoe",))[0] == "LOCAL"
+
+
 def test_route_sends_a_clean_project_memory_to_project_only_when_the_root_is_writable() -> None:
     """PROJECT needs the caller's go-ahead (no live publish, not a linked worktree); else LOCAL."""
     atom = mda.validate([_candidate()], TURN)[0][0]
