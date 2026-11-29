@@ -434,7 +434,7 @@ def _atomic_replace(path: Path, text: str) -> None:
             old = os.stat(path).st_mode & 0o777
         except OSError:
             old = None
-        os.chmod(tmp, 0o644 if old in (None, 0o600) else old)
+        os.chmod(tmp, 0o644 if old is None or old == 0o600 else old)
         os.replace(tmp, path)
     except BaseException:
         try:

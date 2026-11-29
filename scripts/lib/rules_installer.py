@@ -205,7 +205,7 @@ def _publish_monotonic(src: Path, dst: Path, version: str) -> bool:
             old = os.stat(dst).st_mode & 0o777
         except OSError:
             old = None
-        os.chmod(tmp, 0o644 if old in (None, 0o600) else old)
+        os.chmod(tmp, 0o644 if old is None or old == 0o600 else old)
         os.replace(tmp, dst)
         return True
     except OSError:

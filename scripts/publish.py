@@ -1388,8 +1388,9 @@ def run_gate(root: Path) -> int:
         cprint(f"  {YELLOW}No remote ref found (first push?) — skipping personal-address lint.{NC}")
     else:
         known_cache: dict[str, frozenset[str]] = {}
+        known_ref: str = base_ref  # a plain str for the default below; mypy 1.19 keeps the Optional type of a narrowed name in a default
 
-        def _known_for(path: str, _ref: str = base_ref) -> frozenset[str]:
+        def _known_for(path: str, _ref: str = known_ref) -> frozenset[str]:
             if path not in known_cache:
                 known_cache[path] = frozenset(_base_ref_email_addresses(root, _ref, path))
             return known_cache[path]
