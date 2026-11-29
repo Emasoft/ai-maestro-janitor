@@ -423,6 +423,11 @@ def _memgrep(memgrep: str, args: list[str], scope: str, scope_root: Path, stdin:
     return subprocess.run([memgrep, *args], input=stdin, capture_output=True, text=True, timeout=120, check=False, cwd=scope_root, env=env)
 
 
+def private_page(page: str) -> bool:
+    """True for a page inside a user-mem/ folder, the owner's private store that no agent writes to."""
+    return "user-mem" in Path(page).parts
+
+
 def recall_rows(memgrep: str, scope: str, scope_root: Path, query: str) -> list[tuple[str, str, str]]:
     """(locator, page path, description) rows of `memgrep recall` in one scope root."""
     ran = _memgrep(memgrep, ["recall", query, str(scope_root), "--top", "8", "--no-notes"], scope, scope_root)
@@ -437,9 +442,10 @@ def recall_rows(memgrep: str, scope: str, scope_root: Path, query: str) -> list[
             page = where.stdout.strip().splitlines()[-1] if where.returncode == 0 and where.stdout.strip() else ""
         else:
             page = str(scope_root / f"{locator}.md")
-        # WHY user-mem is skipped: recall walks the LOCAL root recursively, and its user-mem/ folder is the
-        # owner's private store; a row there must never become the page an agent-written atom lands on.
-        if page and "/user-mem/" not in page:
+        # WHY user-mem is skipped although memgrep recall leaves it out today (measured 2026-11-29): it is the
+        # owner's private store, and a row there must never become the page an agent-written atom lands on,
+        # whatever a later memgrep returns.
+        if page and not private_page(page):
             rows.append((locator, page, description))
     return rows
 

@@ -154,6 +154,9 @@ def test_recall_rows_never_offer_a_page_of_the_private_user_mem_store(tmp_path: 
     (root / "zarvox-public.md").write_text(note.replace("name: zarvox", "name: zarvox-public"), encoding="utf-8")
     rows = mdw.recall_rows(memgrep, "LOCAL", root, "zarvox flux compensator reset switch")
     assert rows and all("/user-mem/" not in page for _loc, page, _desc in rows)
+    # The worker's own filter, for any memgrep that would return such a row.
+    assert mdw.private_page(str(root / "user-mem" / "zarvox.md")) is True
+    assert mdw.private_page(str(root / "zarvox-public.md")) is False
 
 
 def test_process_job_skips_a_heartbeat_turn_before_any_model_work(tmp_path: Path) -> None:

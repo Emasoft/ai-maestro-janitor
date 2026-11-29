@@ -50,8 +50,15 @@ def test_subagent_transcript_finds_the_direct_and_the_workflow_file(tmp_path: Pa
 
 
 def test_subagent_transcript_refuses_an_id_that_is_not_one_path_segment(tmp_path: Path) -> None:
-    """An id with a slash or dots could leave the subagents folder, so it is refused, not joined."""
-    assert mdt.subagent_transcript(tmp_path / "s1.jsonl", "s1", "../x") is None
+    """An id with a slash or dots could leave the subagents folder, so it is refused, not joined.
+
+    The escape target exists here, so a missing id check would return it instead of None.
+    """
+    (tmp_path / "s1" / "subagents" / "agent-x").mkdir(parents=True)
+    escape = tmp_path / "s1" / "evil.jsonl"
+    escape.write_text("", encoding="utf-8")
+    assert (tmp_path / "s1" / "subagents" / "agent-x/../../evil.jsonl").is_file()
+    assert mdt.subagent_transcript(tmp_path / "s1.jsonl", "s1", "x/../../evil") is None
     assert mdt.subagent_transcript(tmp_path / "s1.jsonl", "../s1", "a1") is None
 
 
@@ -64,11 +71,13 @@ def test_agent_type_reads_the_meta_file_beside_the_transcript(tmp_path: Path) ->
 
 
 def test_read_window_keeps_whole_lines_only(tmp_path: Path) -> None:
-    """A half-written last line is dropped and every kept record carries the offset its line starts at."""
+    """A last line with no newline yet is dropped, even when it already parses, and every kept record
+    carries the offset its line starts at. WHY even a parsable one: Claude Code ends every record with a
+    newline, so a line without it is still being written or was cut by the window end."""
     p = tmp_path / "t.jsonl"
     offsets = _write(p, [_user("p1", "one"), _assistant(_text("two"))])
     with p.open("ab") as fh:
-        fh.write(b"{\"type\": \"assistant\", \"mess")
+        fh.write(json.dumps(_assistant(_text("three"))).encode("utf-8"))
     records, from_zero = mdt.read_window(p, 0, p.stat().st_size)
     assert from_zero is True
     assert [r.offset for r in records] == offsets
