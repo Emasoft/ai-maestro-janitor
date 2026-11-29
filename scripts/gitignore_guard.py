@@ -35,6 +35,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 
 import gitignore_coverage as gc  # noqa: E402
+from exe_path import exe  # noqa: E402  # sibling in scripts/lib/ (bandit B607)
 
 BLOCK_BEGIN = "# >>> ai-maestro-janitor: credential ignore rules (TRDD-V4DQJ1NV) >>>"
 BLOCK_END = "# <<< ai-maestro-janitor: credential ignore rules (TRDD-V4DQJ1NV) <<<"
@@ -44,8 +45,9 @@ def _git_lines(root: Path, *args: str) -> list[str]:
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"  # read-only call: never contend for .git/index.lock (janitor#245)
     try:
+        # bandit B607: start git by resolved path, not by bare name.
         done = subprocess.run(
-            ["git", "-C", str(root), *args], capture_output=True, text=True, check=False, timeout=30, env=env,
+            [exe("git", env), "-C", str(root), *args], capture_output=True, text=True, check=False, timeout=30, env=env,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise gc.GitError(f"git {args[0]} could not run: {exc}") from exc

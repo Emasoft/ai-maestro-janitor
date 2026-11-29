@@ -139,7 +139,7 @@ def _throttled(stamp: dict[str, object], now: float) -> bool:
         return (
             now - emitted < BACKOFF_S
             and isinstance(hook, str) and _sig(hook) == stamp.get("sig")
-            and isinstance(ignore, str) and _sig(ignore) == stamp.get("gsig")
+            and isinstance(ignore, str) and _sig(ignore) == stamp.get("gitignore_sig")
         )
     return now - _as_float(stamp.get("checked")) < CHECK_INTERVAL_S
 
@@ -147,12 +147,14 @@ def _throttled(stamp: dict[str, object], now: float) -> bool:
 def _git_paths(project_dir: str) -> tuple[Path, Path] | None:
     """(repo top, effective hooks folder) of the project, or None when it is not inside a work tree."""
     env = dict(os.environ)
+    from exe_path import exe  # noqa: PLC0415 -- stdlib-only sibling in scripts/lib/; main put the lib dir on sys.path
     # Read-only probe: never take .git/index.lock and collide with a commit in flight (janitor#245).
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         # One call for both answers; --path-format must come BEFORE the options it applies to.
+        # bandit B607: start git by resolved path, not by bare name.
         done = subprocess.run(
-            ["git", "-C", project_dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "hooks"],
+            [exe("git", env), "-C", project_dir, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-path", "hooks"],
             capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False, env=env,
         )
     except (OSError, subprocess.TimeoutExpired):
@@ -268,13 +270,13 @@ def main() -> int:
 
     # Slow path, once per 10 minutes per project: git first, so a non-git folder costs one git call
     # and never loads the libraries.
+    # exe_path (stdlib-only, a few lines) is imported by _git_paths, so the lib dir goes on sys.path before it.
+    lib = _lib_dir()
+    sys.path.insert(0, str(lib))
     paths = _git_paths(project_dir)
     if paths is None:
         return 0
     repo, hooks = paths
-
-    lib = _lib_dir()
-    sys.path.insert(0, str(lib))
     import global_state  # noqa: PLC0415 -- deferred: ~60 ms, not for the common path
     import memory_scopes  # noqa: PLC0415
     import state  # noqa: PLC0415
@@ -293,7 +295,7 @@ def main() -> int:
         "hook": hook_file,
         "sig": _sig(hook_file),
         "gitignore": ignore_file,
-        "gsig": _sig(ignore_file),
+        "gitignore_sig": _sig(ignore_file),
     }
     try:
         state.atomic_write(stamp_file, json.dumps(new_stamp))

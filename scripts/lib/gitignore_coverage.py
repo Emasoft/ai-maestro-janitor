@@ -36,6 +36,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from exe_path import exe  # sibling in scripts/lib/; resolves git on the call's own PATH (bandit B607)
+
 
 @dataclass(frozen=True)
 class PrivateClass:
@@ -238,8 +240,9 @@ def ignore_verdicts(root: Path, paths: list[str]) -> dict[str, str]:
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"  # read-only call: never contend for .git/index.lock (janitor#245)
     try:
+        # bandit B607: start git by resolved path, not by bare name.
         done = subprocess.run(
-            ["git", "-C", str(root), "check-ignore", "-v", "-n", "-z", "--no-index", "--stdin"],
+            [exe("git", env), "-C", str(root), "check-ignore", "-v", "-n", "-z", "--no-index", "--stdin"],
             capture_output=True, text=True, check=False, timeout=30, env=env,
             input="\0".join(paths) + "\0",
         )
