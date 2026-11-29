@@ -1003,6 +1003,27 @@
       "default": "default",
       "sensitive": false
     },
+    "memory_distill_enabled": {
+      "title": "Memory mod: distil memories from every turn",
+      "description": "ON by default, provisionally (TRDD-UDQLNMWP: the owner was asked and has not answered yet). After every turn of the main loop and of every subagent the memory-distill mod writes one small spool record (ids, the transcript path, byte offsets; no turn text), and one machine-wide background worker reads that turn, redacts its secrets, asks a LOCAL llm-ext model (memory_distill_profile) for durable memories and writes them as atoms with memgrep, LOCAL scope unless PROJECT or USER is safe. Never a remote model: the worker refuses a profile that is not local or still calibrating. Not active yet: the mod is not wired into hooks/hooks.json. Set to false to turn it off.",
+      "type": "boolean",
+      "default": true,
+      "sensitive": false
+    },
+    "memory_distill_profile": {
+      "title": "Memory mod: llm-ext local profile",
+      "description": "The llm-ext profile the memory worker sends redacted turns to. It must be a local profile (Mode: local, a loopback URL) with every model calibrated (llm-ext models calibration-status); otherwise each turn is skipped and counted in the worker status file. Default locals-mlx.",
+      "type": "string",
+      "default": "locals-mlx",
+      "sensitive": false
+    },
+    "memory_turn_nudge": {
+      "title": "Recall nudge names the current TRDD",
+      "description": "ON by default (TRDD-UDQLNMWP). The one-line recall invite of the autorecall hook (main loop) and a same-sized line at every subagent start name the TRDD the session is working on (ids in the prompt, else the branch name, else the newest card in dev, testing or ai_review), so the agent recalls the memories of that card too. Set to false to keep the invite without the TRDD and give subagents no line.",
+      "type": "boolean",
+      "default": true,
+      "sensitive": false
+    },
     "subagent_permission_policy": {
       "title": "Permission policy for every subagent",
       "description": "off (default): subagents get Claude Code's own permission decisions. bypassPermissions: a subagent's call that would ask for permission is allowed instead, so subagents stop waiting on prompts; deny rules, explicit ask rules, option checks such as blockReadsOutsideWorkingDirectories, hooks and plugins that ask, and organisation limits still hold. dontAsk: every such ask is refused instead, so nothing waits. A janitor-agent launch that sets its own permissionMode keeps it. Not active yet. Set with /plugin configure (pluginConfigs).",
