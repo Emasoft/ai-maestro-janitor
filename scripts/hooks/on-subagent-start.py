@@ -33,11 +33,11 @@ _JANITOR_AGENT_PREFIX = "ai-maestro-janitor:"
 
 
 def _nudge_line(state, plugin_root: str, agent_type: str, project_dir: str) -> str | None:
-    """The line naming the current TRDD for a new subagent (TRDD-UDQLNMWP), or None.
+    """The line naming the TRDD the branch names, for a new subagent (TRDD-UDQLNMWP), or None.
 
     WHY at SubagentStart: UserPromptSubmit fires for the main loop only, so a subagent never sees the recall
     invite; additionalContext of this hook reaches the subagent. Option memory_turn_nudge (default ON). The
-    payload carries no prompt, so the card comes from the branch name or the WORK columns only.
+    payload carries no prompt, so the card comes from the branch name only.
     """
     if agent_type.startswith(_JANITOR_AGENT_PREFIX) or not project_dir:
         return None
@@ -49,8 +49,8 @@ def _nudge_line(state, plugin_root: str, agent_type: str, project_dir: str) -> s
         sys.path.insert(0, lib_dir)
     import memory_turn_nudge  # noqa: E402 - local module, not PyPI
 
-    ids, known = memory_turn_nudge.current_trdds("", project_dir)
-    return memory_turn_nudge.nudge_line(ids, known)
+    ids, known, source = memory_turn_nudge.current_trdds("", project_dir)
+    return memory_turn_nudge.nudge_line(ids, known, source)
 
 
 def main() -> int:

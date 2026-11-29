@@ -303,7 +303,7 @@ def _invite_enabled(state) -> bool:
 
 
 def _turn_nudge(state, prompt: str, project_dir: str | None) -> str | None:
-    """The line naming the current TRDD (TRDD-UDQLNMWP, option memory_turn_nudge, default ON), or None.
+    """The line naming the TRDD the prompt or the branch names (TRDD-UDQLNMWP, option memory_turn_nudge, default ON), or None.
 
     WHY its own option and not the invite's: the invite is about the prompt, this line is about the card the
     session works on; an owner may want one without the other. A lookup failure only drops the line.
@@ -313,8 +313,8 @@ def _turn_nudge(state, prompt: str, project_dir: str | None) -> str | None:
     try:
         import memory_turn_nudge  # noqa: E402 -- local module beside state, put on sys.path by _load_libs
 
-        ids, known = memory_turn_nudge.current_trdds(prompt, project_dir)
-        return memory_turn_nudge.nudge_line(ids, known)
+        ids, known, source = memory_turn_nudge.current_trdds(prompt, project_dir)
+        return memory_turn_nudge.nudge_line(ids, known, source)
     except Exception:  # noqa: BLE001 -- the hook always exits 0; a broken nudge must not drop the recall
         return None
 

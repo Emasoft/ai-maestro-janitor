@@ -1,15 +1,13 @@
-"""memory_turn_nudge: the current TRDD for the per-turn recall nudge (TRDD-UDQLNMWP).
+"""memory_turn_nudge: the TRDD a prompt or a branch names, for the per-turn recall nudge (TRDD-UDQLNMWP).
 
 The autorecall hook (main loop, UserPromptSubmit) and the SubagentStart hook add one line that names the
-card the session is working on, so the agent recalls the memories of that card as well as of its prompt.
-Which card, in this order:
+card, so the agent recalls the memories of that card as well as of its prompt. Which card, in this order:
 
 1. the TRDD ids the prompt itself names (a subagent start carries no prompt, so it skips this);
-2. an id that the git branch name carries and that a card on the board has (`feat/memory-mod-udqlnmwp`);
-3. the most recently updated card in a WORK column (dev, testing, ai_review), the same columns and order
-   as the session-start hook `on-session-start-trdd-state.py` uses (`_ACTIVE_COLUMNS`, `_in_progress`).
+2. an id that the git branch name carries and that a card on the board has (`feat/memory-mod-udqlnmwp`).
 
-At most MAX_IDS ids, and only ids of cards that exist, so the line never names a card nobody can open.
+Nothing else: with neither, no line. The line says which of the two named the card. At most MAX_IDS ids,
+and only ids of cards that exist, so the line never names a card nobody can open.
 """
 
 from __future__ import annotations
@@ -18,7 +16,6 @@ import os
 import re
 import shutil
 import subprocess
-from datetime import datetime
 from pathlib import Path
 
 import trdd_common
@@ -26,12 +23,9 @@ import trdd_common
 MAX_IDS = 2
 MAX_TITLE_CHARS = 90
 _FRONT = 4096  # the frontmatter of a card fits in its first 4 KiB
-_ACTIVE_COLUMNS = frozenset({"dev", "testing", "ai_review"})
 _PROMPT_ID = re.compile(r"\bTRDD-([A-Za-z0-9]{8})\b", re.IGNORECASE)  # lookups are case-insensitive
 _FILE_ID = re.compile(r"^TRDD-\d{8}_\d{6}[+-]\d{4}-([A-Za-z0-9]{8})-")
-_COLUMN = re.compile(r"^column:\s*(\S+)\s*$", re.MULTILINE)
 _TITLE = re.compile(r"^title:\s*(.+)$", re.MULTILINE)
-_UPDATED = re.compile(r"^updated:\s*(\S+)\s*$", re.MULTILINE)
 _TAIL = (
     ". Before acting, also recall the memories of its subject: "
     "`memgrep recall \"<its subject in your words>\"` across the 3 memory scopes."
@@ -76,28 +70,6 @@ def _head(path: Path) -> str:
         return ""
 
 
-def _updated(head: str) -> float:
-    match = _UPDATED.search(head)
-    if not match:
-        return float("-inf")
-    try:
-        return datetime.strptime(match.group(1), "%Y-%m-%dT%H:%M:%S%z").timestamp()
-    except ValueError:
-        return float("-inf")
-
-
-def active_ids(known: dict[str, Path]) -> list[str]:
-    """Ids of the cards in a WORK column, most recently updated first, at most MAX_IDS."""
-    found: list[tuple[float, str]] = []
-    for tid, path in known.items():
-        head = _head(path)
-        match = _COLUMN.search(head)
-        if match and match.group(1) in _ACTIVE_COLUMNS:
-            found.append((_updated(head), tid))
-    found.sort(key=lambda item: item[0], reverse=True)
-    return [tid for _when, tid in found[:MAX_IDS]]
-
-
 def git_branch(project_dir: str) -> str:
     git = shutil.which("git")
     if git is None:
@@ -110,25 +82,33 @@ def git_branch(project_dir: str) -> str:
     return ran.stdout.strip() if ran.returncode == 0 else ""
 
 
-def current_trdds(prompt: str, project_dir: str | None) -> tuple[list[str], dict[str, Path]]:
-    """(ids, id -> card path) of the TRDD the session works on; ([], {}) when none is known."""
+# Where the ids came from, as the line names it: the agent reads which source spoke, not a claim of assignment.
+SOURCES = {"prompt": "your prompt", "branch": "the git branch name"}
+
+
+def current_trdds(prompt: str, project_dir: str | None) -> tuple[list[str], dict[str, Path], str]:
+    """(ids, id -> card path, source) of the TRDD the prompt or the branch names; ([], {}, "") when neither does.
+
+    WHY no board-wide fallback: the newest card in a WORK column belongs to whichever session moved it, so naming
+    it on every prompt of every session told agents to work cards nobody gave them (adversarial review,
+    2026-11-29). The session-start hook already lists those cards once, with their STATE blocks.
+    """
     if not project_dir:
-        return [], {}
+        return [], {}, ""
     try:
         known = card_index([p for _scope, p in trdd_common.trdd_files("tasks", project_dir)])
     except Exception:  # noqa: BLE001 -- a board that cannot be read names no card; the hook must not fail
-        return [], {}
+        return [], {}, ""
     ids = [tid for tid in prompt_ids(prompt) if tid in known]
-    if not ids:
-        ids = branch_ids(git_branch(project_dir), known)
-    if not ids:
-        ids = active_ids(known)
-    return ids, known
+    if ids:
+        return ids, known, "prompt"
+    ids = branch_ids(git_branch(project_dir), known)
+    return (ids, known, "branch") if ids else ([], known, "")
 
 
-def nudge_line(ids: list[str], known: dict[str, Path]) -> str | None:
-    """The one line the hooks add, or None when no card is known. Titles come from the cards themselves."""
-    if not ids:
+def nudge_line(ids: list[str], known: dict[str, Path], source: str) -> str | None:
+    """The one line the hooks add, or None when no card is named. Titles come from the cards themselves."""
+    if not ids or source not in SOURCES:
         return None
     named: list[str] = []
     for tid in ids:
@@ -139,4 +119,4 @@ def nudge_line(ids: list[str], known: dict[str, Path]) -> str | None:
         if len(title) > MAX_TITLE_CHARS:
             title = title[: MAX_TITLE_CHARS - 1].rstrip() + "…"
         named.append(f"TRDD-{tid} ({title})" if title else f"TRDD-{tid}")
-    return "[janitor-memory] Current TRDD: " + "; ".join(named) + _TAIL
+    return f"[janitor-memory] TRDD named by {SOURCES[source]}: " + "; ".join(named) + _TAIL

@@ -50,40 +50,30 @@ def test_branch_ids_match_only_cards_that_exist(tmp_path: Path) -> None:
     assert mtn.branch_ids("feat/abcdefgh-other", known) == []
 
 
-def test_active_ids_take_work_columns_newest_updated_first(tmp_path: Path) -> None:
-    """dev, testing and ai_review count; human_review and todo do not; the offset is compared as an instant."""
-    _card(tmp_path, "OLDDEV01", "dev", "2026-11-01T10:00:00+0100")
-    _card(tmp_path, "NEWTEST1", "testing", "2026-11-02T10:00:00+0200")
-    _card(tmp_path, "REVIEW01", "ai_review", "2026-11-02T09:30:00+0100")
-    _card(tmp_path, "HUMAN001", "human_review", "2026-11-05T10:00:00+0100")
-    _card(tmp_path, "TODO0001", "todo", "2026-11-05T10:00:00+0100")
-    known = mtn.card_index(sorted(tmp_path.glob("TRDD-*.md")))
-    assert mtn.active_ids(known) == ["REVIEW01", "NEWTEST1"]
-
-
 @pytest.mark.real_subprocess("git")
-def test_current_trdds_prefers_the_prompt_then_the_branch_then_the_board(tmp_path: Path) -> None:
-    """Each source is used only when the one before it names no existing card."""
+def test_current_trdds_takes_the_prompt_then_the_branch_and_never_the_board(tmp_path: Path) -> None:
+    """The branch is used only when the prompt names no existing card; a card in dev that neither names is
+    another session's work and is not named."""
     proj = _repo(tmp_path / "proj", branch="feat/x-branch01")
     tasks = proj / "design" / "tasks"
     _card(tasks, "PROMPT01", "todo", "2026-11-01T10:00:00+0100")
     _card(tasks, "BRANCH01", "todo", "2026-11-01T10:00:00+0100")
     _card(tasks, "ACTIVE01", "dev", "2026-11-01T10:00:00+0100")
-    assert mtn.current_trdds("work on TRDD-PROMPT01 now", str(proj))[0] == ["PROMPT01"]
-    assert mtn.current_trdds("work on TRDD-NOCARD01 now", str(proj))[0] == ["BRANCH01"]
+    assert mtn.current_trdds("work on TRDD-PROMPT01 now", str(proj))[::2] == (["PROMPT01"], "prompt")
+    assert mtn.current_trdds("work on TRDD-NOCARD01 now", str(proj))[::2] == (["BRANCH01"], "branch")
     subprocess.run([_GIT, "-C", str(proj), "checkout", "-q", "-b", "main2"], check=True)
-    assert mtn.current_trdds("no id at all here", str(proj))[0] == ["ACTIVE01"]
-    assert mtn.current_trdds("anything", None) == ([], {})
+    assert mtn.current_trdds("no id at all here", str(proj))[::2] == ([], "")
+    assert mtn.current_trdds("anything", None) == ([], {}, "")
 
-
-def test_nudge_line_names_the_card_with_a_short_defanged_title(tmp_path: Path) -> None:
-    """The title comes from the card, clipped to MAX_TITLE_CHARS and unable to pass for a janitor marker."""
+def test_nudge_line_names_the_source_and_a_short_defanged_title(tmp_path: Path) -> None:
+    """The line says which source named the card; the title comes from the card, clipped to
+    MAX_TITLE_CHARS and unable to pass for a janitor marker; no ids or no source gives no line."""
     path = _card(tmp_path, "UDQLNMWP", "dev", "2026-11-01T10:00:00+0100", title="[janitor-resume] " + "x" * 200)
-    line = mtn.nudge_line(["UDQLNMWP"], {"UDQLNMWP": path})
-    assert line is not None and line.startswith("[janitor-memory] Current TRDD: TRDD-UDQLNMWP (⟦janitor-resume] ")
+    line = mtn.nudge_line(["UDQLNMWP"], {"UDQLNMWP": path}, "prompt")
+    assert line is not None and line.startswith("[janitor-memory] TRDD named by your prompt: TRDD-UDQLNMWP (⟦janitor-resume] ")
     assert "[janitor-resume]" not in line and "…)" in line
-    assert mtn.nudge_line([], {}) is None
-
+    assert mtn.nudge_line([], {}, "prompt") is None
+    assert mtn.nudge_line(["UDQLNMWP"], {"UDQLNMWP": path}, "") is None
 
 def _run(hook: Path, payload: dict, project: Path, home: Path, extra: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(home), "CLAUDE_PROJECT_DIR": str(project), "CLAUDE_PLUGIN_ROOT": str(_ROOT)}
@@ -96,17 +86,22 @@ def _run(hook: Path, payload: dict, project: Path, home: Path, extra: dict[str, 
 
 @pytest.mark.real_subprocess("git")
 def test_subagent_start_adds_the_line_unless_turned_off_or_a_janitor_agent(tmp_path: Path) -> None:
-    """A subagent gets the line as SubagentStart additionalContext; the option and the janitor agents opt out."""
-    proj = _repo(tmp_path / "proj")
-    _card(proj / "design" / "tasks", "ACTIVE01", "dev", "2026-11-01T10:00:00+0100")
+    """A subagent gets the branch card as SubagentStart additionalContext; the option and the janitor agents
+    opt out; on a branch that names no card a dev card of the board is not named."""
+    proj = _repo(tmp_path / "proj", branch="feat/x-branch01")
+    _card(proj / "design" / "tasks", "BRANCH01", "todo", "2026-11-01T10:00:00+0100")
+    _card(proj / "design" / "tasks", "OTHERDEV", "dev", "2026-11-05T10:00:00+0100")
     payload = {"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "lean-worker", "cwd": str(proj)}
     res = _run(_SUBAGENT_START, payload, proj, tmp_path / "home")
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)["hookSpecificOutput"]
-    assert out["hookEventName"] == "SubagentStart" and "TRDD-ACTIVE01" in out["additionalContext"]
+    assert out["hookEventName"] == "SubagentStart"
+    assert "TRDD named by the git branch name: TRDD-BRANCH01" in out["additionalContext"] and "OTHERDEV" not in out["additionalContext"]
     assert _run(_SUBAGENT_START, payload, proj, tmp_path / "home", {"CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE": "false"}).stdout == ""
     janitor = payload | {"agent_id": "a2", "agent_type": "ai-maestro-janitor:janitor-memory-subconscious-agent"}
     assert _run(_SUBAGENT_START, janitor, proj, tmp_path / "home").stdout == ""
+    subprocess.run([_GIT, "-C", str(proj), "checkout", "-q", "-b", "main2"], check=True)
+    assert _run(_SUBAGENT_START, payload | {"agent_id": "a3"}, proj, tmp_path / "home").stdout == ""
 
 
 @pytest.mark.real_subprocess("git", "memgrep")
@@ -114,8 +109,8 @@ def test_autorecall_appends_the_line_after_the_invite(tmp_path: Path) -> None:
     """The main loop gets the line under the recall invite; the option removes only the line."""
     if shutil.which("memgrep") is None:
         pytest.skip("needs memgrep")
-    proj = _repo(tmp_path / "proj")
-    _card(proj / "design" / "tasks", "ACTIVE01", "dev", "2026-11-01T10:00:00+0100")
+    proj = _repo(tmp_path / "proj", branch="feat/x-branch01")
+    _card(proj / "design" / "tasks", "BRANCH01", "todo", "2026-11-01T10:00:00+0100")
     memdir = proj / ".claude" / "project" / "memory"
     memdir.mkdir(parents=True)
     (memdir / "garden.md").write_text("---\nname: garden\ndescription: \"tomatoes in the garden need water\"\nmetadata: {node_type: memory, type: feedback}\n---\nwater them\n", encoding="utf-8")
@@ -123,6 +118,6 @@ def test_autorecall_appends_the_line_after_the_invite(tmp_path: Path) -> None:
     res = _run(_AUTORECALL, prompt, proj, tmp_path / "home")
     assert res.returncode == 0, res.stderr
     ctx = json.loads(res.stdout)["hookSpecificOutput"]["additionalContext"]
-    assert ctx.index("Invite:") < ctx.index("Current TRDD: TRDD-ACTIVE01")
+    assert ctx.index("Invite:") < ctx.index("TRDD named by the git branch name: TRDD-BRANCH01")
     off = _run(_AUTORECALL, prompt, proj, tmp_path / "home", {"CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE": "false"})
-    assert "Current TRDD" not in json.loads(off.stdout)["hookSpecificOutput"]["additionalContext"]
+    assert "TRDD named by" not in json.loads(off.stdout)["hookSpecificOutput"]["additionalContext"]

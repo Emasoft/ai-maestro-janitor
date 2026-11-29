@@ -1018,8 +1018,8 @@
       "sensitive": false
     },
     "memory_turn_nudge": {
-      "title": "Recall nudge names the current TRDD",
-      "description": "ON by default (TRDD-UDQLNMWP). The one-line recall invite of the autorecall hook (main loop) and a same-sized line at every subagent start name the TRDD the session is working on (ids in the prompt, else the branch name, else the newest card in dev, testing or ai_review), so the agent recalls the memories of that card too. Set to false to keep the invite without the TRDD and give subagents no line.",
+      "title": "Recall nudge names the TRDD of the prompt or branch",
+      "description": "ON by default (TRDD-UDQLNMWP). When the prompt names a TRDD id, or the git branch name carries the id of a card on the board, the one-line recall invite of the autorecall hook (main loop) and a same-sized line at every subagent start name that card and its source, so the agent recalls the memories of that card too. With neither, no line: a card that only sits in a WORK column may be another session's. Set to false to keep the invite without the TRDD and give subagents no line.",
       "type": "boolean",
       "default": true,
       "sensitive": false
