@@ -4,7 +4,7 @@ title: The janitor tracks every git worktree on the machine with its purpose and
 column: design
 status: tasked
 created: 2026-11-29T13:29:41+0100
-updated: 2026-11-29T13:54:32+0100
+updated: 2026-11-29T14:25:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T13:29:41+0100
+eht: [93VV5M1K, MDAVP9AU, B2KLRVDM, S132MFU5, 3Q2S97DT]
 ---
 
 # The janitor tracks every git worktree on the machine with its purpose and fate and retires idle ones safely
@@ -48,3 +49,15 @@ TRDD-0GZ5383A removed 32 worktrees of this repo by hand on 2026-11-19 and left 1
 4. Fix the no-upstream skip in worktree-janitor.py (patch-equivalence in main is enough proof of merged).
 5. Report: one compact per-machine summary (count, GB, per class) on demand, and in the heartbeat only when an action is needed.
 Related: TRDD-0GZ5383A (one-off cleanup of this repo). Measurement: reports_dev/worktree-inventory/ (read-only inventory, 2026-11-29).
+
+## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-29
+
+Split on 2026-11-29 after two adversarial reviews: this card is the umbrella; the work is in its five children (eht): A detector fixes (todo, ships first), B daemon inventory, C purpose registry, D prevention, E safe retirement (min-approval user: the owner decides the policy).
+Superseded in the body: the removal of requirement 3 moves to child E and needs the owner; requirement 4 is child A, which also keeps the zero-ahead guard and drops the --force and branch-delete suggestion; the Why list also misses the origin/main dependency and the once-only emission (child A covers both).
+Measurement (read-only, 2026-11-29): a read-only inventory of one development machine found several hundred GB of linked worktrees, most of it regenerable build output; the per-machine numbers stay in LOCAL scope; the method is in child B.
+Related: TRDD-0GZ5383A (one-off cleanup of this repo, 13 worktrees left).
+NEXT ACTION: work child A; ask the owner the policy question of child E.
+
+## Acceptance
+
+- [ ] every child card (eht) is terminal
