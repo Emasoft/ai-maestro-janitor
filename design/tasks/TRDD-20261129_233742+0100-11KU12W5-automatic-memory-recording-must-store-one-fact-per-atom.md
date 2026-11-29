@@ -1,10 +1,10 @@
 ---
 trdd-id: 11KU12W5
 title: Automatic memory recording must store one fact per atom
-column: backburner
+column: todo
 status: tasked
 created: 2026-11-29T23:37:42+0100
-updated: 2026-11-29T23:43:08+0100
+updated: 2026-11-30T00:04:27+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -20,6 +20,17 @@ approval-datetime: 2026-11-29T23:37:42+0100
 ---
 
 # Automatic memory recording must store one fact per atom
+
+## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-30
+
+- Measured with memgrep lint (the arbiter): PROJECT store has 36 atoms over the 1500-char budget (WMATOM-015), 0 over 3000 (WMATOM-016), largest 2993 chars. The body figures 92 / 457 / 14390 / "6 over 5000" came from a scratch parser that absorbed un-atomized `###` prose into the atom above it; they are SUPERSEDED. ATOM-UWO2-0TIH is 1777 bytes; the large blocks are free prose no atom holds (an atomize job).
+- Refuted body claims: "no script calls the write verbs" (scripts/lib/memory_content_precheck.py:1778 runs new-mem-topic); the attribution of the 36 atoms to commit 0fe2c31b2 is inferred, not proven.
+- Owner rules: PRRD G37.1 (facts, not history; superseded atoms carry history with a technical lesson) and G38.2 (every atom states a current fact followed by `reason: <explanation>`; `reason: user requirements` only when the owner simply chose it; G38 was G38.1 until its attribution was clarified).
+- Plan of record (supersedes the body Work section, reviewed in two rounds): (1) the turn-end memory-distill mod (branch feat/memory-mod-udqlnmwp) first: one settled fact per item, final state only, body = fact paragraph + `reason:` line, evidence from OWNER/TASK/TOOL lines, the "Origin: ... turn on <day>" body text removed, the mod never supersedes (a duplicate with a lesson goes to a supersede queue file in the state dir), no history-word filter (measured: "then"/"first" are mostly current procedure); "reason: user requirements" accepted only when the evidence quote comes from an OWNER line. (2) the rule text in every writer: skills memory-write, memory-update, record-recent, atomize, harvest, consolidate, bootstrap, conflict, retro-lesson, relocate, repair, enrich, split references, project-cld-md-optimizer, scripts/memgrep/SKILL.md, the curator agent, the memorize-nudge text, rules/markdown-memory-recall.md and rules/references/markdown-memory-recall-full.md, with the line between reason (kept) and history (not recorded), an explicit exception to "never delete knowledge" for narratives of how a state was reached, and the turn-end extractor exception to "the janitor never edits a fact".
+- The mod part ships only when TRDD-UDQLNMWP merges, which waits on TRDD-5AFVXQKS (column design); this card cannot close before then.
+- The design advisor was not consulted: Fable weekly window was exhausted (model-headroom exit 1, 2026-11-29).
+- Existing atoms without a `reason:` line: lint reports them; a main agent decides each; the janitor never invents a reason (PRRD G35.1).
+- NEXT ACTION: commit the memory-distill change on its branch after review; then the writer rule text (item 2).
 
 ## Owner report (verbatim, 2026-11-29)
 
@@ -58,7 +69,12 @@ No script calls the write verbs; atoms are written by LLM agents following skill
 ## Approval log
 
 - 2026-11-29T23:37:42+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-30T00:04:27+0100 — column → todo by main-agent@ai-maestro-janitor.
 
 ## Owner directive (verbatim, 2026-11-29) — facts, not history
 
 > note also that the wikimem is about facts, not about history. no matter how complex is the process that lead to the final design decision or code architecture or implementation, only the final result matters and should be recorded in the wikimem. the wikimem does not store history, but report the current facts about the project. the only thing that matters after a whole turn of development is the final state, not how such state was reached. The only historical data present in the wikimem pages must be the superseeded atoms. but those are only written when an existing fact recorded in one or more atoms is no more true and needs to be updated. The old version of the atom, the superseeded fact, is stored to track the changes that could make difficult to find the new items that replaced the old. So searching for an old and superseeded fact will still bring results, but those results will be recorded as superseeded atoms that are referenced by the new atom currently true. each superseeded atom version is appended, forming a sequence of versions, but those are references needed to find the new item if one search the old. Each superseeded atom is also accompanied by the lesson learned, a string that is not about the story of how such change happened, but only about the tevhnical reason behind the decision and the why of the new version being better than the old one (or the old one being no more valid due to changed circumstances). So when extracting memories from a turn, the mod must not extract the history, or the intermediate steps, but only the final state. Then the old one (if present) will become a superseeded atom and moved down as a reference note, along with the lesson learned explanation. If we attempted to record the history of every implementation or design choice, the wikimem will become too big very fast, and almost impossible to grep, since atoms representing historical events would surpass by 100x times the number of atoms memories representing the final state reached after all those steps.
+
+## Owner directive (verbatim, 2026-11-29) — every atom states a current fact and its reason
+
+> one additional clarification: atoms must contain facts about the current state of the project and not the history about how such state was reached. but this does not exclude the reasons of the changes. every atom must report a fact about the state of the project, but it should be always accompanied by the reason why. the most common reason would end be of course "reason: user requirements". but if the decision that was behind the choice of that project property/element/state/attribute/module/rule/algorithm/etc. was not just the arbitrary decision of the user but a necessary consequence of some logical or technical or aesthetical constraint, then such reason should be explained and the explanation must be included in the atom text body as "reason: <explanation>".
