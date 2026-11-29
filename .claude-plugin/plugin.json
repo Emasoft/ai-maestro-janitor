@@ -121,6 +121,13 @@
       "default": 900,
       "sensitive": false
     },
+    "precommit_ubs_mode": {
+      "title": "Pre-commit UBS gate mode",
+      "description": "How the janitor pre-commit hook treats a CRITICAL finding of the Ultimate Bug Scanner (TRDD-DCAE3039). \"block\" (default): the commit is refused. \"advisory\": the findings are printed and the commit goes through. A UBS error or timeout, or a missing ubs, always refuses in both modes.",
+      "type": "string",
+      "default": "block",
+      "sensitive": false
+    },
     "trdd_drift_interval": {
       "title": "TRDD Drift Check Internal Cadence (seconds)",
       "description": "Minimum seconds between TRDD drift checks. Default: 3600 (1 h).",

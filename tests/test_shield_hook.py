@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import os
+import pwd
 import shutil
 import stat
 import subprocess
@@ -25,13 +26,22 @@ from _fake_secrets import secret
 from exe_path import exe
 
 # The suite denies every real binary by default (tests/sandbox_guard.py); these tests run the REAL git and bun.
-pytestmark = pytest.mark.real_subprocess("bun", "git")
+# ubs runs inside the hook and itself spawns rg and ast-grep (measured with JANITOR_TEST_SANDBOX_DENYLOG: denied, ubs then exits 2), so those are opted in here.
+pytestmark = [
+    pytest.mark.real_subprocess("bun", "git", "ubs", "rg", "ast-grep"),
+    pytest.mark.skipif(shutil.which("bun", path=os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.bun/bin"), os.environ.get("PATH", "")])) is None, reason="bun is not installed (brew install oven-sh/bun/bun): the shield scanner cannot run"),
+]
+_UBS = shutil.which("ubs", path=os.pathsep.join(["/opt/homebrew/bin", "/usr/local/bin", os.path.expanduser("~/.local/bin"), os.environ.get("PATH", "")]))
+# A skip, not a mock: the UBS step runs the real ubs, and a CI runner without it cannot exercise that step.
+needs_ubs = pytest.mark.skipif(_UBS is None, reason="ubs is not installed (brew install dicklesworthstone/tap/ubs): the UBS step cannot run")
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 HOOK_SCRIPT = PLUGIN_ROOT / "scripts" / "shield_hook.py"
 TIMEOUT_S = 240.0
 TOKEN = secret("gh" + "p_", "shield-hook", 36)
 AT = chr(64)
+REAL_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)  # the account home from the passwd entry: conftest points $HOME at a sandbox, which holds no ubs cache
+NO_PATH_PREFIX = "JANITOR_SHIELD_PATH_PREFIX"  # shield_hook.py: replaces the default PATH prefix list; empty = none
 
 
 class Box:
@@ -42,17 +52,26 @@ class Box:
         self.repo = self.base / "repo"
         self.home_dir = self.base / "home"
         self.home_dir.mkdir()
+        # WHY these links: ubs keeps its module cache and the tools it installs under HOME, and with the box own empty HOME it would
+        # download them all (measured: 2m47s on first use). The links point at the real caches, which the hook run by a committer uses anyway.
+        for rel in (".local/share/ubs", ".local/share/uv", ".cache/ubs", ".cache/uv"):
+            real = REAL_HOME / rel
+            if real.is_dir():
+                (self.home_dir / rel).parent.mkdir(parents=True, exist_ok=True)
+                (self.home_dir / rel).symlink_to(real)
         # The DATA dir is where dispatcher-stub.py looks for the anchor (HOME is the box own), so both stubs and the anchor agree.
         self.data = self.home_dir / ".claude" / "plugins" / "data" / "ai-maestro-janitor-ai-maestro-plugins"
         self.gitconfig = self.base / "gitconfig"
         self.gitconfig.write_text(f"[user]\n\tname = hook test\n\temail = hook{AT}example.test\n", encoding="utf-8")
         self.bun_dir = str(Path(tr.resolve_bun()).parent)
+        self.extra_env: dict[str, str] = {}  # per-test additions to every child environment
 
     def env(self, path: str | None = None) -> dict[str, str]:
         """The child environment: no GIT_* from the host, the box own HOME and global config, bun on PATH unless path is given."""
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         env.update({"HOME": str(self.home_dir), "GIT_CONFIG_GLOBAL": str(self.gitconfig), "GIT_CONFIG_NOSYSTEM": "1"})
         env["PATH"] = path if path is not None else self.bun_dir + os.pathsep + env.get("PATH", "")
+        env.update(self.extra_env)
         return env
 
     def git(self, cwd: Path, *args: str, check: bool = True, path: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -63,6 +82,11 @@ class Box:
         """Make the repo, with one committed file unless commit is False (a repo with no HEAD)."""
         self.repo.mkdir()
         self.git(self.repo, "init", "-q")
+        # WHY this assertion in every test (init is the first call of each): the developer global git config sets core.hooksPath to the real shared
+        # hooks folder; a repo that resolved its hooks there would have ensure/install write into the hooks of every repo on the machine.
+        # GIT_CONFIG_GLOBAL is the box own file (no hooksPath), and the hooks folder must lie inside the box.
+        assert self.hooks_dir().is_relative_to(self.base), f"hooks folder {self.hooks_dir()} is outside {self.base}"
+        assert self.data.is_relative_to(self.base)
         if commit:
             (self.repo / "base.txt").write_text("base\n", encoding="utf-8")
             self.git(self.repo, "add", "base.txt")
@@ -72,7 +96,7 @@ class Box:
     def hook(self, command: str, cwd: Path | None = None, *extra: str, pin: bool = True) -> subprocess.CompletedProcess[str]:
         """Run shield_hook.py <command> with the box DATA dir; install pins the real plugin folder unless pin is False (then the stub verifies the box cache)."""
         args = [sys.executable, str(HOOK_SCRIPT), command, "--repo", str(cwd or self.repo), "--data-dir", str(self.data)]
-        if command == "install" and pin:
+        if command in ("install", "ensure") and pin:
             args += ["--plugin-root", str(PLUGIN_ROOT)]
         return subprocess.run([*args, *extra], capture_output=True, text=True, timeout=TIMEOUT_S, env=self.env(), check=False)
 
@@ -93,6 +117,11 @@ class Box:
 def box(tmp_path: Path) -> Box:
     """A fresh Box in tmp_path."""
     return Box(tmp_path)
+
+
+def _out(done: subprocess.CompletedProcess[str]) -> str:
+    """Everything the hook printed: git runs a hook with its stdout sent to stderr, but a direct run keeps them apart."""
+    return done.stdout + done.stderr
 
 
 def _stage(box: Box, name: str, text: str, cwd: Path | None = None) -> None:
@@ -233,7 +262,7 @@ def test_staged_secret_blocks_even_when_the_working_copy_is_clean(box: Box) -> N
     before = box.commits()
     blocked = box.commit()
     assert blocked.returncode != 0
-    assert "github-token cfg.txt:3" in blocked.stderr
+    assert "cfg.txt:3  [github-token]" in _out(blocked)
     assert TOKEN not in blocked.stdout + blocked.stderr
     assert box.commits() == before
 
@@ -256,7 +285,7 @@ def test_hidden_staged_file_is_scanned(box: Box) -> None:
     assert box.hook("install").returncode == 0
     _stage(box, ".env.local", "k = " + TOKEN + "\n")
     blocked = box.commit()
-    assert blocked.returncode != 0 and "github-token .env.local:1" in blocked.stderr
+    assert blocked.returncode != 0 and ".env.local:1  [github-token]" in _out(blocked)
 
 
 def test_missing_scanner_fails_closed_naming_the_install_command(box: Box) -> None:
@@ -291,6 +320,7 @@ def test_missing_bun_fails_closed_naming_the_tool_and_install_command(box: Box) 
     (tools / "python3").symlink_to(sys.executable)
     (tools / "git").symlink_to(exe("git"))
     no_bun_path = str(tools) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+    box.extra_env[NO_PATH_PREFIX] = ""  # the hook puts /opt/homebrew/bin in front of PATH by default, where bun lives; empty = no prefix
     assert shutil.which("bun", path=no_bun_path) is None
     _stage(box, "a.txt", "plain\n")
     before = box.commits()
@@ -326,7 +356,7 @@ def test_linked_worktree_installs_into_the_shared_hooks_and_blocks_there(box: Bo
     _stage(box, "x.txt", "k = " + TOKEN + "\n", cwd=tree)
     before = box.commits(cwd=tree)
     blocked = box.commit(cwd=tree)
-    assert blocked.returncode != 0 and "github-token x.txt:1" in blocked.stderr
+    assert blocked.returncode != 0 and "x.txt:1  [github-token]" in _out(blocked)
     assert box.commits(cwd=tree) == before
 
 
@@ -337,7 +367,7 @@ def test_first_commit_with_no_head_is_scanned(box: Box) -> None:
     assert box.hook("install").returncode == 0
     _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
     blocked = box.commit()
-    assert blocked.returncode != 0 and "github-token cfg.txt:1" in blocked.stderr
+    assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked)
     assert box.git(box.repo, "rev-parse", "--verify", "-q", "HEAD", check=False).returncode != 0
     _stage(box, "cfg.txt", "clean\n")
     assert box.commit().returncode == 0
@@ -353,7 +383,7 @@ def test_partial_commit_with_a_temporary_index_is_scanned(box: Box) -> None:
     (box.repo / "t.txt").write_text("k = " + TOKEN + "\n", encoding="utf-8")
     before = box.commits()
     blocked = box.git(box.repo, "commit", "-q", "-m", "partial", "t.txt", check=False)
-    assert blocked.returncode != 0 and "github-token t.txt:1" in blocked.stderr
+    assert blocked.returncode != 0 and "t.txt:1  [github-token]" in _out(blocked)
     assert box.commits() == before
 
 
@@ -364,6 +394,7 @@ def test_missing_python3_fails_closed_naming_the_install_command(box: Box) -> No
     tools = box.base / "pytools"
     tools.mkdir()
     (tools / "dirname").symlink_to(exe("dirname"))
+    box.extra_env[NO_PATH_PREFIX] = ""  # the hook puts /opt/homebrew/bin in front of PATH by default, where python3 lives; empty = no prefix
     assert shutil.which("python3", path=str(tools)) is None
     _stage(box, "a.txt", "plain\n")
     before = box.commits()
@@ -416,7 +447,7 @@ def test_verified_cached_version_runs_with_both_stubs_side_by_side(box: Box) -> 
     _gate(box)
     assert (box.data / "shield-hook-stub.py").is_file() and (box.data / "dispatcher-stub.py").is_file()
     blocked = box.commit()
-    assert blocked.returncode != 0 and "github-token cfg.txt:1" in blocked.stderr
+    assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked)
     _stage(box, "cfg.txt", "clean\n")
     assert box.commit().returncode == 0
 
@@ -443,7 +474,7 @@ def test_tampered_manifest_listed_file_is_refused(box: Box) -> None:
     blocked = box.commit()
     assert blocked.returncode != 0
     assert "mismatch:README.md" in blocked.stderr and "/janitor-repin-integrity" in blocked.stderr
-    assert "run the same `git commit` again" in blocked.stderr and "github-token" not in blocked.stderr
+    assert "run the same `git commit` again" in blocked.stderr and "[github-token]" not in _out(blocked)
     assert box.commits() == before
 
 
@@ -457,7 +488,7 @@ def test_manifest_rewritten_against_the_anchor_is_refused(box: Box) -> None:
     data["files"]["extra.md"] = ""
     manifest.write_text(json.dumps(data), encoding="utf-8")
     blocked = box.commit()
-    assert blocked.returncode != 0 and "pin-mismatch" in blocked.stderr and "github-token" not in blocked.stderr
+    assert blocked.returncode != 0 and "pin-mismatch" in blocked.stderr and "[github-token]" not in _out(blocked)
 
 
 def test_stale_anchor_naming_another_version_is_accepted(box: Box) -> None:
@@ -465,7 +496,7 @@ def test_stale_anchor_naming_another_version_is_accepted(box: Box) -> None:
     vdir = _make_cache(box, "9.9.9")
     _anchor(box, vdir, pinned_version="1.0.0")
     _gate(box)
-    assert "github-token cfg.txt:1" in box.commit().stderr
+    assert "cfg.txt:1  [github-token]" in _out(box.commit())
     _stage(box, "cfg.txt", "clean\n")
     assert box.commit().returncode == 0
 
@@ -474,7 +505,7 @@ def test_missing_anchor_and_key_are_accepted(box: Box) -> None:
     """With a valid manifest but no anchor files at all, the version is accepted (uncertain, not proven bad)."""
     _make_cache(box, "9.9.9")
     _gate(box)
-    assert "github-token cfg.txt:1" in box.commit().stderr
+    assert "cfg.txt:1  [github-token]" in _out(box.commit())
 
 
 def test_version_without_manifest_is_skipped_and_alone_refuses(box: Box) -> None:
@@ -483,11 +514,11 @@ def test_version_without_manifest_is_skipped_and_alone_refuses(box: Box) -> None
     _anchor(box, older)
     _make_cache(box, "9.9.9", manifest=False)
     _gate(box)
-    assert "github-token cfg.txt:1" in box.commit().stderr
+    assert "cfg.txt:1  [github-token]" in _out(box.commit())
     shutil.rmtree(older)
     alone = box.commit()
     assert alone.returncode != 0
-    assert "no usable integrity manifest (no-manifest)" in alone.stderr and "github-token" not in alone.stderr
+    assert "no usable integrity manifest (no-manifest)" in alone.stderr and "[github-token]" not in _out(alone)
 
 
 def test_walk_goes_down_past_a_tampered_newest_version(box: Box) -> None:
@@ -497,7 +528,7 @@ def test_walk_goes_down_past_a_tampered_newest_version(box: Box) -> None:
     _anchor(box, older)
     (newest / "README.md").write_text("tampered\n", encoding="utf-8")
     _gate(box)
-    assert "github-token cfg.txt:1" in box.commit().stderr
+    assert "cfg.txt:1  [github-token]" in _out(box.commit())
 
 
 def test_missing_dispatcher_stub_in_data_dir_refuses_and_never_loads_the_repo_copy(box: Box) -> None:
@@ -511,7 +542,7 @@ def test_missing_dispatcher_stub_in_data_dir_refuses_and_never_loads_the_repo_co
     blocked = box.commit()
     assert blocked.returncode != 0
     assert "dispatcher-stub.py (the integrity verifier) is missing" in blocked.stderr and "/janitor-secrets-shield-scan --install-hook" in blocked.stderr
-    assert "github-token" not in blocked.stderr and box.commits() == before
+    assert "[github-token]" not in _out(blocked) and box.commits() == before
 
 
 
@@ -527,7 +558,7 @@ def test_dispatcher_stub_too_old_for_the_verifier_refuses_naming_janitor_arm(box
     blocked = box.commit()
     assert blocked.returncode != 0
     assert "lacks the verifier routines" in blocked.stderr and "/janitor-arm" in blocked.stderr
-    assert "github-token" not in blocked.stderr and box.commits() == before
+    assert "[github-token]" not in _out(blocked) and box.commits() == before
 
 
 def test_no_cached_version_refuses_with_the_update_command(box: Box) -> None:
@@ -537,3 +568,248 @@ def test_no_cached_version_refuses_with_the_update_command(box: Box) -> None:
     assert blocked.returncode != 0
     assert "no cached ai-maestro-janitor version ships the shield hook script" in blocked.stderr
     assert "claude plugin update ai-maestro-janitor@ai-maestro-plugins --scope user" in blocked.stderr
+
+
+
+# -- ensure: the idempotent install the repair agent runs (TRDD-DCAE3039) -----------------------------------------
+
+
+@needs_ubs
+def test_ensure_installs_once_and_is_idempotent(box: Box) -> None:
+    """ensure installs the gate (`installed: <hook>`, exit 0), and a second run changes nothing (`ok: <hook>`, exit 0)."""
+    box.init()
+    first = box.hook("ensure")
+    hook = box.hooks_dir() / "pre-commit"
+    assert first.returncode == 0, first.stderr
+    assert first.stdout.startswith(f"installed: {hook}"), first.stdout
+    before = hook.read_bytes()
+    again = box.hook("ensure")
+    assert again.returncode == 0, again.stderr
+    assert again.stdout.strip() == f"ok: {hook}"
+    assert hook.read_bytes() == before
+    assert (box.data / "shield-hook-stub.py").is_file()
+    assert (box.data / "global-state" / "precommit-gate-install.lock").is_file()
+
+
+@needs_ubs
+def test_ensure_chains_the_existing_hook_and_keeps_its_bytes(box: Box) -> None:
+    """ensure over an existing pre-commit renames it to pre-commit.pre-janitor byte for byte and says so on stdout."""
+    box.init()
+    original = b"#!/bin/sh\n# the project own check \xff\nexit 0\n"
+    old = box.hooks_dir() / "pre-commit"
+    old.write_bytes(original)
+    old.chmod(0o755)
+    done = box.hook("ensure")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("installed: ") and "; chained" in done.stdout
+    assert (box.hooks_dir() / "pre-commit.pre-janitor").read_bytes() == original
+
+
+@needs_ubs
+def test_ensure_on_a_tracked_hooks_folder_exits_3_with_the_line_and_writes_nothing(box: Box) -> None:
+    """A git-tracked core.hooksPath folder: exit 3, `tracked: <folder>` and `add: <line>` on stdout; the folder is untouched."""
+    box.init()
+    tracked = box.repo / "git-hooks"
+    tracked.mkdir()
+    (tracked / "pre-push").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    box.git(box.repo, "add", "git-hooks/pre-push")
+    box.git(box.repo, "commit", "-q", "-m", "hooks")
+    box.git(box.repo, "config", "core.hooksPath", "git-hooks")
+    done = box.hook("ensure")
+    assert done.returncode == 3, done.stderr
+    lines = done.stdout.splitlines()
+    assert lines[0] == f"tracked: {tracked}"
+    assert lines[1].startswith("add: ") and "shield-hook-stub.py" in lines[1] and lines[1].endswith("|| exit $?")
+    assert sorted(p.name for p in tracked.iterdir()) == ["pre-push"]
+
+
+def test_ensure_with_a_missing_tool_exits_4_and_changes_nothing(box: Box) -> None:
+    """With bun and ubs off the hardened PATH, ensure exits 4 naming each tool and its install command; no hook and no stub are written."""
+    box.init()
+    box.extra_env["PATH"] = "/usr/bin:/bin"
+    box.extra_env[NO_PATH_PREFIX] = ""
+    assert shutil.which("bun", path="/usr/bin:/bin") is None and shutil.which("ubs", path="/usr/bin:/bin") is None
+    done = box.hook("ensure")
+    assert done.returncode == 4, done.stderr
+    assert "missing: bun (brew install oven-sh/bun/bun)" in done.stdout
+    assert "missing: ubs (brew install dicklesworthstone/tap/ubs)" in done.stdout
+    assert not (box.hooks_dir() / "pre-commit").exists()
+    assert not (box.data / "shield-hook-stub.py").exists()
+
+
+def test_a_minimal_path_commit_still_finds_python3_and_bun_and_scans(box: Box) -> None:
+    """A commit from `env -i HOME PATH=/usr/bin:/bin` still runs the gate: the hook text puts the Homebrew and bun folders in front of PATH."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    minimal = {"HOME": str(box.home_dir), "PATH": "/usr/bin:/bin", "GIT_CONFIG_GLOBAL": str(box.gitconfig), "GIT_CONFIG_NOSYSTEM": "1"}
+    assert shutil.which("bun", path="/usr/bin:/bin") is None
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    before = box.commits()
+    blocked = subprocess.run([exe("git"), "-C", str(box.repo), "commit", "-q", "-m", "c"], capture_output=True, text=True, timeout=TIMEOUT_S, env=minimal, check=False)
+    assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked), _out(blocked)
+    assert box.commits() == before
+    _stage(box, "cfg.txt", "clean\n")
+    clean = subprocess.run([exe("git"), "-C", str(box.repo), "commit", "-q", "-m", "c"], capture_output=True, text=True, timeout=TIMEOUT_S, env=minimal, check=False)
+    assert clean.returncode == 0, _out(clean)
+
+
+# -- the secret part is the janitor engine (staged_secret_scan.py): its allow-list, its baseline, never inert --------
+
+
+ENGINE = PLUGIN_ROOT / "scripts" / "lib" / "staged_secret_scan.py"
+
+
+def _allow_entry(box: Box) -> str:
+    """The ready allow-list line the engine prints for the staged findings, its REVIEW-ME reason replaced by a reviewer reason."""
+    done = subprocess.run([sys.executable, str(ENGINE), "--print-allow-entries"], cwd=box.repo, capture_output=True, text=True, timeout=TIMEOUT_S, env=box.env(), check=False)
+    assert done.returncode == 1 and done.stdout.count("\n") == 1, done.stdout + done.stderr
+    return done.stdout.strip().replace("REVIEW-ME", "synthetic test value") + "\n"
+
+
+def test_a_blocked_secret_names_the_way_to_record_a_fake_fixture(box: Box) -> None:
+    """The refusal ends with the line that tells how to allow a fake fixture: --print-allow-entries, .janitor-secret-allow, stage the file."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    _stage(box, "fixture.txt", "k = " + TOKEN + "\n")
+    blocked = box.commit()
+    assert blocked.returncode != 0
+    assert "If the value is a fake test fixture, run staged_secret_scan.py --print-allow-entries, review the printed entry, add it to .janitor-secret-allow and stage that file." in _out(blocked)
+    assert TOKEN not in _out(blocked)
+
+
+def test_a_reviewed_allow_entry_in_the_index_passes_and_anything_else_still_blocks(box: Box) -> None:
+    """An entry in the STAGED .janitor-secret-allow clears that path, kind and line only; an unstaged list, another path or an edited line still block."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    _stage(box, "fixture.txt", "k = " + TOKEN + "\n")
+    entry = _allow_entry(box)
+    (box.repo / ".janitor-secret-allow").write_text(entry, encoding="utf-8")
+    before = box.commits()
+    assert box.commit().returncode != 0, "a list that is only in the working tree exempts nothing"
+    box.git(box.repo, "add", ".janitor-secret-allow")
+    done = box.commit()
+    assert done.returncode == 0, _out(done)
+    assert "exempted by .janitor-secret-allow" in _out(done)
+    assert box.commits() == before + 1
+    _stage(box, "other.txt", "k = " + TOKEN + "\n")
+    assert box.commit().returncode != 0, "the same line under another path is not exempted"
+    _stage(box, "other.txt", "plain\n")
+    _stage(box, "fixture.txt", "k = " + secret("gh" + "p_", "edited-fixture", 36) + "\n")
+    blocked = box.commit()
+    assert blocked.returncode != 0 and "fixture.txt:1  [github-token]" in _out(blocked), "an edited line is a new line and blocks"
+
+
+def test_a_malformed_allow_list_refuses_the_commit(box: Box) -> None:
+    """A staged .janitor-secret-allow with a line that is not 4 TAB fields refuses (exit 2, fails closed) and names the line number only."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    _stage(box, ".janitor-secret-allow", "this line is not a valid entry\n")
+    _stage(box, "a.txt", "plain\n")
+    before = box.commits()
+    blocked = box.commit()
+    assert blocked.returncode != 0 and ".janitor-secret-allow line 1 is malformed" in _out(blocked)
+    assert box.commits() == before
+
+
+def test_the_kill_switch_does_not_open_the_gate(box: Box) -> None:
+    """With the janitor kill-switch file present (either location), a staged synthetic secret is still refused: the installed gate never goes inert."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    flag = box.home_dir / ".claude" / "janitor-control" / "kill-switch.flag"
+    flag.parent.mkdir(parents=True)
+    flag.write_text("stop\n", encoding="utf-8")
+    (box.data / "global-state").mkdir(exist_ok=True)
+    (box.data / "global-state" / "kill-switch.flag").write_text("stop\n", encoding="utf-8")
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    before = box.commits()
+    blocked = box.commit()
+    assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked), _out(blocked)
+    assert "inert" not in _out(blocked)
+    assert box.commits() == before
+
+
+# -- the UBS step -------------------------------------------------------------------------------------------------
+
+UBS_MODE = "CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE"
+BAD_PY = "def run(x):\n    return ev" + "al(x)\n"  # a critical UBS finding; the call is assembled so this file does not hold it
+GOOD_PY = "def add(a, b):\n    return a + b\n"
+
+
+@needs_ubs
+def test_ubs_critical_finding_refuses_the_commit_and_a_clean_file_passes(box: Box) -> None:
+    """In the default (block) mode a staged .py with a critical UBS finding refuses the commit, printing the UBS report; a clean one commits."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    _stage(box, "bad.py", BAD_PY)
+    before = box.commits()
+    blocked = box.commit()
+    assert blocked.returncode != 0
+    assert "commit REFUSED, UBS reported critical findings" in _out(blocked) and "bad.py" in _out(blocked)
+    assert box.commits() == before
+    _stage(box, "bad.py", GOOD_PY)
+    assert box.commit().returncode == 0
+
+
+@needs_ubs
+def test_ubs_advisory_mode_prints_the_findings_and_lets_the_commit_through(box: Box) -> None:
+    """With precommit_ubs_mode=advisory a critical finding is printed but the commit goes through."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    box.extra_env[UBS_MODE] = "advisory"
+    _stage(box, "bad.py", BAD_PY)
+    before = box.commits()
+    done = box.commit()
+    assert done.returncode == 0, _out(done)
+    assert "advisory mode" in _out(done) and "bad.py" in _out(done)
+    assert box.commits() == before + 1
+
+
+def test_an_unknown_ubs_mode_refuses(box: Box) -> None:
+    """A value other than block or advisory refuses the commit naming the option: never a silent fall back to another mode."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    box.extra_env[UBS_MODE] = "off"
+    _stage(box, "good.py", GOOD_PY)
+    before = box.commits()
+    blocked = box.commit()
+    assert blocked.returncode != 0 and "CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE='off' is not one of" in _out(blocked)
+    assert box.commits() == before
+
+
+def test_a_commit_of_code_without_ubs_is_refused_with_the_install_command(box: Box) -> None:
+    """A staged code file and no ubs on the hardened PATH refuses the commit and names the brew command; a text-only commit still passes."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    tools = box.base / "tools"
+    tools.mkdir()
+    (tools / "python3").symlink_to(sys.executable)
+    (tools / "git").symlink_to(exe("git"))
+    (tools / "bun").symlink_to(Path(tr.resolve_bun()))
+    no_ubs_path = str(tools) + os.pathsep + "/usr/bin" + os.pathsep + "/bin"
+    box.extra_env[NO_PATH_PREFIX] = ""
+    assert shutil.which("ubs", path=no_ubs_path) is None
+    _stage(box, "good.py", GOOD_PY)
+    before = box.commits()
+    blocked = box.commit(path=no_ubs_path)
+    assert blocked.returncode != 0
+    assert "ubs (the Ultimate Bug Scanner) is not on PATH" in blocked.stderr and "brew install dicklesworthstone/tap/ubs" in blocked.stderr
+    assert box.commits() == before
+    box.git(box.repo, "reset", "-q")
+    _stage(box, "notes.txt", "plain\n")
+    assert box.commit(path=no_ubs_path).returncode == 0
+
+
+@needs_ubs
+def test_ubs_is_skipped_in_a_linked_worktree_but_the_secret_scan_still_runs(box: Box) -> None:
+    """In a linked worktree UBS is skipped with a printed line (shared module cache); a staged secret there is still refused."""
+    box.init()
+    tree = box.base / "tree"
+    box.git(box.repo, "worktree", "add", "-q", "-b", "side", str(tree))
+    assert box.hook("install", cwd=tree).returncode == 0
+    _stage(box, "bad.py", BAD_PY, cwd=tree)
+    done = box.commit(cwd=tree)
+    assert done.returncode == 0, _out(done)
+    assert "UBS skipped in a linked worktree" in _out(done)
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n", cwd=tree)
+    blocked = box.commit(cwd=tree)
+    assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked)
