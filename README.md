@@ -26,6 +26,13 @@ PEP 723 file with `requires-python = ">=3.10"`), `git`, and `gh` (for the
 detectors that talk to GitHub). No `bash`-specific syntax left in the hot
 path; the only remaining shell wrapper is the cron back-compat shim.
 
+> [!IMPORTANT]
+> ## JANITOR RULE OF NOT INTERFERENCE
+>
+> ### the janitor will never take decisions influencing the design or the development choices. but it can decide about dev ops and configuration issues, for the aim of ensuring that the project development choices are being followed and implemented without issues. the writing operations of the janitor will only be maintainance chores and formatting fixes, security or secrets redaction or quarantining, or at best updating dependencies or adding standard configuration entries in config files or applying predefined rulesets. no true new decision about a project design or development is made by the janitor, ever. Even when forced to fill a decision or design void, it will ask the main agent first via sendmessage.
+>
+> — the owner, 2026-11-29, golden rule G35.1 of the project PRRD (design/requirements/PRRD.md)
+
 ## How it works
 
 One recurring cron — session-scoped, re-armed each session — is armed on session start via the `/janitor-arm`
