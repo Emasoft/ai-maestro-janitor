@@ -275,6 +275,17 @@ _MINI = [
 ]
 
 
+# Why timeout(900): run_gate() runs `ubs --staged` (timeout=120) then the helper
+# (timeout=240), and the test calls run_gate() twice, so the inner timeouts alone total
+# 2 * (120 + 240) = 720 s, more than the suite-wide --timeout=300 (ci.yml:188 and
+# scripts/publish.py _PYTEST_CMD, both --timeout=300 --timeout-method=thread). Under load
+# pytest-timeout (thread method) would then kill the whole xdist worker ("node down")
+# before an inner timeout could fail this one test cleanly; with publish.py's
+# --max-worker-restart=0 that fails the whole run. That kill is INFERRED from the
+# arithmetic and the "node down" symptom, not OBSERVED: no pytest-timeout banner was
+# captured. 900 s leaves headroom above 720 s and stays far below publish.py's overall
+# pytest budget (_TEST_SUITE_TIMEOUT_SEC = 3600 s).
+@pytest.mark.timeout(900)
 @pytest.mark.real_subprocess("git", "ubs", os.path.basename(sys.executable))
 def test_end_to_end_real_ubs_and_git(tmp_path: Path) -> None:
     """Real helper, real git, real ubs on a tiny repo: an edit above the anchor passes, an edit below it blocks."""
