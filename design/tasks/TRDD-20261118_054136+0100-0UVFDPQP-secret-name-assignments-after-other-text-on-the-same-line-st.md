@@ -1,10 +1,10 @@
 ---
 trdd-id: 0UVFDPQP
 title: Secret-name assignments after other text on the same line stay visible in the shield core
-column: dev
+column: todo
 status: tasked
 created: 2026-11-18T05:41:36+0100
-updated: 2026-11-29T12:40:46+0100
+updated: 2026-11-29T15:22:09+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -45,3 +45,4 @@ Related: TRDD-BAQB9SYO (transcript lane, redactJsonLine), TRDD-L1I0FP5T (shared 
 ## Approval log
 
 - 2026-11-18T05:41:36+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T15:22:09+0100 — column → todo by main-agent@ai-maestro-janitor. Re-columned before release 3.11.0: none of this card's code ships in that release and no worker is on it now; work resumes after the release (CLAUDE.md: close or re-column open cards before a publish).

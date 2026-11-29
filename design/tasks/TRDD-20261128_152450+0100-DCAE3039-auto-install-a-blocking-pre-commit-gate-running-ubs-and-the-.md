@@ -4,7 +4,7 @@ title: Auto-install a blocking pre-commit gate running UBS and the secret shield
 column: todo
 status: tasked
 created: 2026-11-28T15:24:50+0100
-updated: 2026-11-29T14:48:21+0100
+updated: 2026-11-29T15:41:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -64,3 +64,4 @@ Correction 2026-11-29 after reading scripts/lib/staged_secret_scan.py (supersede
 ## Approval log
 
 - 2026-11-28T15:24:50+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T15:41:55+0100 — main-agent@ai-maestro-janitor: increment 1 ships in release 3.11.0 (feat 598cb8288 and e49c6cf68, fix 61734be5c and c221607a6, test 621e5dcc2); the card stays in todo for the remaining increments, which are not started.
