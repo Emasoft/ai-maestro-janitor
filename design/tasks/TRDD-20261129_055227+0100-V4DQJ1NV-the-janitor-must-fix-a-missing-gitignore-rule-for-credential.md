@@ -4,7 +4,7 @@ title: The janitor must fix a missing gitignore rule for credential files by its
 column: dev
 status: tasked
 created: 2026-11-29T05:52:27+0100
-updated: 2026-11-29T05:52:58+0100
+updated: 2026-11-29T14:25:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
