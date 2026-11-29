@@ -4,7 +4,7 @@ title: Safe worktree retirement and build-output reclaim under an owner-approved
 column: proposal
 status: proposed
 created: 2026-11-29T14:10:28+0100
-updated: 2026-11-29T14:12:57+0100
+updated: 2026-11-29T20:48:40+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -38,3 +38,4 @@ A plain git worktree remove keeps the branch but deletes every ignored file of t
 - [ ] dry-run listing per repo before any action; tests
 
 ## Approval log
+- 2026-11-29T20:48:39+0100 — OWNER RULING (AskUserQuestion, verbatim). Q1, what may be deleted without asking again: "Build output + merged (Recommended)". Q2, how long idle before cleanup: "its not a question of time. its the janitor of each project that should be smart enough to know if the main claude of the project is still using that worktree for something or if it has ended its scope. The janitor must understand the main agent intention, or if no sufficient data is present to determine the verdict, it should directly ask via sendmessage the main agent about that specific worktree and if he is allowed to delete it." Q3, automatic policy: "constantly at each heartbeat a script must run in background and spawning a background subagent if some worktree is found inactive for a while, so that the background subagent can investigate and even ask the main claude about the worktree if not enough data is available to reach a certain conclusion."
