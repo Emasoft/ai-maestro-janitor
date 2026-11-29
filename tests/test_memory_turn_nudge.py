@@ -90,13 +90,13 @@ def test_subagent_start_adds_the_line_unless_turned_off_or_a_janitor_agent(tmp_p
     opt out; on a branch that names no card a dev card of the board is not named."""
     proj = _repo(tmp_path / "proj", branch="feat/x-branch01")
     _card(proj / "design" / "tasks", "BRANCH01", "todo", "2026-11-01T10:00:00+0100")
-    _card(proj / "design" / "tasks", "OTHERDEV", "dev", "2026-11-05T10:00:00+0100")
+    _card(proj / "design" / "tasks", "OTHER001", "dev", "2026-11-05T10:00:00+0100")
     payload = {"hook_event_name": "SubagentStart", "agent_id": "a1", "agent_type": "lean-worker", "cwd": str(proj)}
     res = _run(_SUBAGENT_START, payload, proj, tmp_path / "home")
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout)["hookSpecificOutput"]
     assert out["hookEventName"] == "SubagentStart"
-    assert "TRDD named by the git branch name: TRDD-BRANCH01" in out["additionalContext"] and "OTHERDEV" not in out["additionalContext"]
+    assert "TRDD named by the git branch name: TRDD-BRANCH01" in out["additionalContext"] and "OTHER001" not in out["additionalContext"]
     assert _run(_SUBAGENT_START, payload, proj, tmp_path / "home", {"CLAUDE_PLUGIN_OPTION_MEMORY_TURN_NUDGE": "false"}).stdout == ""
     janitor = payload | {"agent_id": "a2", "agent_type": "ai-maestro-janitor:janitor-memory-subconscious-agent"}
     assert _run(_SUBAGENT_START, janitor, proj, tmp_path / "home").stdout == ""
