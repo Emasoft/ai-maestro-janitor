@@ -102,7 +102,7 @@ def main() -> int:
     state_path = main_dir / ".janitor" / "state"
     try:
         state_path.mkdir(parents=True, exist_ok=True)
-        lock_fh = open(state_path / "worktree-janitor.lock", "a+")
+        lock_fh = open(state_path / "worktree-janitor.lock", "a+", encoding="utf-8")
     except OSError:
         return 0
     try:

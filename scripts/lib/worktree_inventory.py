@@ -73,6 +73,7 @@ def _run(
     env["GIT_OPTIONAL_LOCKS"] = "0"
     env["GIT_TERMINAL_PROMPT"] = "0"
     try:
+        # ubs:ignore -- argv is a list, never a shell string; its items are fixed verbs and paths git itself listed; env is the parent environment plus GIT_OPTIONAL_LOCKS/GIT_TERMINAL_PROMPT
         return subprocess.run(
             argv,
             cwd=str(cwd) if cwd is not None else None,
