@@ -347,3 +347,30 @@ def test_local_hostname_real_machine_positive() -> None:
     assert any(f.rule_id == "private-path.local-hostname" for f in hits)
     hits2 = ppp.scan_text("settings.local is the file to edit")
     assert any(f.rule_id == "private-path.local-hostname" for f in hits2)
+
+
+
+# ---------- local-hostname: code attribute FP (measured 2026-11-29) -------
+
+
+def test_local_hostname_code_attribute_negative() -> None:
+    """`self.home` / `obj.local` is Python attribute text, not a LAN machine —
+    the FP that blocked a commit of a test file (TRDD-DCAE3039)."""
+    for code in (
+        "self.home = tmp / \"home\"",
+        "env = {\"HOME\": str(self.home)}",
+        "x = obj.local",
+        "cls.lan = 1",
+        "return this.home + 1",
+    ):
+        hits = [f for f in ppp.scan_text(code) if f.rule_id == "private-path.local-hostname"]
+        assert hits == [], code
+
+
+def test_local_hostname_real_names_still_flagged_beside_code() -> None:
+    """The code-receiver exemption is by label only: real machine names, also
+    inside a code line, still fire."""
+    for text in ("ssh into myhost.local now", "box.lan is the nas", "HOST = \"myhost.local\"",
+                 "self.home = \"nas.lan\"", "app.internal is the staging box", "env.corp", "state.lan"):
+        hits = [f for f in ppp.scan_text(text) if f.rule_id == "private-path.local-hostname"]
+        assert hits, text
