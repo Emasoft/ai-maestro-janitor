@@ -104,6 +104,16 @@ def test_route_checks_the_evidence_and_the_topic_too() -> None:
     assert mda.route(named, project_ok=True, user_ok=True, names=("jdoe",))[0] == "LOCAL"
 
 
+def test_route_keeps_any_absolute_path_local_but_not_a_url() -> None:
+    """Redaction rewrites only the home folder, so a volume, temp or drive path in the turn would name one
+    machine's layout in a PROJECT page; a web URL is no machine path and does not pin the atom."""
+    for path in ("/Volumes/Data/Code/proj/x.py", "/private/tmp/claude-501/s1/out.txt", "D:\\Work\\proj\\x.py", "`/opt/tool/bin/run`"):
+        atom = mda.validate([_candidate(body="the cache sits at " + path + " on the runner")], TURN)[0][0]
+        assert mda.route(atom, project_ok=True, user_ok=True, names=())[0] == "LOCAL", path
+    url = mda.validate([_candidate(body="see https://github.com/owner/repo/issues/12 for the hang")], TURN)[0][0]
+    assert mda.route(url, project_ok=True, user_ok=True, names=())[0] == "PROJECT"
+
+
 def test_route_sends_a_clean_project_memory_to_project_only_when_the_root_is_writable() -> None:
     """PROJECT needs the caller's go-ahead (no live publish, not a linked worktree); else LOCAL."""
     atom = mda.validate([_candidate()], TURN)[0][0]

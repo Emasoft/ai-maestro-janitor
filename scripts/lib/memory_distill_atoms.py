@@ -51,13 +51,18 @@ _TOPIC_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+){0,7}$")
 _SPACES = re.compile(r"\s+")
 _MARKER_RE = re.compile(r"\[janitor-", re.IGNORECASE)
 # What makes text unfit to leave this machine: the shield's own marker, a home path in either the redacted
-# `~/` form or a raw one, an e-mail address. The user and host names are passed in by the caller.
+# `~/` form or a raw one, any other absolute path, an e-mail address. The user and host names are passed in by
+# the caller. WHY any absolute path: redaction turns only the home folder into `~/`, so a volume, a temp folder or
+# an install path survives into the turn and names one machine's layout (scope rule: install state is LOCAL,
+# and unsure is LOCAL); found by the second adversarial review, 2026-11-29. A URL is not matched: its `//` has
+# no path segment before the second slash.
 _PRIVATE_RES = (
     re.compile(r"\[JANITOR-REDACTED:"),
     re.compile(r"\[REDACTED-BY-SECRET-SHIELD"),
-    re.compile(r"(?:^|[\s\x27\x22(=:])~/"),
+    re.compile(r"(?:^|[\s\x27\x22(=:`])~/"),
     re.compile(r"/(?:Users|home)/[^/\s]+"),
-    re.compile(r"[A-Za-z]:\\Users\\", re.IGNORECASE),
+    re.compile(r"(?:^|[\s\x27\x22(=:`])/[A-Za-z0-9._-]+/"),
+    re.compile(r"(?<![A-Za-z0-9])[A-Za-z]:\\[^\s\\]+"),
     re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"),
 )
 
