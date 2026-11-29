@@ -4,7 +4,7 @@ title: Janitor mod extracts memories from every turn with a local llm-ext model 
 column: backburner
 status: tasked
 created: 2026-11-27T11:09:42+0100
-updated: 2026-11-29T03:53:47+0100
+updated: 2026-11-29T12:03:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T11:09:42+0100
 blocked-by: [5AFVXQKS]
+implementation-commits: [8942c48c1, 1908434d4, 57ffd6d8b, ecbaf9ae6, 066e6794a, 863bf06b7, 869e184d3, 51333929a, ac38494e2, 4124cdc60]
 ---
 
 # Janitor mod extracts memories from every turn with a local llm-ext model and nudges recall at each turn start
@@ -36,7 +37,7 @@ Design answers, each MEASURED (probe or file read on this machine), TYPES (gener
 
 Open owner decisions: (a) the mod cannot load yet: hooks/hooks.json has no modules key, the wiring gate (tests/test_secret_shield_wiring_gate.py) refuses one, and modules takes one path, so on by default has no effect until the combined module of TRDD-2V7OAUPE exists (the live Stop and SubagentStop hooks could call the same enqueue instead). (b) PROJECT writes from the background worker leave uncommitted page changes in the main checkout. (c) Acceptance box 2 needs a calibrated local profile and the end of the coordinator's hold on local-model runs.
 
-NEXT ACTION: build increment by increment (extractor and filter, spool and worker, mod, nudge), each with its own test file.
+IMPLEMENTATION 2026-11-29 (worktree branch, commits in implementation-commits): extractor and filter (scripts/lib/memory_distill_turn.py), prompt and atom gates (scripts/lib/memory_distill_atoms.py, transcript_redact.redact_texts_all), worker (scripts/memory_distill_worker.py), mod (hooks/memory-distill, 14 tests, check-mod.sh PASS on an assembly with the generated 2.1.332 types), nudge (scripts/lib/memory_turn_nudge.py in the autorecall and SubagentStart hooks); options memory_distill_enabled, memory_distill_profile, memory_turn_nudge; the release gate runs the mod tests (floor 14). Every new guard was mutation-checked on a copy outside the project: each test goes red when its guard is broken. NOT RUN: no live turn has reached a local model (coordinator hold on local-model runs; locals-mlx has an uncalibrated model, so the worker preflight refuses it), and the mod does not load until decision (a). NEXT ACTION: when the hold ends and a local profile is fully calibrated, run one real turn through the worker and record the atom it writes (acceptance box 2); the owner decides (a) and (b).
 
 Owner order 2026-11-27 (verbatim): "after you remove the compaction machinery, you must ask the mods-expert-developer-agent to add to the janitor a mod that after every turn of every agent or subagent will launch a background process (asynch) that will run llm-ext witha local profile (it should automatically use a small llm model running locally) with as prompt the last turn and with the task to extract significant memories from it and save them, and then use the output with the significant memories to create new atom memories with memgrep in the right topic wikimem page (or create a new topic if necessary). Also the mod should nudge the agent at the beginning of each turn to check the wikimem for memories related to the task that he is going to do next and about the current TRDD the agent is working on or assigned to."
 
@@ -56,7 +57,7 @@ Design questions for the mods agent:
 5. The start-of-turn nudge: how it finds the current TRDD and keeps the cost to a short line.
 
 ## Acceptance
-- [ ] design answers 1-5 recorded, each backed by docs or a probe
+- [x] design answers 1-5 recorded, each backed by docs or a probe
 - [ ] mod implemented with tests; a probe shows a turn producing an atom in the right page
 - [ ] no raw turn text leaves the machine; secrets redacted before the model sees the turn
 
