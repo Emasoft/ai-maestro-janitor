@@ -793,9 +793,12 @@ _ADVISORY_DETECTORS = frozenset({
     "why-in-commits", "subagent-report", "stale-task", "stale-stash", "dirty-tree",
     "stale-index-lock",
     "worktree-janitor", "trashcan-purge", "reports-purge", "screenshot-purge",
-    # Preventive, not urgent: a missing ignore pattern is a risk until a file appears in that
-    # class, not an incident. Advisory so it lands in the ledger instead of repeating on every
-    # fire — which is the janitor#276 failure this same file was just fixed for.
+    # Advisory for the NON-credential classes: a missing ignore pattern there is a risk until a file
+    # appears in that class, not an incident, so it lands in the ledger instead of repeating on every
+    # fire — which is the janitor#276 failure this same file was just fixed for. The credential classes
+    # (.env, private keys, key files) are NOT advisory (TRDD-V4DQJ1NV): the detector prints them as a
+    # line carrying the word HIGH, which `_URGENT_LINE_RE` keeps on stdout, and the entry is exempt from
+    # the once-a-day dedupe (`_REPEAT_EVERY_FIRE_DETECTORS`).
     "gitignore-coverage",
     # Deferred by construction: `queue_if_stale` only records that a CLAUDE.md write is owed and
     # the marker is drained by the next compaction, so the detector reports the SAME stale index
@@ -1150,7 +1153,7 @@ def _dedupe_drift_line(name: str, line: str) -> str | None:
         return line
     if _RESERVED_MARKER_RE.fullmatch(stripped):
         return line
-    if name in _SELF_DEDUPING_DETECTORS:
+    if name in _SELF_DEDUPING_DETECTORS or name in _REPEAT_EVERY_FIRE_DETECTORS:
         return line
     seen_file = state.state_dir() / _DRIFT_SEEN_FILE_NAME
     key = f"{name}:{_local_day()}:{_drift_dedupe_key(stripped)}"
@@ -1203,6 +1206,13 @@ _SELF_DEDUPING_DETECTORS = frozenset({
     "system-daemon-runaway",
     "trdd-cross-card-blindspot",
 })
+
+# TRDD-V4DQJ1NV: detectors whose urgent line must reach the agent on EVERY fire until the cause is
+# fixed, not once a day. The per-day dedupe above (key = detector + local day + line) is right for
+# drift and wrong for a credential finding: a missing `.env` ignore rule stayed unfixed for 76 days
+# partly because a repeated line is easy to read past. Unlike `_SELF_DEDUPING_DETECTORS` this makes
+# no claim that the detector dedupes itself; it prints every fire on purpose.
+_REPEAT_EVERY_FIRE_DETECTORS = frozenset({"gitignore-coverage"})
 
 
 def _local_day() -> str:

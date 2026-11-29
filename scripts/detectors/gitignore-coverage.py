@@ -11,7 +11,8 @@ ships its whole tracked repo, so a missing pattern publishes private data to eve
 
 Coverage is decided by `git check-ignore`, never by parsing `.gitignore` here — see
 `lib/gitignore_coverage`. Fails OPEN: no repo, no git, or an unreadable index means silence, not
-a false alarm.
+a false alarm. The credential classes are the janitor's own duty (TRDD-V4DQJ1NV): a missing rule or a
+tracked credential file is reported HIGH on every fire, and `scripts/gitignore_guard.py` fixes the rule.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
+import findings_ledger  # noqa: E402
 import gitignore_coverage as gc  # noqa: E402
 import state  # noqa: E402
 
@@ -56,6 +58,20 @@ def _git_verdicts(root: Path, paths: list[str]) -> dict[str, str]:
     return verdicts
 
 
+def _report_high(root: Path, code: str, msg: str) -> None:
+    """Print one HIGH line and record it in the findings ledger.
+
+    WHY HIGH and not an advisory (TRDD-V4DQJ1NV): the dispatcher keeps a line with the word HIGH on
+    stdout even from an advisory detector (`_URGENT_LINE_RE`), so this reaches the agent on every fire
+    until the cause is fixed; the ledger row survives a session that never reads the heartbeat.
+    """
+    print(f"⟦gitignore-coverage⟧ HIGH: {msg}")
+    try:
+        findings_ledger.record(sev="HIGH", code=code, src="gitignore-coverage", msg=msg, project_dir=root)
+    except Exception:  # noqa: BLE001 - the mailbox must never break the alarm, which was printed above
+        state.log_line("gitignore-coverage", "ledger write failed; HIGH line printed, not recorded")
+
+
 def main() -> int:
     root = state.project_root()
     if not (root / ".git").exists():
@@ -87,6 +103,36 @@ def main() -> int:
 
     uncovered = gc.uncovered_classes(ignored)
     offenders = gc.tracked_offenders(tracked, negated)
+
+    # Credential classes are the janitor's own duty (TRDD-V4DQJ1NV): HIGH, with the fix named; every
+    # other class keeps the advisory line below. WHY the `verdicts` guard: `_git_verdicts` returns {}
+    # when git failed, which reads as "every class uncovered"; that is not a measurement, so it must
+    # never become a HIGH finding. The credential classes then fall back to the advisory line.
+    git_answered = bool(verdicts)
+    cred_uncovered = [c for c in uncovered if c.credential and git_answered]
+    uncovered = [c for c in uncovered if c not in cred_uncovered]
+    cred_tracked = gc.credential_offenders(tracked, negated)
+    offenders = [p for p in offenders if p not in cred_tracked]
+
+    if cred_uncovered:
+        guard = Path(__file__).resolve().parent.parent / "gitignore_guard.py"
+        names = ", ".join(f"{c.name} (`{c.pattern}`)" for c in cred_uncovered)
+        _report_high(
+            root, "GITIGNORE-CRED",
+            f"{len(cred_uncovered)} credential class(es) NOT covered by .gitignore: {names} — the next such file is "
+            f"published to every installer. The janitor fixes it itself: `python3 {guard} ensure --repo {root}`, "
+            f"then commit .gitignore by name; this line repeats on every fire until the rule is in.",
+        )
+    if cred_tracked:
+        shown = ", ".join(cred_tracked[:5])
+        more = f" +{len(cred_tracked) - 5} more" if len(cred_tracked) > 5 else ""
+        _report_high(
+            root, "GITIGNORE-CRED-TRK",
+            f"{len(cred_tracked)} credential file(s) are TRACKED, so they are published with the repo: {shown}{more} — "
+            f"a rule does not untrack them and the janitor never does: a human decides `git rm --cached <path>` "
+            f"(never a working-tree delete) and rotates the credential if it was real; a deliberate public fixture "
+            f"is kept with a `!<path>` line in .gitignore.",
+        )
 
     if uncovered:
         names = ", ".join(f"{c.name} (add `{c.pattern}`)" for c in uncovered[:6])

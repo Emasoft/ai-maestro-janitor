@@ -106,6 +106,13 @@ _GENERIC_HOST_TOKENS = frozenset({
 _CONFIG_FILENAME_LOCAL_STEMS = frozenset({
     "settings", "config", "package",
 })
+# Receiver names of code attribute access (`self.home`, `obj.local`): the
+# hostname regex cannot tell `self.home = x` from a machine name, so the label
+# decides — these are language-level receivers and conventional variable names,
+# never a machine. Measured FP 2026-11-29 (TRDD-DCAE3039).
+_CODE_RECEIVER_LABELS = frozenset({
+    "self", "cls", "this", "obj", "args", "opts", "ctx", "cfg",
+})
 _GENERIC_HOST_SUFFIXES = (
     ".test", ".example", ".invalid", ".localhost",
     ".example.com", ".example.net", ".example.org",
@@ -200,15 +207,20 @@ def _allow_ssh_host(matched: str) -> bool:
 
 def _allow_local_hostname(matched: str) -> bool:
     """Suppress a `<host>.local` / `<host>.lan` match that is actually a
-    reserved/documentation name (`localhost.localdomain`, `*.example`), or a
-    CONFIG-FILENAME segment, not a machine: `settings.local.json` and friends
-    name a file scope, never a LAN device (measured FP 2026-09-29: the pre
-    commit privacy scan blocked a TRDD card over that filename)."""
+    reserved/documentation name (`localhost.localdomain`, `*.example`), a
+    CONFIG-FILENAME segment, or a code attribute access, not a machine:
+    `settings.local.json` and friends name a file scope, and `self.home` is
+    Python attribute text, never a LAN device (measured FPs 2026-09-29 and
+    2026-11-29: the commit-time privacy scan blocked a TRDD card and a test
+    file over them)."""
     if "." in matched:
         stem, rest = matched.split(".", 1)
         # `<known-config-stem>.local.<ext>` — a filename like settings.local.json,
         # not a two-label mDNS name (a real mDNS name ends at .local/.lan).
         if stem in _CONFIG_FILENAME_LOCAL_STEMS and rest.count(".") >= 1:
+            return True
+        # `self.home`, `obj.local`: the label is a code receiver, not a host name.
+        if stem.lower() in _CODE_RECEIVER_LABELS:
             return True
     return _hostname_is_generic(matched)
 

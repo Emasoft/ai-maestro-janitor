@@ -30,8 +30,11 @@ and testable without a repo.
 from __future__ import annotations
 
 import fnmatch
+import os
+import subprocess
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,7 @@ class PrivateClass:
     probe: str          # a representative path; asked of git, never string-matched
     pattern: str        # the canonical `.gitignore` line that would cover it
     why: str
+    credential: bool = False  # holds credentials: the janitor fixes a missing rule itself (TRDD-V4DQJ1NV)
 
 
 # Table-driven, per TRDD-6WM4BFKF D1 — "a table of classes, not a regex pile". Extending this is
@@ -54,11 +58,19 @@ class PrivateClass:
 # fleet repo on the 2026-09-02 sweep, and would have prescribed `git rm --cached` for them every
 # hour. `.venv/` and `node_modules/` stay unanchored: a nested one is still machine bulk.
 PRIVATE_CLASSES: tuple[PrivateClass, ...] = (
-    PrivateClass("dotenv", ".env", ".env", "environment files routinely hold live credentials"),
-    PrivateClass("dotenv-variant", ".env.local", ".env.*", "per-env variants leak the same way"),
-    PrivateClass("private-key", "id_rsa", "id_rsa*", "an SSH private key in a shipped tree"),
-    PrivateClass("pem", "server.pem", "*.pem", "certificates and private keys"),
-    PrivateClass("key-file", "signing.key", "*.key", "signing and API keys"),
+    # `credential=True` marks the classes the janitor itself must keep covered (TRDD-V4DQJ1NV): a
+    # missing rule there is fixed by `gitignore_guard.py` and reported HIGH, not filed as an advisory.
+    PrivateClass(
+        "dotenv", ".env", ".env", "environment files routinely hold live credentials", credential=True,
+    ),
+    PrivateClass(
+        "dotenv-variant", ".env.local", ".env.*", "per-env variants leak the same way", credential=True,
+    ),
+    PrivateClass(
+        "private-key", "id_rsa", "id_rsa*", "an SSH private key in a shipped tree", credential=True,
+    ),
+    PrivateClass("pem", "server.pem", "*.pem", "certificates and private keys", credential=True),
+    PrivateClass("key-file", "signing.key", "*.key", "signing and API keys", credential=True),
     PrivateClass(
         "local-settings", ".claude/settings.local.json", ".claude/settings.local.json",
         "machine-local Claude settings, often carrying tokens and absolute home paths",
@@ -173,3 +185,77 @@ def tracked_offenders(
         p for p in tracked
         if not is_protected(p) and not is_negated(p) and matches_private_class(p)
     )
+
+
+
+# ---- credential classes: the janitor fixes these itself (TRDD-V4DQJ1NV) ----------------------
+#
+# OWNER, 2026-11-29: the janitor owns the `.gitignore` and forgot the `.env` rule in a public
+# repo for 76 days, because the finding was a quiet LOW advisory that waited for approval.
+# The classes flagged `credential=True` are therefore not advisory: `scripts/gitignore_guard.py`
+# appends the missing rule, and the detector reports them HIGH on every fire. ONE table: this is
+# a filter over PRIVATE_CLASSES, never a second list.
+CREDENTIAL_CLASSES: tuple[PrivateClass, ...] = tuple(c for c in PRIVATE_CLASSES if c.credential)
+
+# A tracked `.env.example` matches the `.env.*` class by name but is a committed TEMPLATE with no
+# values; reporting it HIGH would be a permanent false alarm in every repo that ships one, and
+# the only "fix" offered would be untracking the template. It stays in the ordinary advisory
+# offender line (tracked_offenders still returns it).
+_TEMPLATE_SUFFIXES: tuple[str, ...] = (".example", ".sample", ".template", ".dist")
+
+
+def credential_offenders(
+    tracked: Iterable[str],
+    is_negated: Callable[[str], bool] = lambda _: False,
+) -> list[str]:
+    """Tracked files in a credential class that are not a template: reported HIGH, never untracked.
+
+    A tracked credential file needs a human decision (`git rm --cached`, then rotation when the
+    value was real; or a `!` re-include line when it is a deliberate public fixture), so this
+    only names them. Same exits as `tracked_offenders`: protected PROJECT-scope prefixes and
+    paths git re-includes with a `!` line are never offenders.
+    """
+    return [
+        p for p in tracked_offenders(tracked, is_negated)
+        if matches_private_class(p, CREDENTIAL_CLASSES) and not p.lower().endswith(_TEMPLATE_SUFFIXES)
+    ]
+
+
+class GitError(RuntimeError):
+    """git could not answer: the answer is UNKNOWN, which must never read as "nothing is ignored"."""
+
+
+def ignore_verdicts(root: Path, paths: list[str]) -> dict[str, str]:
+    """The verdict of git itself per path in ONE call: {path: "ignored" | "negated" | "unmatched"}.
+
+    Same `-v -n -z --no-index --stdin` shape as the detector, so the guard, the prompt hook and
+    the detector never disagree about what "covered" means. Raises GitError on any failure
+    instead of returning {}: an empty map would read as "every class uncovered", a false HIGH
+    finding or, in the guard, a pointless write.
+    """
+    if not paths:
+        return {}
+    env = dict(os.environ)
+    env["GIT_OPTIONAL_LOCKS"] = "0"  # read-only call: never contend for .git/index.lock (janitor#245)
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(root), "check-ignore", "-v", "-n", "-z", "--no-index", "--stdin"],
+            capture_output=True, text=True, check=False, timeout=30, env=env,
+            input="\0".join(paths) + "\0",
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GitError(f"git check-ignore could not run: {exc}") from exc
+    if done.returncode not in (0, 1):  # exit 1 only says "nothing ignored": a valid answer
+        raise GitError(f"git check-ignore failed (rc={done.returncode}): {done.stderr.strip()}")
+    fields = done.stdout.split("\0")
+    verdicts: dict[str, str] = {}
+    for i in range(0, len(fields) - 3, 4):
+        pattern, path = fields[i + 2], fields[i + 3]
+        verdicts[path] = "negated" if pattern.startswith("!") else "ignored" if pattern else "unmatched"
+    return verdicts
+
+
+def uncovered_credential_classes(root: Path) -> list[PrivateClass]:
+    """Credential classes git would NOT ignore in this repo. Raises GitError when git cannot answer."""
+    verdicts = ignore_verdicts(root, [c.probe for c in CREDENTIAL_CLASSES])
+    return uncovered_classes(lambda p: verdicts.get(p) == "ignored", CREDENTIAL_CLASSES)
