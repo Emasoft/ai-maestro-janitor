@@ -70,7 +70,9 @@ def _seed(code: str, src: str, n: int = 3, *, sev: str = "LOW", end: int | None 
 
 
 def _proposals(project: Path) -> list[Path]:
-    return sorted((project / "design" / "proposals").glob("TRDD-*.md"))
+    # pinned old behaviour, changed by janitor#376 decision C: cards used to land in the tracked design/proposals/;
+    # they now land in the gitignored LOCAL design root.
+    return sorted((project / ".claude" / "local" / "design" / "proposals").glob("TRDD-*.md"))
 
 
 # --- the three groups ---------------------------------------------------------------------------------

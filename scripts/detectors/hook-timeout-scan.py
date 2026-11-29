@@ -9,7 +9,8 @@ else notices, so the hook's work is silently lost on every run. This reads the C
 session transcripts (`~/.claude/projects/<slug>/*.jsonl`) and records:
 
   HOOK-001  `attachment.type == hook_cancelled` with `attachment.timedOut == true`; one per
-            (session, hookName). The text "timed out after" is NOT the signal — it occurs in
+            (session, hookName, hook command); a hook the janitor does not ship is written
+            human-only (janitor#382). The text "timed out after" is NOT the signal — it occurs in
             unrelated prose and tool output (measured, TRDD-DSN035UN card C00/U4).
   HOOK-002  a `hook_success` / `hook_cancelled` record whose `durationMs` is >= 80% of the hook
             budget; one per (hook command, hour). JANITOR hooks only: the budget is the record's
@@ -73,6 +74,19 @@ def _configured_timeouts(plugin_root: Path) -> dict[str, float]:
     return out
 
 
+def _shipped_scripts(plugin_root: Path) -> set[str]:
+    """Every script (relative to the plugin root) this plugin ships as a hook, timeout or not."""
+    data = json.loads((plugin_root / "hooks" / "hooks.json").read_text(encoding="utf-8"))
+    out: set[str] = set()
+    for groups in data.get("hooks", {}).values():
+        for group in groups:
+            for hook in group.get("hooks", []):
+                rel = _script_rel(str(hook.get("command", "")))
+                if rel is not None:
+                    out.add(rel)
+    return out
+
+
 def _tail_lines(path: Path) -> list[bytes]:
     size = path.stat().st_size
     with path.open("rb") as fh:
@@ -129,9 +143,11 @@ def main() -> int:
 
     try:
         configured = _configured_timeouts(plugin_root)
+        shipped: set[str] | None = _shipped_scripts(plugin_root)
     except (OSError, ValueError) as exc:
         state.log_line(_NAME, f"hooks.json unreadable, HOOK-002 skipped: {exc}")
         configured = {}
+        shipped = None  # unknown: a HOOK-001 keeps the default routing, never guessed human-only
 
     for path in sorted(tdir.glob("*.jsonl")):
         try:
@@ -149,12 +165,25 @@ def main() -> int:
             tmo = att.get("timeoutMs")
 
             if att.get("type") == "hook_cancelled" and att.get("timedOut") is True:
-                if dedupe.emit_once(seen, f"HOOK-001@{sid}@{hook}", "x"):
+                # WHY (janitor#382): the key carries the hook command. Keyed on hookName alone, a
+                # third-party Stop hook killed first in a session hid every later kill of the
+                # janitor's own Stop hook on-stop-token-meter (BI14VF95, 2026-11-19 and 2026-11-20).
+                # The same hook killed twice in one session is still one record. An old seen-file
+                # line (the old key: code, session and hook name, no command part) never equals a new key.
+                rel_cmd = _script_rel(command)
+                cmd_id = " ".join((rel_cmd if rel_cmd is not None else command).split())[:200]
+                # WHY (janitor#382): the janitor cannot repair a hook it does not ship, so a repair
+                # agent for it only burns tokens: it goes to the human. A hook counts as janitor-shipped
+                # when its command resolves into this plugin's own hooks/hooks.json; with hooks.json
+                # unreadable it is unknown and keeps the default routing.
+                foreign = shipped is not None and (rel_cmd is None or rel_cmd not in shipped)
+                if dedupe.emit_once(seen, f"HOOK-001@{sid}@{hook}@{cmd_id}", "x"):
                     ran = f"{dur}ms" if dur is not None else "duration unknown"
                     spent = f"{ran} of {tmo}ms" if tmo is not None else f"{ran}, timeout unknown"
                     line = findings_ledger.record(
                         sev="HIGH", code="HOOK-001", src=_NAME,
                         msg=f"hook {hook} was killed for exceeding its timeout ({spent}) in session {sid}",
+                        actor=findings_ledger.HUMAN_ONLY_ACTOR if foreign else "agent",
                     )
                     if line:
                         high.append(line)

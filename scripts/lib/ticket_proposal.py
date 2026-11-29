@@ -221,6 +221,7 @@ def propose(
     origin: str = "",
     project_dir: str | None = None,
     now: int | None = None,
+    scope: str = "project",
 ) -> tuple[str, str, bool] | None:
     """Author a proposal TRDD for a PROJECT-domain finding. Returns (trdd_id, command, is_new).
 
@@ -377,10 +378,18 @@ path, and closes the ticket with an explicit status.
 ## Notes and lessons learned
 """
 
-    folder = trdd_common.scope_folder("project", "proposals", project_dir)
-    if folder is None:
+    # WHY (janitor#376): `scope="local"` writes into `<root>/.claude/local/design/proposals/` (gitignored). A card whose
+    # evidence is machine-local state (the findings ledger) would, in the tracked design/proposals/, cite what no other
+    # checkout has, and an untracked file there blocks publish.py clean-tree stage. Readers (trdd_files, find_proposal,
+    # approve) already span both scopes, so dedupe, refusal, approval and retract work on LOCAL cards unchanged.
+    if scope == trdd_common.LOCAL:
         trdd_common.ensure_local_design(project_dir)
-        folder = trdd_common.scope_folder("local", "proposals", project_dir)
+        folder = trdd_common.scope_folder(trdd_common.LOCAL, "proposals", project_dir)
+    else:
+        folder = trdd_common.scope_folder("project", "proposals", project_dir)
+        if folder is None:
+            trdd_common.ensure_local_design(project_dir)
+            folder = trdd_common.scope_folder("local", "proposals", project_dir)
     if folder is None:
         return None
     folder.mkdir(parents=True, exist_ok=True)

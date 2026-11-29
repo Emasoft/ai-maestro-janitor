@@ -72,8 +72,9 @@ A **RAW buffer note** is a top-level `<scope>/*.md` whose frontmatter shape is t
 minimal form — NO wikimem-only key (`node_type` / `tier`). The discriminator is
 `memory_scopes.is_curated_wiki_page(text)` (by CONTENT SHAPE, not path): it returns True for
 a CURATED page (SKIP it) and False for a RAW buffer note (a harvest candidate). EXCLUDE the
-`wikimem/` sub-dir itself, `MEMORY.md`, the generated index files (`memory-index.md`,
-`memory-reorg-proposed.md`), and the private `user-mem/`.
+`wikimem/` sub-dir itself and the private `user-mem/`. The scan skips every file that
+`memory_scopes.is_note_file` rejects, that is `MEMORY.md`, `memory-index.md` and every
+`*-proposed.md` detector report (janitor#378).
 
 Then drop every candidate already mirrored, via the watermark:
 
@@ -84,7 +85,7 @@ import memory_scopes as msc, memory_settings as ms, pathlib
 scope, root = "$SCOPE", pathlib.Path("$MEMDIR")   # claimed scope/root — never hand-picked
 todo = []
 for p in sorted(root.glob("*.md")):
-    if p.name in {"MEMORY.md", "memory-index.md", "memory-reorg-proposed.md"}:
+    if not msc.is_note_file(p.name):   # MEMORY.md, memory-index.md, *-proposed.md reports
         continue
     text = p.read_text(encoding="utf-8")
     if msc.is_curated_wiki_page(text):          # already curated → not a buffer note
@@ -168,7 +169,7 @@ root = pathlib.Path("$MEMDIR")
 buffer_notes = []
 wiki_pages = []
 for p in sorted(root.glob("*.md")):
-    if p.name in {"MEMORY.md", "memory-index.md", "memory-reorg-proposed.md"}:
+    if not msc.is_note_file(p.name):   # MEMORY.md, memory-index.md, *-proposed.md reports
         continue
     t = p.read_text(encoding="utf-8")
     if msc.is_curated_wiki_page(t):

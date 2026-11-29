@@ -76,10 +76,24 @@ _GROUP_BY_SRC = {
 # transient; the same finding an hour later is a condition).
 REPEAT_COUNT = 3
 REPEAT_SPAN_S = 3600
-# New PROJECT proposals are files in the user git-tracked design/proposals/, so a first run over a full
-# ledger must not author a dozen of them. Over-cap groups are reported, never dropped silently.
+# New PROJECT-domain proposals are card files; since janitor#376 they are filed in the gitignored LOCAL design root
+# (`.claude/local/design/proposals/`), never the tracked design/proposals/, so a first run over a full ledger must
+# not author a dozen of them. Over-cap groups are reported, never dropped silently.
 MAX_PROPOSALS_PER_DAY = 3
 LAST_MSGS = 5
+
+# WHY (janitor#379): the repeat rule counted EVERY ledger row above the floor, so two rows 24 days old (and a
+# condition long gone: RESUME-ORPHANED) still met REPEAT_COUNT and opened a LEDGER-001 repair ticket. Only rows
+# this recent count toward a repeat; a group with no row inside the window is not carded.
+REPEAT_WINDOW_SECS = 7 * 86400
+
+# WHY (janitor#379): legacy FLEET-DECLINE-STALL rows were written before the ledger `actor` field existed, so the
+# per-row actor test in `_candidates` missed them and they were carded LEDGER-001 (a repair agent: 37 tool calls,
+# ~177k tokens, closed `failed`) for a remedy that is a human action at a stalled pane. These are the codes whose
+# writers always set actor="human" (measured 2026-11-29 under scripts/): FLEET-DECLINE-STALL (daemon.py `_decline`),
+# ITERM-AUTOMATION-TCC (dispatch.py `_phase_iterm_automation_alarm`), REPO-OUTSIDE-PUBLISH and REPO-RELEASE-GAP
+# (detectors/repo-state.py). Code-owned, never derived from ledger text.
+_HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "ITERM-AUTOMATION-TCC", "REPO-OUTSIDE-PUBLISH", "REPO-RELEASE-GAP"})
 
 _SEV_TO_TICKET = {
     "CRITICAL": "critical",
@@ -138,7 +152,17 @@ def _written_by_raise_issue(entry: dict, known_uids: set[str]) -> bool:
     return m is not None and m.group(1) in known_uids
 
 
+def _in_window(entry: dict, now: int) -> bool:
+    """True when the row has a numeric `ts` no older than REPEAT_WINDOW_SECS (janitor#379). A row with no numeric
+    ts is outside the window: it cannot prove a recent recurrence."""
+    ts = entry.get("ts")
+    if isinstance(ts, bool) or not isinstance(ts, (int, float)):
+        return False
+    return now - int(ts) <= REPEAT_WINDOW_SECS
+
+
 def _candidates() -> list[Candidate]:
+    now = int(time.time())
     known_uids = _known_card_uids()
     groups: dict[tuple[str, str], list[dict]] = {}
     for e in findings_ledger.entries():
@@ -168,7 +192,8 @@ def _candidates() -> list[Candidate]:
                 continue  # a HUMAN refusal is a settled verdict — never re-filed on new messages
             # A janitor-withdrawn card promised re-proposal; its `updated:` is the closing time.
             floor = max([floor, *(c.updated for c in cards)])
-        counted = sorted((e for e in rows if int(e["ts"]) > floor), key=lambda e: int(e["ts"]))
+        # WHY (janitor#379): only rows inside REPEAT_WINDOW_SECS count; an old burst is history, not a recurrence.
+        counted = sorted((e for e in rows if _in_window(e, now) and int(e["ts"]) > floor), key=lambda e: int(e["ts"]))
         if not counted:
             continue
         first, last = int(counted[0]["ts"]), int(counted[-1]["ts"])
@@ -177,7 +202,9 @@ def _candidates() -> list[Candidate]:
         # WHY: the src table is coarse (one src, e.g. "daemon", covers findings with different remedies), so the
         # emitting detector can mark one entry human-only (actor="human", janitor#234). Such a group is the owner's
         # to clear, whatever its src maps to: routing it to a repair agent dispatches work it cannot do.
-        group = HUMAN if any(e.get("actor") == findings_ledger.HUMAN_ONLY_ACTOR for e in counted) else _group_of(src)
+        # janitor#379: a code in _HUMAN_ONLY_CODES is human-only even when its (legacy) rows carry no `actor`.
+        human_only = code in _HUMAN_ONLY_CODES or any(e.get("actor") == findings_ledger.HUMAN_ONLY_ACTOR for e in counted)
+        group = HUMAN if human_only else _group_of(src)
         top = max((_SEV_TO_TICKET.get(str(e.get("sev", "")).strip().upper(), "medium") for e in counted), key=lambda s: tickets.SEVERITY_RANK[s])
         out.append(Candidate(
             code=_CODE_BY_GROUP[group], group=group, ledger_code=code, src=src, key=key, severity=top,
@@ -216,6 +243,11 @@ def _raise(c: Candidate, now: int) -> issue_catalog.Raised:
         dedupe_key=c.key,
         found=found,
         now=now,
+        # WHY (janitor#376): every card this detector files is evidence from the machine-local findings ledger, so it
+        # goes to the gitignored LOCAL design root. In the tracked design/proposals/ it cites what no other checkout has
+        # and, untracked, blocks publish.py clean-tree stage. Only LEDGER-002 (PROJECT domain) writes a proposal card;
+        # LEDGER-001 and -003 are HARNESS tickets in the ticket store (no card file), so the argument is inert there.
+        design_scope="local",
     )
 
 
