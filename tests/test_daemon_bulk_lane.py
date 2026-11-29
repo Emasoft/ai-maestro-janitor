@@ -124,8 +124,9 @@ def test_in_flight_child_suppresses_due_and_sync_run(isolated_env: Path) -> None
         t.run()
         assert ran == [], "run() must skip while the background child is in flight"
     finally:
-        t._child.kill()
-        t._child.wait()
+        if t._child is not None:
+            t._child.kill()
+            t._child.wait()
 
 
 def test_bulk_lane_runs_one_at_a_time(isolated_env: Path) -> None:
@@ -146,8 +147,9 @@ def test_bulk_lane_runs_one_at_a_time(isolated_env: Path) -> None:
         assert busy is True
         assert b._child is None, "one bulk lane: B must be deferred while A runs"
     finally:
-        a._child.kill()
-        a._child.wait()
+        if a._child is not None:
+            a._child.kill()
+            a._child.wait()
     daemon._run_due_tasks([a, b], set())  # reaps A (stamps), lane free → spawns B
     assert b._child is not None
     _wait_child_exit(b)
@@ -156,21 +158,28 @@ def test_bulk_lane_runs_one_at_a_time(isolated_env: Path) -> None:
 
 def test_due_pass_never_blocks_on_a_bulk_child(isolated_env: Path) -> None:
     """The load-bearing property that failed on 2026-07-17: a long bulk run must not
-    block the due pass. With a 5 s bulk child in flight, the pass — including a due
-    FOREGROUND survival beat — completes in well under a second."""
+    block the due pass. With a 30 s bulk child in flight, the pass — including a due
+    FOREGROUND survival beat — completes long before that child could have ended."""
     bulk = daemon.Task("noop", 3600, lambda: None, background=True)
-    bulk._child = _sleeping_child(5)
+    # Why a 30 s child and a < 20 s bound: the claim is "the pass never WAITS for the
+    # child". A pass that waited would take >= 30 s, so finishing in < 20 s proves it did
+    # not, at any machine load where the pass itself takes under 20 s. The old 5 s child
+    # with a < 1.0 s bound failed under load average 50-500 (pass took 10.5 s, longer than
+    # the child, which the pass then reaped, so the finally kill hit a None _child).
+    bulk._child = _sleeping_child(30.0)
     bulk._child_t0 = time.time()
     beats = []
     tick = daemon.Task("oauth-rotator-tick", 60, lambda: beats.append(1))
     try:
         t0 = time.time()
         daemon._run_due_tasks([bulk, tick], set())
-        assert time.time() - t0 < 1.0, "due pass blocked behind the bulk child"
+        assert time.time() - t0 < 20.0, "due pass blocked behind the bulk child"
         assert beats == [1], "the survival beat must run while the bulk child is in flight"
     finally:
-        bulk._child.kill()
-        bulk._child.wait()
+        # The pass may have reaped the child (then _child is None); only kill a live one.
+        if bulk._child is not None:
+            bulk._child.kill()
+            bulk._child.wait()
 
 
 def test_sleep_contribution_of_lane_deferred_task_is_recheck_not_zero(
