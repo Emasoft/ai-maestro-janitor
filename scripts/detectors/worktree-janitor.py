@@ -32,7 +32,6 @@ action and never trust `candidate` or `in_use` read from the file.
 
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import sys
@@ -47,6 +46,11 @@ import dedupe  # noqa: E402
 import state  # noqa: E402
 import worktree_inventory as wi  # noqa: E402
 
+try:
+    import fcntl
+except ImportError:  # Windows: no flock; `main` then scans without the single-scan lock
+    fcntl = None  # type: ignore[assignment]
+
 _NAME = "worktree-janitor"
 _DEFAULT_MIN_IDLE_HOURS = 6.0
 # Overall budget for building the facts of the worktrees: the heartbeat must never be held by a
@@ -56,6 +60,10 @@ _DEFAULT_MIN_IDLE_HOURS = 6.0
 # passes (each call is bounded to 5 s). Hitting it marks the inventory partial; the resume cursor
 # continues from the next worktree on the following run.
 _BUDGET_S = 60.0
+# One knob for 'minimum seconds between worktree scans': the dispatcher applies it per session,
+# this stamp per repository across sessions.
+_DEFAULT_MIN_SCAN_S = 900.0
+_STAMP_NAME = "worktree-inventory.last-run"
 
 
 def _min_idle_s() -> float:
@@ -90,10 +98,47 @@ def _summary_line(entries: list[dict[str, Any]]) -> Optional[str]:
     )
 
 
+def _min_scan_s() -> float:
+    raw = os.environ.get("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "")
+    try:
+        seconds = float(raw) if raw.strip() else _DEFAULT_MIN_SCAN_S
+    except ValueError:
+        return _DEFAULT_MIN_SCAN_S
+    # WHY: nan/inf/negative or a huge value would turn the interval gate into "always" or "never";
+    # a bad value is 900.
+    if not (0 <= seconds < 1e9):
+        seconds = _DEFAULT_MIN_SCAN_S
+    return seconds
+
+
+def _scanned_recently(state_path: Path) -> bool:
+    """True when a scan finished less than the minimum interval ago (stamp file, epoch seconds).
+
+    WHY (TRDD-3Q2S97DT): every session of one repo runs this detector on its own heartbeat; the
+    flock only stops two scans from OVERLAPPING, not from running back to back. A missing,
+    garbled or future-dated stamp (clock change) counts as "not recent" so a bad stamp can only
+    cause an extra scan, never freeze the inventory.
+    """
+    try:
+        last = float((state_path / _STAMP_NAME).read_text().strip())
+    except (OSError, ValueError):  # ValueError covers UnicodeDecodeError and a non-number
+        return False
+    age = time.time() - last
+    # WHY 0.8: the stamp is written when a scan ENDS (up to _BUDGET_S after the dispatcher started
+    # it), and the dispatcher's own clock is per session; a 20% slack keeps one session's own
+    # cadence from being halved while still stopping another session from re-scanning right after.
+    return 0 <= age < 0.8 * _min_scan_s()
+
+
 def main() -> int:
     # WHY first: the budget clock covers `wi.main_checkout` too (up to three 5 s git probes inside
     # `trdd_common._main_checkout_root`, which sets timeout=5 on each, plus one of ours).
     started = time.monotonic()
+    # WHY (TRDD-3Q2S97DT): `wi.main_checkout` reaches git through `trdd_common._main_checkout_root`,
+    # not `wi._run`, so an inherited GIT_DIR would still point it at another repo. Dropping the repo
+    # selectors from this process's own environment covers every git call the detector makes.
+    for var in wi.GIT_REPO_SELECTORS:
+        os.environ.pop(var, None)
     project_root = state.project_root()
     main_dir = wi.main_checkout(project_root)
     if main_dir is None:
@@ -106,11 +151,21 @@ def main() -> int:
     except OSError:
         return 0
     try:
-        try:
-            fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            # WHY: another heartbeat (a session in another worktree of this repo) is scanning;
-            # two scans would only repeat the work and race on the inventory file.
+        if fcntl is None:
+            # WHY: no fcntl (Windows) means no flock; skipping the lock risks two overlapping scans
+            # that write the same inventory atomically (last writer wins), which is better than a
+            # detector that cannot run at all. The stamp below still limits how often it scans.
+            state.log_line(_NAME, "fcntl unavailable - scanning without the single-scan lock")
+        else:
+            try:
+                fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                # WHY: another heartbeat (a session in another worktree of this repo) is scanning;
+                # two scans would only repeat the work and race on the inventory file.
+                return 0
+        # Checked UNDER the lock, so a run that starts right after another scan finished sees
+        # that scan's stamp and exits; LOCK_NB already turned away any run that overlapped it.
+        if _scanned_recently(state_path):
             return 0
         return _scan(main_dir, state_path, started)
     finally:
@@ -258,6 +313,14 @@ def _scan(main_dir: Path, state_path: Path, started: float) -> int:
     except OSError as exc:
         state.log_line(_NAME, f"cannot write the inventory ({exc}) - skipping")
         return 0
+    # WHY the stamp is written only after a COMPLETE scan: it tells the other sessions of this repo
+    # "a scan just finished" (see `_scanned_recently`); a run cut off by the budget must let the
+    # next run of any session continue from the cursor at once.
+    if not partial:
+        try:
+            state.atomic_write(state_path / _STAMP_NAME, f"{int(time.time())}\n")
+        except OSError as exc:
+            state.log_line(_NAME, f"cannot write the scan stamp ({exc}) - the next run scans again")
 
     msg = _summary_line(entries)
     if msg is not None:

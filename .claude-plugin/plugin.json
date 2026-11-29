@@ -116,7 +116,7 @@
     },
     "worktree_janitor_interval": {
       "title": "Worktree Janitor Internal Cadence (seconds)",
-      "description": "Minimum seconds between worktree scans. Default: 900 (15 min).",
+      "description": "Minimum seconds between worktree scans of one repository: each session's heartbeat waits this long between runs, and a run within this many seconds of the last complete scan by any session of the repository exits without scanning. Default: 900 (15 min).",
       "type": "number",
       "default": 900,
       "sensitive": false

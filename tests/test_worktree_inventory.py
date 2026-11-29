@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import time
 import types
 from pathlib import Path
@@ -232,6 +233,8 @@ def detector(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(state, "rotate_log_if_big", lambda *a, **k: None)
     monkeypatch.setattr(wi, "process_snapshot", lambda: _fake_snapshot())
     monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_STEWARD_MIN_IDLE_HOURS", "0")
+    # 0 = no minimum interval: most tests call `main()` repeatedly and expect a scan each time.
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "0")
     return det
 
 
@@ -278,6 +281,8 @@ def test_detector_writes_inventory_atomically_and_prints_one_line(
     json.loads(inv_path.read_text())
 
 
+# fcntl.flock is POSIX-only; the no-fcntl path is covered by test_detector_scans_without_fcntl_instead_of_crashing.
+@pytest.mark.skipif(sys.platform == "win32", reason="fcntl.flock is POSIX-only")
 def test_detector_silent_when_lock_is_held(
     world: dict[str, Any], detector: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -665,3 +670,149 @@ def test_summary_line_counts_merged_and_only_fresh_candidates(detector: Any) -> 
     line = detector._summary_line(entries)
     assert line is not None and "2 idle worktree(s)" in line and "1 merged" in line
     assert detector._summary_line(entries[2:]) is None
+
+
+
+def test_fast_forwarded_branch_without_own_commit_is_zero_ahead_not_merged(world: dict[str, Any]) -> None:
+    # TRDD-3Q2S97DT H1: the branch never committed; main moved on and the branch was fast-forwarded to
+    # it. Its tip moved (reflog has several entries) but none is an own commit => zero_ahead.
+    main, wts = world["main"], world["wts"]
+    _g("worktree", "add", "-b", "ff", str(wts / "ff"), cwd=main)
+    _commit(main, "later.txt")
+    _g("merge", "--ff-only", "main", cwd=wts / "ff")
+    inv = _inventory(main, _fake_snapshot(), time.time() + 2 * 86400)
+    assert inv["ff"]["ahead"] == 0 and inv["ff"]["merged"] is False
+    assert inv["ff"]["class"] == "zero_ahead"
+    # a branch with an own commit that landed through a MERGE COMMIT on main is still `merged`
+    _g("worktree", "add", "-b", "own", str(wts / "own"), cwd=main)
+    _commit(wts / "own", "own.txt")
+    _g("merge", "--no-ff", "-m", "merge own", "own", cwd=main)
+    again = _inventory(main, _fake_snapshot(), time.time() + 2 * 86400)
+    assert again["own"]["class"] == "merged" and again["own"]["merged"] is True
+    assert again["ff"]["class"] == "zero_ahead"
+
+
+def test_inherited_git_repo_selectors_do_not_redirect_the_probes(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # TRDD-3Q2S97DT H2: inside a git hook or a scratch-index session GIT_DIR/GIT_INDEX_FILE point
+    # elsewhere; `_run` must drop them so the worktree named by cwd is the one read.
+    expected = {k: v["class"] for k, v in _inventory(world["main"], _fake_snapshot(), time.time() + 2 * 86400).items()}
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "bogus-index"))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "bogus-git-dir"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(tmp_path / "bogus-work-tree"))
+    got = {k: v["class"] for k, v in _inventory(world["main"], _fake_snapshot(), time.time() + 2 * 86400).items()}
+    assert got == expected and got["fin"] == "finished_by_evidence"
+
+
+def test_second_run_inside_the_interval_does_not_scan_and_one_after_it_does(
+    world: dict[str, Any],
+    detector: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # TRDD-3Q2S97DT H4: the flock only stops overlap; the stamp stops back-to-back scans.
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "600")
+    inv_path = _state_dir(world) / "worktree-inventory.json"
+    stamp = _state_dir(world) / "worktree-inventory.last-run"
+    assert detector.main() == 0
+    capsys.readouterr()
+    first = inv_path.read_text()
+    assert stamp.exists()
+
+    calls: list[int] = []
+    with monkeypatch.context() as m:
+        m.setattr(wi, "list_worktrees", lambda *a, **k: calls.append(1) or [])
+        assert detector.main() == 0
+    assert calls == [] and capsys.readouterr().out == "" and inv_path.read_text() == first
+
+    stamp.write_text(f"{time.time() - 11 * 60:.0f}\n")
+    assert detector.main() == 0
+    assert time.time() - float(stamp.read_text()) < 60
+
+    # the threshold is 0.8 * 600 = 480 s: a stamp 9 minutes (540 s) old still lets the run scan
+    stamp.write_text(f"{time.time() - 9 * 60:.0f}\n")
+    assert detector.main() == 0
+    assert time.time() - float(stamp.read_text()) < 60
+
+    # a garbled or future-dated stamp can only cause a scan, never freeze the inventory
+    for bad in ("garbage\n", f"{time.time() + 3600:.0f}\n", ""):
+        stamp.write_text(bad)
+        assert detector._scanned_recently(_state_dir(world)) is False
+
+
+def test_bad_min_scan_value_falls_back_to_900_seconds(
+    detector: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for bad in ("abc", "-3", "nan", "inf", "1e12"):
+        monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", bad)
+        assert detector._min_scan_s() == 900
+    monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL")
+    assert detector._min_scan_s() == 900
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "0")
+    assert detector._min_scan_s() == 0
+
+
+def test_detector_scans_without_fcntl_instead_of_crashing(
+    world: dict[str, Any], detector: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # TRDD-3Q2S97DT H3: Windows has no fcntl; the detector must skip the lock, not crash.
+    monkeypatch.setattr(detector, "fcntl", None)
+    assert detector.main() == 0
+    assert (_state_dir(world) / "worktree-inventory.json").exists()
+
+
+def test_cherry_picked_own_commit_that_landed_is_merged(world: dict[str, Any]) -> None:
+    # TRDD-3Q2S97DT H1: a branch whose only own commit is a cherry-pick still did work; once that
+    # work is on main the branch is `merged`, not `zero_ahead`.
+    main, wts = world["main"], world["wts"]
+    _g("worktree", "add", "-b", "src", str(wts / "src"), cwd=main)
+    sha = _commit(wts / "src", "picked.txt")
+    _g("worktree", "add", "-b", "cp", str(wts / "cp"), cwd=main)
+    _g("cherry-pick", sha, cwd=wts / "cp")
+    _g("merge", "--no-ff", "-m", "merge cp", "cp", cwd=main)
+    inv = _inventory(main, _fake_snapshot(), time.time() + 2 * 86400)
+    assert inv["cp"]["ahead"] == 0 and inv["cp"]["merged"] is True
+    assert inv["cp"]["class"] == "merged"
+
+
+
+def test_partial_scan_writes_no_stamp(
+    world: dict[str, Any], detector: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # TRDD-3Q2S97DT: a run cut off by the budget writes no stamp, so the next run continues at once.
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "600")
+    monkeypatch.setattr(detector, "_BUDGET_S", 0.0)
+    assert detector.main() == 0
+    doc = json.loads((_state_dir(world) / "worktree-inventory.json").read_text())
+    assert doc["partial"] is True
+    assert not (_state_dir(world) / "worktree-inventory.last-run").exists()
+
+
+
+def test_worktree_folder_without_git_entry_gets_no_probes(world: dict[str, Any]) -> None:
+    # TRDD-3Q2S97DT: a folder whose .git entry is gone is not probed, because git would find the
+    # main checkout above it and report that tree instead.
+    main, wts = world["main"], world["wts"]
+    _g("worktree", "add", "-b", "nogit", str(wts / "nogit"), cwd=main)
+    (wts / "nogit" / ".git").unlink()
+    inv = _inventory(main, _fake_snapshot(), time.time() + 2 * 86400)
+    assert inv["nogit"]["dirty"] is None and inv["nogit"]["ignored_present"] is None
+    assert inv["nogit"]["activity_complete"] is False
+
+
+
+def test_detector_ignores_inherited_git_dir(
+    world: dict[str, Any], detector: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # TRDD-3Q2S97DT: an inherited GIT_DIR or GIT_INDEX_FILE (a git hook, a scratch index) must not
+    # redirect the probes; the classes must match a run without them.
+    assert detector.main() == 0
+    inv_path = _state_dir(world) / "worktree-inventory.json"
+    before = {e["path"]: e["class"] for e in json.loads(inv_path.read_text())["worktrees"]}
+    (_state_dir(world) / "worktree-inventory.last-run").unlink(missing_ok=True)
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "no-such-dir"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "no-such-index"))
+    assert detector.main() == 0
+    after = {e["path"]: e["class"] for e in json.loads(inv_path.read_text())["worktrees"]}
+    assert after == before

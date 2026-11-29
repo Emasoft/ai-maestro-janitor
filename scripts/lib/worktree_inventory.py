@@ -44,6 +44,39 @@ _TIMEOUT_S = 5
 _MIN_CWDS = 5
 _MIN_PS_LINES = 20
 
+# Environment variables that make git read a repo, index or object store other than the one `cwd`
+# names, or see other commits (a shallow file or replace refs change the ancestor check), or
+# inject config (`git -c` sets GIT_CONFIG_PARAMETERS; GIT_CONFIG_COUNT turns on
+# GIT_CONFIG_KEY_n/VALUE_n). `_run` removes them from every child (TRDD-3Q2S97DT): a heartbeat run
+# from inside a git hook or a scratch-index session must still inventory the worktrees asked about.
+# GIT_CEILING_DIRECTORIES is not listed: it only limits how far up git searches for a repo.
+GIT_REPO_SELECTORS = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_SHALLOW_FILE",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_NO_REPLACE_OBJECTS",
+)
+
+# Subjects of a branch reflog entry that mean THE BRANCH ITSELF recorded a commit (`git commit`,
+# `--amend`, a merge commit made on it, the first commit, `git cherry-pick`, `git revert`,
+# `git am`). "commit (" covers commit (amend):, commit (merge):, commit (initial): and
+# commit (cherry-pick): (what git writes when `git commit` finishes a conflicted cherry-pick).
+# "branch: Created", a fast-forward ("merge x: Fast-forward"), "pull" and "reset" move the tip
+# without any own commit (TRDD-3Q2S97DT). Reflog entries expire (gc.reflogExpire, 90 days by
+# default): a branch whose own-commit entries expired reads as `zero_ahead`, never as `merged`.
+_OWN_COMMIT_SUBJECTS = (
+    "commit:", "commit (", "cherry-pick:", "revert:", "am:",
+)
+
 CLASSES = (
     "prunable",
     "in_use",
@@ -68,12 +101,18 @@ def _run(
 ) -> Optional[subprocess.CompletedProcess[str]]:
     """Run a read-only child. None on a missing binary or a timeout (caller treats as unknown)."""
     env = dict(os.environ)
+    # WHY (TRDD-3Q2S97DT): a probe run from inside a git hook or a scratch-index session inherits
+    # GIT_DIR/GIT_INDEX_FILE/... pointing at ANOTHER repo or index; git would then read that instead
+    # of the worktree `cwd` names, and every fact would describe the wrong tree. Drop the repo
+    # selectors so `cwd` alone decides which worktree is read.
+    for var in GIT_REPO_SELECTORS:
+        env.pop(var, None)
     # WHY: a read-only probe must not take .git/index.lock and collide with a concurrent commit
     # (janitor#245); and must never block on a credential prompt.
     env["GIT_OPTIONAL_LOCKS"] = "0"
     env["GIT_TERMINAL_PROMPT"] = "0"
     try:
-        # ubs:ignore -- argv is a list, never a shell string; its items are fixed verbs and paths git itself listed; env is the parent environment plus GIT_OPTIONAL_LOCKS/GIT_TERMINAL_PROMPT
+        # ubs:ignore -- argv is a list, never a shell string; its items are fixed verbs, flags and git-dir names (index, logs/HEAD), plus refs and SHAs git itself listed; worktree paths go only as cwd; env is the parent environment minus inherited GIT_* repo selectors and config injection, plus GIT_OPTIONAL_LOCKS/GIT_TERMINAL_PROMPT
         return subprocess.run(
             argv,
             cwd=str(cwd) if cwd is not None else None,
@@ -380,8 +419,12 @@ def facts(
             partial = True
         return partial
 
-    dirty = _dirty_count(path) if exists and not late() else None
-    ignored_present = _ignored_present(path) if exists and not late() else None
+    # WHY (TRDD-3Q2S97DT): a worktree folder whose .git entry is gone is not a repo any more; git
+    # run inside it would find the main checkout above it and report THAT tree's state. Such a
+    # folder gets no per-worktree git probe; those facts stay None.
+    has_git = exists is True and os.path.lexists(os.path.join(path, ".git"))
+    dirty = _dirty_count(path) if has_git and not late() else None
+    ignored_present = _ignored_present(path) if has_git and not late() else None
 
     ahead: Optional[int] = None
     all_pe = False
@@ -395,9 +438,12 @@ def facts(
 
     # merged: `git cherry` prints NOTHING when HEAD is already reachable from the default branch (a
     # normal merge or a fast-forward), so ahead == 0 alone cannot tell "merged" from "never
-    # started". HEAD an ancestor of the default AND the branch moved after its creation (its
-    # reflog has more than one entry and the newest differs from the oldest) = work was done and
-    # landed. A missing or one-entry reflog stays `zero_ahead`. A fact only, like every other.
+    # started". HEAD an ancestor of the default AND the branch itself recorded at least one own
+    # commit (a reflog subject in `_OWN_COMMIT_SUBJECTS`) = work was done and landed. WHY not "the
+    # tip moved": a branch that never committed but was fast-forwarded, pulled, merged with main or
+    # reset to a newer main also has a moved tip and would be called merged (TRDD-3Q2S97DT). An
+    # empty reflog, or one with no own commit, stays `zero_ahead`; a reflog git cannot read leaves
+    # `merged` unknown (None). A fact only.
     merged: Optional[bool] = None
     branch = wt_block.get("branch")
     if ahead == 0 and branch and head and default_ref and not late():
@@ -405,16 +451,16 @@ def facts(
         if anc is not None and anc.returncode == 1:
             merged = False
         elif anc is not None and anc.returncode == 0 and not late():
-            rl = _git(["reflog", "show", "--format=%H", f"refs/heads/{branch}"], cwd=main)
+            rl = _git(["reflog", "show", "--format=%gs", f"refs/heads/{branch}"], cwd=main)
             if rl is not None and rl.returncode == 0:
-                shas = [ln.strip() for ln in rl.stdout.splitlines() if ln.strip()]
-                merged = len(shas) > 1 and shas[0] != shas[-1]
+                merged = any(ln.strip().startswith(_OWN_COMMIT_SUBJECTS) for ln in rl.stdout.splitlines())
 
     # activity_complete: every stamp that CAN be gathered was. A probe that failed (timeout, missing
     # binary, a non-zero exit, an unreadable file) silently drops a stamp and a busy worktree would
     # look older than it is; such a worktree is never a candidate. A missing `logs/HEAD` file is
     # legitimate and is not a failure.
-    activity_complete = exists is not None and bool(head)
+    # A worktree with no .git entry has no index or logs stamps: its activity picture is incomplete.
+    activity_complete = exists is not None and bool(head) and (has_git or not exists)
     stamps: list[float] = []
     if head and not late():
         proc = _git(["log", "-1", "--format=%ct", head], cwd=main)
@@ -422,7 +468,7 @@ def facts(
             stamps.append(float(proc.stdout.strip()))
         else:
             activity_complete = False
-    if exists:
+    if has_git:
         for name in ("index", "logs/HEAD"):
             if late():
                 break
