@@ -156,6 +156,25 @@ def test_bulk_lane_runs_one_at_a_time(isolated_env: Path) -> None:
     b.poll_background()
 
 
+class _BlockingCallSpy:
+    """Delegates to a real Popen but records every wait()/communicate() call on it."""
+
+    def __init__(self, real: subprocess.Popen) -> None:
+        self._real = real
+        self.blocking_calls: list[str] = []
+
+    def wait(self, *args, **kwargs):
+        self.blocking_calls.append("wait")
+        return self._real.wait(*args, **kwargs)
+
+    def communicate(self, *args, **kwargs):
+        self.blocking_calls.append("communicate")
+        return self._real.communicate(*args, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self._real, name)
+
+
 def test_due_pass_never_blocks_on_a_bulk_child(isolated_env: Path) -> None:
     """The load-bearing property that failed on 2026-07-17: a long bulk run must not
     block the due pass. With a 30 s bulk child in flight, the pass — including a due
@@ -166,7 +185,15 @@ def test_due_pass_never_blocks_on_a_bulk_child(isolated_env: Path) -> None:
     # not, at any machine load where the pass itself takes under 20 s. The old 5 s child
     # with a < 1.0 s bound failed under load average 50-500 (pass took 10.5 s, longer than
     # the child, which the pass then reaped, so the finally kill hit a None _child).
-    bulk._child = _sleeping_child(30.0)
+    # Why a spy, not a tighter time bound: a bounded wait inside the pass (e.g.
+    # child.wait(timeout=10)) would still finish under the 20 s backstop above, and any
+    # time ratio against a baseline re-creates the load flake (a loaded host stretches both
+    # sides unevenly). What "never blocks on the child" means structurally is that the pass
+    # never calls wait() or communicate() on it; poll() (non-blocking) stays allowed. The
+    # spy delegates everything to the real Popen and records those two calls.
+    child = _sleeping_child(30.0)
+    spy = _BlockingCallSpy(child)
+    bulk._child = spy  # type: ignore[assignment]
     bulk._child_t0 = time.time()
     beats = []
     tick = daemon.Task("oauth-rotator-tick", 60, lambda: beats.append(1))
@@ -174,12 +201,13 @@ def test_due_pass_never_blocks_on_a_bulk_child(isolated_env: Path) -> None:
         t0 = time.time()
         daemon._run_due_tasks([bulk, tick], set())
         assert time.time() - t0 < 20.0, "due pass blocked behind the bulk child"
+        assert spy.blocking_calls == [], f"due pass made a blocking call on the bulk child: {spy.blocking_calls}"
         assert beats == [1], "the survival beat must run while the bulk child is in flight"
     finally:
-        # The pass may have reaped the child (then _child is None); only kill a live one.
-        if bulk._child is not None:
-            bulk._child.kill()
-            bulk._child.wait()
+        # Kill the REAL child (the pass may have reaped it, which only clears bulk._child;
+        # killing an already-exited Popen is harmless).
+        child.kill()
+        child.wait()
 
 
 def test_sleep_contribution_of_lane_deferred_task_is_recheck_not_zero(
