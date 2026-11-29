@@ -4,7 +4,7 @@ title: Safe worktree retirement and build-output reclaim under an owner-approved
 column: todo
 status: tasked
 created: 2026-11-29T14:10:28+0100
-updated: 2026-11-29T22:14:57+0100
+updated: 2026-11-29T22:20:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -56,3 +56,5 @@ L6: D, removal: re-check everything, move other ignored files to .trashcan, then
 L7: Provisional decisions taken by the main agent because the owner did not answer within 5 minutes (2026-11-29), to be re-asked: worktree_steward defaults to ask-only for fresh installs and is set to on in the owner's own config; outside-repo worktrees are kept and listed.
 L8: NEXT ACTION: implement A, then B; C and D after.
 L9: The owner's rule of non-interference (golden PRRD rule 35, 2026-11-29) applies: removing a finished worktree and deleting build output are maintenance chores; whenever the evidence does not settle a worktree's fate, the investigator asks the project's main agent by SendMessage and never decides itself.
+L10: Phase D reconciles G35.1 with Q2 (decision of the main agent, 2026-11-29, provisional until the owner confirms): deleting build output of a worktree finished by evidence stays a maintenance chore (regenerable); removing a worktree always sends the project's main agent a notice with a veto first ("removing these N finished worktrees at the next check unless you reply KEEP") and acts only at the next check with no KEEP; so the janitor asks first without stalling. Related card: TRDD-YC9O9Y16 (the new janitor-worktree-agent must cite G35.1).
+L11: The owner clarified (golden rule G36.1) that G35.1 binds the janitor plugin, not the main agent developing it, whose job is design decisions; so the provisional decisions in L7 and L10 are now decided by the main agent: worktree_steward defaults to ask-only for fresh installs and is set to on in the owner's own config; outside-repo worktrees with non-regenerable ignored files are kept and listed; worktree removal goes through a notice with a veto to the project's main agent first.
