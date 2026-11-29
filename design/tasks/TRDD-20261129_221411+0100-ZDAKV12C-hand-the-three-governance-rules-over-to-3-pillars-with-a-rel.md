@@ -1,10 +1,10 @@
 ---
 trdd-id: ZDAKV12C
 title: Hand the three governance rules over to 3-pillars with a relinquished list
-column: backburner
+column: todo
 status: tasked
 created: 2026-11-29T22:14:11+0100
-updated: 2026-11-29T22:14:11+0100
+updated: 2026-11-29T22:19:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -26,3 +26,9 @@ The janitor still ships and installs prrd-design-rules.md, trdd-design-tasks.md 
 ## Approval log
 
 - 2026-11-29T22:14:11+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-11-29T22:19:26+0100 — column → todo by main-agent@ai-maestro-janitor. a peer project is blocked on it
+
+## Acceptance
+
+- [ ] the janitor stops shipping the three rules and ships a relinquished list
+- [ ] the 3-pillars main agent is told the janitor version that ships it (its card TRDD-8A0PDOEK waits on that message)
