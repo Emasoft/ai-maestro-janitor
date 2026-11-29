@@ -327,6 +327,19 @@ def ensure_local_design(project_dir: str | None = None) -> Path:
     root = local_design_root(project_dir)
     for name in (*DESIGN_FOLDERS, *NON_TASK_FOLDERS):
         (root / name).mkdir(parents=True, exist_ok=True)
+    # janitor#376: ledger-to-card files cards under .claude/local/design/proposals/. The
+    # local_design_root docstring assumes every consumer gitignores `.claude/**`, but nothing
+    # checks it, and an untracked card there would block publish.py's clean-tree stage. A
+    # folder-level `*` ignores the folder and the .gitignore itself in ANY repo. Never
+    # overwrite an existing file; temp file + os.replace so a reader never sees a partial one.
+    ignore = root.parent / ".gitignore"
+    if not ignore.exists():
+        tmp = root.parent / f".gitignore.{os.getpid()}.tmp"
+        try:
+            tmp.write_text("*\n", encoding="utf-8")
+            os.replace(tmp, ignore)
+        except OSError:
+            tmp.unlink(missing_ok=True)
     return root
 
 
