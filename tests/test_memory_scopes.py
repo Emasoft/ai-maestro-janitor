@@ -564,6 +564,15 @@ def test_derived_slug_matches_the_harness_dir_for_this_repo() -> None:
     if not harness.is_dir():
         pytest.skip("no harness projects dir on this host (CI)")
     repo_root = str(Path(__file__).resolve().parent.parent)
+    # Why this skip: the harness dir exists only where a Claude session ran in THIS exact
+    # path. A linked worktree has its own path no session ever opened, so no harness dir
+    # can exist there and the canary would fail for a reason unrelated to slug drift. In a
+    # linked worktree `.git` is a FILE (a gitdir pointer; that is the case where
+    # `rev-parse --absolute-git-dir` differs from `--git-common-dir`); in the main checkout
+    # it is a directory, where this stays strict. Read from the filesystem, not via `git`,
+    # so the test needs no subprocess opt-in.
+    if (Path(repo_root) / ".git").is_file():
+        pytest.skip("linked git worktree: no Claude session ran here, so no harness dir exists")
     derived = harness / msc.project_slug(repo_root)
     if not any(harness.iterdir()):
         pytest.skip("harness projects dir empty")
