@@ -4,7 +4,7 @@ title: Auto-install a blocking pre-commit gate running UBS and the secret shield
 column: todo
 status: tasked
 created: 2026-11-28T15:24:50+0100
-updated: 2026-11-29T14:25:55+0100
+updated: 2026-11-29T14:48:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
