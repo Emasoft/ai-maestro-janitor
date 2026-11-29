@@ -442,4 +442,33 @@ describe('known defects: secrets the shield misses by a bug with its own card', 
     ]
     for (const [label, value, frame] of shapes) check(`${label} stays visible`, shown(frame(value), value))
   })
+
+  // WHY: the five shapes below are the open defect TRDD-9RCOIION (KNOWN-MISSES.md, planned on Emasoft/secrets-shield-core#7). Each pins the shape as visible today; when a fix starts hiding it, the test goes red and turns into a positive test in patterns.test.ts, with its entry deleted in the same commit.
+  test('KNOWN DEFECT TRDD-9RCOIION openssl-enc-k-value: a password given as the argument of openssl enc -k is not hidden', () => {
+    const value = fake('FAKEVALUEOPENSSL')
+    expect(shown(`openssl enc -k ${value}`, value)).toBe(true)
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION aws-configure-set-secret-key: a secret access key given after aws configure set aws_secret_access_key is not hidden', () => {
+    const value = fake('FAKEVALUEAWSCONFIG')
+    expect(shown(`aws configure set aws_secret_access_key ${value}`, value)).toBe(true)
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION unlabeled-token-not-40-characters: an unlabeled token of 32 characters with no name before it is not hidden', () => {
+    // The five probed unlabeled tokens are not recorded in KNOWN-MISSES.md, so this one fake of 32 characters stands for them.
+    const token = fake('FAKEVALUE0123456789FAKEVALUE0123')
+    expect(token.length).toBe(32)
+    expect(/^[A-Za-z0-9]{32}$/.test(token)).toBe(true)
+    expect(shown(`see ${token} here`, token)).toBe(true)
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION pgpassword-name: a PGPASSWORD assignment is not hidden, not even as a whole line', () => {
+    const value = fake('FAKEVALUEPGPASS')
+    expect(shown(`PGPASSWORD=${value}`, value)).toBe(true)
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION cookie-style-session-value: a session pair as a whole line, session=value, is not hidden', () => {
+    const value = fake('FAKEVALUECOOKIE')
+    expect(shown(`session=${value}`, value)).toBe(true)
+  })
 })
