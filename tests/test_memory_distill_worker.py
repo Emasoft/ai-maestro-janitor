@@ -250,6 +250,80 @@ def test_process_job_writes_a_redacted_atom_to_the_local_scope(tmp_path: Path, m
     assert again["atoms"] == {"LOCAL:duplicate": 1}
 
 
+def test_run_drains_the_spool_and_exits_when_idle_unless_another_worker_holds_the_lock(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """run() works each ready job once (removed from the spool, logged, counted, marked seen) and returns after
+    IDLE_EXIT_S with an empty spool; with the lock held by another worker it returns at once and works nothing."""
+    monkeypatch.setattr(mdw, "IDLE_EXIT_S", 0.3)
+    monkeypatch.setattr(mdw, "POLL_S", 0.05)
+    monkeypatch.setattr(mdw, "SETTLE_S", 0.0)
+    paths = mdw.paths_for(tmp_path)
+    paths.spool.mkdir(parents=True)
+    old = int((time.time() - mdw.JOB_MAX_AGE_S - 60) * 1000)
+    job_file = paths.spool / "000000000000001-t1.json"
+    job_file.write_text(json.dumps(_job(tmp_path, endedAt=old)), encoding="utf-8")
+    with mdw.worker_lock(paths) as held:
+        assert held is True
+        assert mdw.run(paths) == 0
+        assert job_file.is_file()
+    assert mdw.run(paths) == 0
+    assert not job_file.exists()
+    entries = [json.loads(line) for line in paths.log.read_text(encoding="utf-8").splitlines()]
+    assert [e["outcome"] for e in entries] == ["expired"]
+    assert json.loads(paths.status.read_text(encoding="utf-8"))["counts"] == {"expired": 1}
+    assert mdw.was_seen(paths, "t1") and paths.alive.is_file()
+
+
+def _stub(path: Path, body: str) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("#!" + sys.executable + "\n" + body, encoding="utf-8")
+    path.chmod(0o755)
+    return str(path)
+
+
+def test_ask_model_reads_only_a_report_inside_its_own_output_dir(tmp_path: Path) -> None:
+    """A report path printed by llm-ext outside the private output dir is never read."""
+    outside = tmp_path / "elsewhere.md"
+    outside.write_text("[{\"topic\": \"x\"}]", encoding="utf-8")
+    liar = _stub(tmp_path / "bin1" / "llm-ext", f"print({str(outside)!r})\n")
+    assert mdw.ask_model(liar, "locals-mlx", "turn text") == (None, "llm-ext wrote no report")
+    honest = _stub(tmp_path / "bin2" / "llm-ext", "import pathlib, sys\na = sys.argv[1:]\nr = pathlib.Path(a[a.index('--output_dir') + 1]) / 'r.md'\nr.write_text('[]')\nprint(r)\n")
+    assert mdw.ask_model(honest, "locals-mlx", "turn text") == ("[]", "answered")
+
+
+def _fake_memgrep(tmp_path: Path, refusals: list[str]) -> tuple[str, Path]:
+    """A memgrep stand-in: recall finds nothing, validate and lint pass, and each new-mem-atom call answers with
+    the next text of `refusals` on stderr and exit 1, then succeeds. It counts the new-mem-atom calls."""
+    calls = tmp_path / "atom-calls.txt"
+    script = (
+        "import json, pathlib, sys\n"
+        f"calls = pathlib.Path({str(calls)!r})\n"
+        f"refusals = {json.dumps(refusals)}\n"
+        "if sys.argv[1] == 'new-mem-atom':\n"
+        "    n = int(calls.read_text()) if calls.exists() else 0\n"
+        "    calls.write_text(str(n + 1))\n"
+        "    sys.stdin.read()\n"
+        "    if n < len(refusals):\n"
+        "        sys.stderr.write(refusals[n]); sys.exit(1)\n"
+        "    print('ATOM-AAAA-BBBB\\tpage')\n"
+    )
+    return _stub(tmp_path / "bin" / "memgrep", script), calls
+
+
+def test_write_atom_retries_once_on_the_compare_and_swap_refusal_and_only_on_it(tmp_path: Path) -> None:
+    """Another writer changed the page: one retry with a fresh hash. Any other refusal, or a second
+    compare-and-swap refusal, ends as refused; no third attempt."""
+    cas = "The content of the wikimem file changed since your command was enqueued. Please reread the file first."
+    atom = mdw.mda.validate([{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "DO pass start_new_session=True.", "keywords": ["k" + str(i) for i in range(10)], "scope": "local", "evidence": EVIDENCE}], EVIDENCE)[0][0]
+    for refusals, outcome, attempts in (([cas], "written", 2), (["description too short"], "refused", 1), ([cas, cas], "refused", 2)):
+        case = tmp_path / f"case-{len(refusals)}-{outcome}"
+        root = case / "memory"
+        root.mkdir(parents=True)
+        (root / "pytest-subprocess-cleanup.md").write_text("page", encoding="utf-8")
+        memgrep, calls = _fake_memgrep(case, refusals)
+        assert mdw.write_atom(memgrep, atom, "LOCAL", root, "owner", None, "2026-11-29") == outcome
+        assert int(calls.read_text()) == attempts
+
+
 def test_read_window_of_the_worker_job_uses_the_turn_bounds(tmp_path: Path) -> None:
     """The worker reads the turn between the recorded sizes, not the next turn written after it."""
     rows = _turn_rows("first question here", "a" * 300) + _turn_rows("second question here", "b" * 300)
