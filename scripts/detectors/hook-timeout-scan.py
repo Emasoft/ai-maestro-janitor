@@ -52,13 +52,26 @@ _MAX_PRINTED = 5
 _ROOT_VAR = "${CLAUDE_PLUGIN_ROOT}/"
 
 
-def _script_rel(command: str) -> str | None:
-    """Script path of a hook command, relative to the plugin root, or None if not janitor-shaped."""
+def _script_rel(command: str, plugin_root: Path | None = None) -> str | None:
+    """Script path of a hook command, relative to the plugin root, or None if not janitor-shaped.
+
+    Two spellings of the last token resolve to the same relative path: the literal
+    `${CLAUDE_PLUGIN_ROOT}/...` text, and (when `plugin_root` is given) the same path already
+    expanded to this plugin's absolute root (janitor#382 review: a harness that expands the variable
+    would otherwise make every janitor hook look foreign).
+    """
     parts = command.split()
     if not parts:
         return None
     last = parts[-1]
-    return last[len(_ROOT_VAR):] if last.startswith(_ROOT_VAR) else None
+    if last.startswith(_ROOT_VAR):
+        return last[len(_ROOT_VAR):]
+    if plugin_root is not None:
+        for root in {str(plugin_root), str(plugin_root.resolve())}:
+            prefix = root.rstrip("/") + "/"
+            if last.startswith(prefix) and len(last) > len(prefix):
+                return last[len(prefix):]
+    return None
 
 
 def _configured_timeouts(plugin_root: Path) -> dict[str, float]:
@@ -170,7 +183,7 @@ def main() -> int:
                 # janitor's own Stop hook on-stop-token-meter (BI14VF95, 2026-11-19 and 2026-11-20).
                 # The same hook killed twice in one session is still one record. An old seen-file
                 # line (the old key: code, session and hook name, no command part) never equals a new key.
-                rel_cmd = _script_rel(command)
+                rel_cmd = _script_rel(command, plugin_root)
                 cmd_id = " ".join((rel_cmd if rel_cmd is not None else command).split())[:200]
                 # WHY (janitor#382): the janitor cannot repair a hook it does not ship, so a repair
                 # agent for it only burns tokens: it goes to the human. A hook counts as janitor-shipped
@@ -193,7 +206,7 @@ def main() -> int:
 
             if att.get("type") not in ("hook_success", "hook_cancelled") or not isinstance(dur, (int, float)):
                 continue
-            rel = _script_rel(command)
+            rel = _script_rel(command, plugin_root)
             if rel is None or rel not in configured:
                 continue  # not a janitor hook: its budget is not ours to judge
             budget_ms = float(tmo) if isinstance(tmo, (int, float)) and tmo > 0 else configured[rel] * 1000

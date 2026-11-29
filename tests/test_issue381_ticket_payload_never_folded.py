@@ -127,3 +127,21 @@ def test_ordinary_drift_is_folded_as_before(dispatch) -> None:
     assert dispatch._dedupe_drift_text("stale-task", line) == line
     again = dispatch._dedupe_drift_text("stale-task", "[stale-task] idle for ~371min\n")
     assert again == "(1 drift line(s) unchanged since the last fire were not repeated)\n"
+
+
+def test_producer_built_payload_line_is_recognised_and_kept(dispatch) -> None:
+    """The payload line built exactly as ticket-dispatch.py builds it (`f"{t.id} · {t.agent}"`, a real
+    id from `tickets.new_id()` and every agent name of the registry the producer reads) matches the
+    payload regex and survives a repeated fire. Guards the producer/consumer format drift."""
+    import tickets
+
+    # dispatch=False kinds (agent "") are records only: the scheduler never selects them, so no payload line exists for them.
+    agents = sorted({k.agent for k in tickets.KIND_REGISTRY.values() if k.dispatch})
+    assert agents
+    for agent in agents:
+        line = f"{tickets.new_id()} · {agent}"
+        assert dispatch._TICKET_PAYLOAD_RE.fullmatch(line), line
+        out = f"[janitor-ticket]\n{line}\n"
+        name = f"ticket-dispatch-{agent}"
+        assert dispatch._dedupe_drift_text(name, out) == out
+        assert dispatch._dedupe_drift_text(name, out) == out
