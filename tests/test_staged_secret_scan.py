@@ -36,6 +36,9 @@ def _env(home: Path, tmp: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env["HOME"] = str(home)
     env["TMPDIR"] = str(tmp)
+    # Use only fixture Git config so host hook settings cannot reach these repositories.
+    env["GIT_CONFIG_GLOBAL"] = str(home / ".gitconfig")
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
     return env
 
 
