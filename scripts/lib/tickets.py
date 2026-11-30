@@ -180,6 +180,13 @@ def _clean(text: str, cap: int) -> str:
     return cleaned[:cap]
 
 
+def normalize_dedupe_key(value: str) -> str:
+    """Return the canonical representation persisted for a ticket dedupe key."""
+    # Live revalidation must use exactly the canonical persisted representation.
+    return _clean(value, 200)
+
+
+
 @dataclass
 class Ticket:
     id: str
@@ -622,7 +629,7 @@ def open_ticket(
         return None, (f"`{kind}` is a PROJECT-domain incident: the janitor may only PROPOSE it. Author a proposal TRDD and approve it with /janitor-ticket-open --trdd <ID8>.")
 
     ts = int(time.time()) if now is None else int(now)
-    key = _clean(dedupe_key or f"{kind}:{title}", 200)
+    key = normalize_dedupe_key(dedupe_key or f"{kind}:{title}")
 
     for existing in load_all(state_dir):
         # TRDD-YRK51PGW: needs_human is TERMINAL for the scheduler but still OPEN for a human (it stays on the

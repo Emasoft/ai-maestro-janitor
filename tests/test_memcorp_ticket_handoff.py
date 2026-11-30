@@ -106,6 +106,40 @@ def test_an_open_ticket_whose_finding_still_reproduces_stays_open(project: Path)
     assert reloaded is not None and reloaded.status == tickets.OPEN
 
 
+def test_long_live_finding_key_stays_open_without_duplicate(project: Path) -> None:
+    roots = [("LOCAL", project)]
+    page = project / ("p" * 210) / "p.md"
+    page.parent.mkdir()
+    anchor = "a" * 210
+    finding = lint.Finding("ERROR", str(page), 3, "m", "page-no-lmd", anchor)
+    _, relpath = wsyntax._scope_of(str(page), roots)
+    raw_key = wsyntax._ticket_key("MEMCORP-001", "LOCAL", relpath, finding)
+    assert len(raw_key) > 200
+
+    first, _ = tickets.open_ticket(
+        kind="memory-corpus", title="long-key finding", dedupe_key=raw_key,
+        origin="wikimem-syntax", now=NOW,
+    )
+    assert first is not None and first.dedupe_key == raw_key[:200]
+
+    live_keys = wsyntax._live_keys([finding], roots)
+    assert live_keys == {first.dedupe_key}
+    assert wsyntax._close_stale_tickets(live_keys=live_keys, now=NOW + 10) == 0
+    still_open = tickets.load(first.id)
+    assert still_open is not None and still_open.status == tickets.OPEN
+
+    second, why = tickets.open_ticket(
+        kind="memory-corpus", title="long-key finding", dedupe_key=raw_key,
+        origin="wikimem-syntax", now=NOW + 20,
+    )
+    assert second is not None and second.id == first.id
+    assert second.seen_count == 2 and why.startswith("already tracked")
+
+    assert wsyntax._close_stale_tickets(live_keys=set(), now=NOW + 30) == 1
+    closed = tickets.load(first.id)
+    assert closed is not None and closed.status == tickets.INVALID
+
+
 def test_live_keys_cover_every_ticketable_finding_even_without_the_user_claim(tmp_path: Path) -> None:
     roots = [("LOCAL", tmp_path)]
     page = tmp_path / "p.md"

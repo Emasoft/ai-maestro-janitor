@@ -353,7 +353,7 @@ def _live_keys(findings: list[lint.Finding], roots: list[tuple[str, Path]]) -> s
         if not f.code or _held(f.path) or issue is None:
             continue
         scope, relpath = _scope_of(f.path, roots)
-        keys.add(_ticket_key(issue, scope, relpath, f))
+        keys.add(tickets.normalize_dedupe_key(_ticket_key(issue, scope, relpath, f)))
     return keys
 
 
