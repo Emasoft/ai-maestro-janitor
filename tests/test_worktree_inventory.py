@@ -31,7 +31,7 @@ def _g(*args: str, cwd: Path) -> str:
     proc = subprocess.run(
         # core.hooksPath=/dev/null: fixture commits must never run the global pre-commit hooks (janitor#395).
         [exe("git"), "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", *args],
-        cwd=str(cwd), capture_output=True, text=True, check=False,
+        cwd=str(cwd), capture_output=True, text=True, check=False, timeout=60,
     )
     assert proc.returncode == 0, f"git {args} failed: {proc.stderr}"
     return proc.stdout.strip()
@@ -146,7 +146,7 @@ def test_branch_without_upstream_is_still_classified(world: dict[str, Any]) -> N
     # The old detector skipped every branch with no upstream; none of these has one.
     proc = subprocess.run(
         [exe("git"), "rev-parse", "--abbrev-ref", "@{u}"],
-        cwd=str(world["wts"] / "fin"), capture_output=True, text=True, check=False,
+        cwd=str(world["wts"] / "fin"), capture_output=True, text=True, check=False, timeout=60,
     )
     assert proc.returncode != 0
     inv = _inventory(world["main"], _fake_snapshot(), time.time() + 2 * 86400)
@@ -729,8 +729,7 @@ def test_second_run_inside_the_interval_does_not_scan_and_one_after_it_does(
     stamp.write_text(f"{time.time() - 11 * 60:.0f}\n")
     assert detector.main() == 0
     assert time.time() - float(stamp.read_text()) < 60
-
-    # the threshold is 0.8 * 600 = 480 s: a stamp 9 minutes (540 s) old still lets the run scan
+    # the threshold is 600 - 90 = 510 s: a stamp 9 minutes (540 s) old still lets the run scan
     stamp.write_text(f"{time.time() - 9 * 60:.0f}\n")
     assert detector.main() == 0
     assert time.time() - float(stamp.read_text()) < 60
@@ -739,6 +738,20 @@ def test_second_run_inside_the_interval_does_not_scan_and_one_after_it_does(
     for bad in ("garbage\n", f"{time.time() + 3600:.0f}\n", ""):
         stamp.write_text(bad)
         assert detector._scanned_recently(_state_dir(world)) is False
+
+
+def test_short_interval_keeps_the_session_cadence(world: dict[str, Any], detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    # TRDD-3Q2S97DT: 60 s is between the old and new thresholds (96 s and 30 s).
+    # The next run must scan at 60 s and still throttle an immediate scan at 10 s.
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "120")
+    stamp = _state_dir(world) / "worktree-inventory.last-run"
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    now = 1_800_000_000
+    monkeypatch.setattr(detector.time, "time", lambda: now)
+    stamp.write_text(str(now - 60))
+    assert detector._scanned_recently(_state_dir(world)) is False
+    stamp.write_text(str(now - 10))
+    assert detector._scanned_recently(_state_dir(world)) is True
 
 
 def test_bad_min_scan_value_falls_back_to_900_seconds(

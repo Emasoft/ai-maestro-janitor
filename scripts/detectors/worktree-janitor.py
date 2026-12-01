@@ -124,10 +124,12 @@ def _scanned_recently(state_path: Path) -> bool:
     except (OSError, ValueError):  # ValueError covers UnicodeDecodeError and a non-number
         return False
     age = time.time() - last
-    # WHY 0.8: the stamp is written when a scan ENDS (up to _BUDGET_S after the dispatcher started
-    # it), and the dispatcher's own clock is per session; a 20% slack keeps one session's own
-    # cadence from being halved while still stopping another session from re-scanning right after.
-    return 0 <= age < 0.8 * _min_scan_s()
+    # WHY interval - 90 s: the stamp is written when a scan ENDS, up to _BUDGET_S (60 s) plus the
+    # main-checkout probes after the dispatcher started it, so a session's own next run finds the
+    # stamp younger than the interval by that much. Subtracting a fixed 90 s (not a ratio) keeps one
+    # session's own cadence intact at any interval, while another session still cannot re-scan
+    # right after. An interval of 90 s or less disables the cross-session gate.
+    return 0 <= age < max(0.0, _min_scan_s() - 90.0)
 
 
 def main() -> int:
