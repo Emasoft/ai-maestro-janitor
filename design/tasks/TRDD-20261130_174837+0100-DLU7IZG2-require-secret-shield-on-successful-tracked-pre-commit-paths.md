@@ -4,7 +4,7 @@ title: Require Secret Shield on successful tracked pre-commit paths (janitor#400
 column: todo
 status: tasked
 created: 2026-11-30T17:48:37+0100
-updated: 2026-12-03T05:15:50+0100
+updated: 2026-12-03T07:52:25+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -39,5 +39,6 @@ implementation-commits: [1737d5794]
 ## STATE
 NEXT ACTION: implement done and committed (1737d5794); move the card to complete after the pre-push suite run.
 scripts/shield_hook.py classifies gate-state managed|repo-owned|unverified; ensure exits 0/0/3, status reports gate-state, install refuses a tracked hooks dir. Verified: 49 passed (tests/test_shield_hook.py), ruff and mypy clean. Open: an advisory UBS python.taint.command at scripts/shield_hook.py:530 (subprocess.Popen with a list argv, no shell) under review.
+2026-12-03: the advisory UBS items from 1737d5794 are reviewed and rejected, not open. python.taint.command at shield_hook.py:530 is the chain os.environ -> tool_path -> ubs -> subprocess executable: PATH resolution of ubs from the committer's own environment, in pre-existing code, with no privilege boundary crossed (whoever controls that env can already run as that user), and honoring PATH is _tool_path()'s documented purpose. open-missing-with at :338 is the install lock's fd, which must stay open while flock is held. json-loads-no-try is test code reading its own manifest. None was introduced by this change.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-03
