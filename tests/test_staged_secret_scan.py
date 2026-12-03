@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -22,6 +23,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import publish  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+import staged_secret_scan as scanner  # noqa: E402
+
 SCRIPT = REPO / "scripts" / "lib" / "staged_secret_scan.py"
 KIND = "github-token"
 FAKE = secret("gh" + "p_", "fnpdfzwu-a", 36)
@@ -379,3 +383,138 @@ def test_install_hook_installs_the_new_hooks(tmp_path: Path) -> None:
     assert publish.install_hook(root) == 0
     for name in ("commit-msg", "prepare-commit-msg"):
         assert os.access(root / ".git" / "hooks" / name, os.X_OK)
+
+
+@pytest.mark.parametrize("marker", ["directory", "file", "dangling-symlink"])
+def test_temp_base_inside_worktree_is_rejected_with_alias(tmp_path: Path, marker: str) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    git_marker = checkout / ".git"
+    if marker == "directory":
+        git_marker.mkdir()
+    elif marker == "file":
+        git_marker.write_text("gitdir: elsewhere\\n", encoding="utf-8")
+    else:
+        git_marker.symlink_to(checkout / "missing-git-dir")
+    alias = tmp_path / "checkout-alias"
+    alias.symlink_to(checkout, target_is_directory=True)
+
+    assert scanner._outside_worktree_dir(checkout) is None
+    assert scanner._outside_worktree_dir(alias) is None
+
+
+def test_outside_worktree_rejects_unreadable_ancestor_marker(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Positive control first: a plain ancestor chain with no .git marker is accepted.
+    clean = tmp_path / "clean" / "scratch"
+    clean.mkdir(parents=True)
+    assert scanner._outside_worktree_dir(clean) == clean.resolve()
+
+    checkout = tmp_path / "checkout"
+    base = checkout / "scratch"
+    base.mkdir(parents=True)
+    (checkout / ".git").mkdir()
+    original_lstat = Path.lstat
+    asked: list[Path] = []
+
+    def denied_marker(path: Path) -> os.stat_result:
+        asked.append(path)
+        if path == checkout / ".git":
+            raise PermissionError("synthetic marker denial")
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", denied_marker)
+    assert scanner._outside_worktree_dir(base) is None
+    # Proves the PermissionError branch was reached, not a shortcut rejection.
+    assert checkout / ".git" in asked
+
+
+def test_temp_bases_use_environment_and_explicit_posix_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    configured = tmp_path / "configured"
+    additional = tmp_path / "additional"
+    monkeypatch.setenv("TMPDIR", str(configured))
+    monkeypatch.setenv("TEMP", "")
+    monkeypatch.setenv("TMP", str(additional))
+
+    assert scanner._temp_bases() == [configured, additional, Path("/tmp"), Path("/var/tmp"), Path("/usr/tmp")]
+
+
+def test_scan_uses_safe_fallback_and_cleans_private_mirror(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".git").mkdir()
+    alias = tmp_path / "checkout-alias"
+    alias.symlink_to(checkout, target_is_directory=True)
+    safe = tmp_path / "safe-temp"
+    safe.mkdir()
+    monkeypatch.setattr(scanner, "_temp_bases", lambda: [checkout, alias, safe])
+    payload = b"synthetic staged bytes\\n"
+    observed: list[Path] = []
+
+    mirrored: list[Path] = []
+    original_mirror = scanner._mirror
+
+    def recording_mirror(tree: Path, rel: str, content: bytes) -> None:
+        mirrored.append(tree / rel)
+        original_mirror(tree, rel, content)
+
+    def fake_scanner(tree: Path, findings_file: Path) -> list[dict[str, object]]:
+        observed.append(tree.parent)
+        assert tree.parent.parent == safe
+        # The allocated scratch dir must be owner-only (mkdtemp default).
+        assert stat.S_IMODE(os.stat(tree.parent).st_mode) == 0o700
+        assert (tree / "small.txt").read_bytes() == payload
+        return [{"type": "finding", "path": "small.txt", "line": 1, "kind": "synthetic"}]
+
+    monkeypatch.setattr(scanner, "_mirror", recording_mirror)
+    monkeypatch.setattr(scanner, "_run_scanner", fake_scanner)
+    result = scanner._scan_tree({"small.txt": payload})
+
+    assert result == [scanner.Finding("small.txt", 1, "synthetic")]
+    assert len(observed) == 1
+    assert not observed[0].exists()
+    assert list(safe.iterdir()) == []
+    # Every mirrored destination landed under the safe base, never inside the worktree.
+    assert mirrored
+    assert all(str(p).startswith(str(safe) + os.sep) for p in mirrored)
+    assert not any(str(p).startswith(str(checkout)) for p in mirrored)
+
+
+def test_only_unsafe_temp_bases_fail_before_mirroring_or_scanning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / ".git").write_text("gitdir: elsewhere\\n", encoding="utf-8")
+    alias = tmp_path / "checkout-alias"
+    alias.symlink_to(checkout, target_is_directory=True)
+    monkeypatch.setattr(scanner, "_temp_bases", lambda: [checkout, alias])
+
+    def unexpected(*args: object, **kwargs: object) -> None:
+        raise AssertionError("unsafe scratch failure must happen before copying or scanning")
+
+    monkeypatch.setattr(scanner, "_mirror", unexpected)
+    monkeypatch.setattr(scanner, "_run_scanner", unexpected)
+    with pytest.raises(scanner.ScannerError, match="no safe temporary directory is available outside Git worktrees"):
+        scanner._scan_tree({"small.txt": b"synthetic staged bytes\\n"})
+
+
+def test_scratch_revets_each_base_before_allocating(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A base that stops being safe between the first vetting and allocation is skipped, not used."""
+    safe = tmp_path / "safe-temp"
+    safe.mkdir()
+    resolved = safe.resolve()
+    calls: list[Path] = []
+
+    def flaky(directory: Path) -> Path | None:
+        # WHY count calls: the first vetting accepts the base, the re-vet right before
+        # allocation (with the same base) rejects it; without the re-vet mkdtemp would run.
+        calls.append(directory)
+        return resolved if len(calls) == 1 else None
+
+    def forbidden_mkdtemp(*args: object, **kwargs: object) -> str:
+        raise AssertionError("mkdtemp must not run once the base failed its re-vet")
+
+    monkeypatch.setattr(scanner, "_temp_bases", lambda: [safe])
+    monkeypatch.setattr(scanner, "_outside_worktree_dir", flaky)
+    monkeypatch.setattr(scanner.tempfile, "mkdtemp", forbidden_mkdtemp)
+    with pytest.raises(scanner.ScannerError, match="no safe temporary directory"):
+        scanner._scratch_dir()
+    assert calls == [safe, resolved]

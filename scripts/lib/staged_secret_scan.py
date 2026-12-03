@@ -40,6 +40,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -240,8 +241,66 @@ def _lines(content: bytes) -> list[bytes]:
     return [ln.rstrip(b"\r") for ln in content.split(b"\n")]
 
 
+def _temp_bases() -> list[Path]:
+    """Return configured temporary bases and explicit POSIX defaults without using cwd."""
+    bases = [Path(value) for name in ("TMPDIR", "TEMP", "TMP") if (value := os.environ.get(name))]
+    bases.extend((Path("/tmp"), Path("/var/tmp"), Path("/usr/tmp")))
+    return bases
+
+
+def _outside_worktree_dir(directory: Path) -> Path | None:
+    """Return a safe canonical directory only when it and every parent are outside Git worktrees."""
+    if not directory.is_absolute():
+        return None
+    try:
+        canonical = directory.resolve(strict=True)
+        if not stat.S_ISDIR(canonical.stat().st_mode):
+            return None
+    except (OSError, RuntimeError, ValueError):
+        return None
+
+    current = canonical
+    while True:
+        try:
+            (current / ".git").lstat()
+            return None
+        except FileNotFoundError:
+            pass
+        except (OSError, RuntimeError, ValueError):
+            return None
+        if current.parent == current:
+            return canonical
+        current = current.parent
+
+
+def _scratch_dir() -> Path:
+    """Allocate private scratch outside worktrees, failing closed before any staged bytes are copied."""
+    bases: list[Path] = []
+    seen: set[Path] = set()
+    for candidate in _temp_bases():
+        vetted = _outside_worktree_dir(candidate)
+        if vetted is not None and vetted not in seen:
+            seen.add(vetted)
+            bases.append(vetted)
+
+    for base in bases:
+        # WHY re-vet: a base vetted above can be replaced or become a worktree before allocation.
+        if _outside_worktree_dir(base) != base:
+            continue
+        try:
+            allocated = Path(tempfile.mkdtemp(prefix="staged-secret-scan-", dir=str(base)))
+        except OSError:
+            continue
+        validated = _outside_worktree_dir(allocated)
+        if validated == allocated:
+            return allocated
+        shutil.rmtree(allocated, ignore_errors=True)
+    raise ScannerError("no safe temporary directory is available outside Git worktrees")
+
+
 def _scan_tree(files: dict[str, bytes]) -> list[Finding]:
-    tmp = Path(tempfile.mkdtemp(prefix="staged-secret-scan-"))
+    # WHY: prevent mirroring unpublished staged bytes inside a worktree before the scanner guard.
+    tmp = _scratch_dir()
     try:
         tree = tmp / "tree"
         tree.mkdir()
