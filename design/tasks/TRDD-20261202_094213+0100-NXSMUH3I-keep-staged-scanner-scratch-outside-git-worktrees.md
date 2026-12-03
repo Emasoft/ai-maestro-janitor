@@ -4,7 +4,7 @@ title: Keep staged scanner scratch outside Git worktrees
 column: todo
 status: tasked
 created: 2026-12-02T09:42:13+0100
-updated: 2026-12-02T09:49:13+0100
+updated: 2026-12-03T05:15:41+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-02T09:42:13+0100
 relevant-rules: [28.1, 34.1, 35.1]
+implementation-commits: [33f93293b]
 ---
 
 # Keep staged scanner scratch outside Git worktrees
@@ -33,3 +34,9 @@ relevant-rules: [28.1, 34.1, 35.1]
 ## Approval log
 
 - 2026-12-02T09:42:13+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## STATE
+NEXT ACTION: implement done and committed (33f93293b); move the card to complete after the pre-push suite run.
+Scratch dir now vets each temp base (strict resolve, .git on every ancestor rejected incl. linked-worktree marker and dangling link, indeterminate rejected, never cwd), re-vets before mkdtemp, rechecks the allocation, and fails closed with ScannerError before copying bytes. Verified: 31 passed (tests/test_staged_secret_scan.py), ruff clean; the re-vet test fails without the re-vet.
+
+## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-03

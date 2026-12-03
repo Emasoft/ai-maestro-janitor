@@ -4,7 +4,7 @@ title: Require Secret Shield on successful tracked pre-commit paths (janitor#400
 column: todo
 status: tasked
 created: 2026-11-30T17:48:37+0100
-updated: 2026-11-30T17:48:37+0100
+updated: 2026-12-03T05:15:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-30T17:48:37+0100
 relevant-rules: [28.1, 34.1, 35.1]
+implementation-commits: [1737d5794]
 ---
 
 # Require Secret Shield on successful tracked pre-commit paths (janitor#400)
@@ -34,3 +35,9 @@ relevant-rules: [28.1, 34.1, 35.1]
 ## Approval log
 
 - 2026-11-30T17:48:37+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## STATE
+NEXT ACTION: implement done and committed (1737d5794); move the card to complete after the pre-push suite run.
+scripts/shield_hook.py classifies gate-state managed|repo-owned|unverified; ensure exits 0/0/3, status reports gate-state, install refuses a tracked hooks dir. Verified: 49 passed (tests/test_shield_hook.py), ruff and mypy clean. Open: an advisory UBS python.taint.command at scripts/shield_hook.py:530 (subprocess.Popen with a list argv, no shell) under review.
+
+## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-03
