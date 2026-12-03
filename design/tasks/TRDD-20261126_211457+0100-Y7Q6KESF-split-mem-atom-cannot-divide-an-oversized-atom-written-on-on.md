@@ -1,10 +1,10 @@
 ---
 trdd-id: Y7Q6KESF
 title: split-mem-atom cannot divide an oversized atom written on one physical line, so split abstains forever
-column: todo
+column: testing
 status: tasked
 created: 2026-11-26T21:14:57+0100
-updated: 2026-11-26T21:14:57+0100
+updated: 2026-12-03T13:46:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-26T21:14:57+0100
+implementation-commits: [8dbcdd82]
 ---
 
 # split-mem-atom cannot divide an oversized atom written on one physical line, so split abstains forever
@@ -31,3 +32,7 @@ Observed 2026-11-26: the janitor-memory-split chore found no page over the 36000
 ## Approval log
 
 - 2026-11-26T21:14:57+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-03 — SCOPE DECIDED: within-line split, guarded (not skip-and-report). Skip-and-report removes the loop but leaves ATOM-WVHB-8CAJ oversized forever and the page over cap, so the cap check keeps re-flagging it; the split is the card's first acceptance branch. Two adversarial review rounds were spent on the design; the revision keeps: one-non-blank-line trigger, sentence-boundary cut, refusal inside bracket/backtick spans and on trailing lesson anchors, non-empty halves with their own messages, and the multi-line path untouched. Verified: the atom is one 1514-char line with no trailing anchor, so the anchor refusal does not make the fallback inert on it.
+- 2026-12-03T12:47:31+0100 — column → dev by main-agent@ai-maestro-janitor. scope decided (within-line split, guarded); implementation delegated
+- 2026-12-03 — IMPLEMENTED in 8dbcdd82: within-line cut (within_line_cut + span_containing), SplitPoint enum in split_atom_build, doc comment pinning the split_idx contract, three tests (one-line split byte-exact seam, refusals, multi-line regression). cargo test mem_split: 23 passed, 0 failed. The worker's deleted untouched-page assertion was restored and the suite re-run green (it is what uses before/after). ATOM-WVHB-8CAJ live split NOT yet run: re-check the atom immediately before, then --dry-run first.
+- 2026-12-03T13:46:13+0100 — column → testing by main-agent@ai-maestro-janitor. implemented in 8dbcdd82; focused tests green
