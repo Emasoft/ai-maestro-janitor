@@ -584,10 +584,96 @@ fn strip_trailing_anchors(line: &str) -> (String, Vec<String>) {
     (rest, labels)
 }
 
+/// The byte cut for a within-line split: right after the first sentence boundary at or past
+/// `literal`. Refuses a cut inside a bracket or backtick span, an empty half, and a line ending in
+/// lesson anchors (they would be parked mid-sentence). Over-refusal is intended: the caller then
+/// reports the atom instead of risking a bad cut in the memory store (TRDD-Y7Q6KESF).
+fn within_line_cut(line: &str, literal: &str) -> Result<usize> {
+    let lit_start = line
+        .find(literal)
+        .ok_or_else(|| anyhow::anyhow!("--at `{literal}` does not occur in the atom's body line"))?;
+    let after = lit_start + literal.len();
+    let mut cut: Option<usize> = None;
+    let mut it = line.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if i < after {
+            continue;
+        }
+        if matches!(c, '.' | '!' | '?') && let Some(&(j, n)) = it.peek() && n.is_whitespace() {
+            cut = Some(j);
+            break;
+        }
+    }
+    let cut = cut.ok_or_else(|| {
+        anyhow::anyhow!(
+            "--at `{literal}` occurs on the atom's only body line, but no sentence boundary \
+             follows it there — pick a literal that starts after a sentence end"
+        )
+    })?;
+    if line[..cut].trim().is_empty() || line[cut..].trim().is_empty() {
+        anyhow::bail!("--at `{literal}` would leave one half of the atom empty");
+    }
+    if let Some((open, close)) = span_containing(line, cut) {
+        anyhow::bail!(
+            "the split point falls inside `{}` (bytes {open}-{close}) on the atom's body line — \
+             pick a literal outside inline code, brackets and footnote references",
+            &line[open..close]
+        );
+    }
+    if !strip_trailing_anchors(line).1.is_empty() {
+        anyhow::bail!(
+            "the atom's body line ends with lesson anchors [^N] — move them first, then split"
+        );
+    }
+    Ok(cut)
+}
+
+/// The bracket or backtick span (byte range, close exclusive) that strictly contains `cut`, if
+/// any. An opener left unclosed before `cut` counts as containing it: the cut is then inside a
+/// construct that closes later or never.
+fn span_containing(line: &str, cut: usize) -> Option<(usize, usize)> {
+    let mut open: Option<usize> = None;
+    for (i, c) in line.char_indices() {
+        match c {
+            '[' if open.is_none() => open = Some(i),
+            ']' => {
+                if let Some(o) = open.take().filter(|&o| o < cut && cut <= i) {
+                    return Some((o, i + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    if open.is_some_and(|o| o < cut) {
+        return Some((open.unwrap(), line.len()));
+    }
+    let mut start: Option<usize> = None;
+    for (i, c) in line.char_indices() {
+        if c == '`' {
+            match start.take() {
+                Some(s) => {
+                    if s < cut && cut <= i {
+                        return Some((s, i + 1));
+                    }
+                }
+                None => start = Some(i),
+            }
+        }
+    }
+    if start.is_some_and(|s| s < cut) {
+        return Some((start.unwrap(), line.len()));
+    }
+    None
+}
+
 /// The PURE core of `split-mem-atom` (no IO): given `plan`, splits the atom's body in place — the
 /// first half keeps the ORIGINAL marker (re-tuned in place when the plan asks, never rebuilt), the
 /// second half gets a brand-new marker. Nothing crosses a page boundary, so no footnote label is
 /// ever renumbered; the post-build integrity check exists purely as a safety net.
+///
+/// The returned index names the LINE the split touched. When the atom's body is a single
+/// non-blank line the split happens INSIDE that line, so the index is not a boundary between
+/// lines (the dry-run message prints it as the split line either way).
 fn split_atom_build(text: &str, atom: &str, at: &str, plan: &AtomSplitPlan<'_>) -> Result<(String, usize)> {
     let v = footnote_integrity_violations(text);
     if !v.is_empty() {
@@ -606,29 +692,50 @@ fn split_atom_build(text: &str, atom: &str, at: &str, plan: &AtomSplitPlan<'_>) 
     }
 
     let lines: Vec<&str> = text.lines().collect();
-    let split_idx: usize = if let Ok(n) = at.trim().parse::<usize>() {
-        n.checked_sub(1)
-            .ok_or_else(|| anyhow::anyhow!("--at line number must be >= 1"))?
+    // Where the split lands: between two body lines (the original mode), or inside ONE line when
+    // the atom's body is a single non-blank line (TRDD-Y7Q6KESF: such an atom could never be
+    // divided, so the split chore abstained on it forever).
+    #[derive(Clone, Copy)]
+    enum SplitPoint {
+        Line(usize),
+        WithinLine { line: usize, cut: usize },
+    }
+
+    let split_point = if let Ok(n) = at.trim().parse::<usize>() {
+        SplitPoint::Line(
+            n.checked_sub(1)
+                .ok_or_else(|| anyhow::anyhow!("--at line number must be >= 1"))?,
+        )
     } else {
-        let found = lines
-            .iter()
-            .enumerate()
-            .skip(marker_idx + 1)
-            .take(body_last.saturating_sub(marker_idx))
-            .find(|(_, line)| line.contains(at))
-            .map(|(i, _)| i);
-        found.ok_or_else(|| {
-            anyhow::anyhow!(
-                "--at `{at}` does not occur in atom `{atom}`'s body — pass a literal substring \
-                 from it, or an absolute 1-based file line number"
-            )
-        })?
+        let line_idx = (marker_idx + 1..=body_last)
+            .find(|&i| lines[i].contains(at))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "--at `{at}` does not occur in atom `{atom}`'s body — pass a literal substring \
+                     from it, or an absolute 1-based file line number"
+                )
+            })?;
+        let nonblank: Vec<usize> =
+            (marker_idx + 1..=body_last).filter(|&i| !lines[i].trim().is_empty()).collect();
+        if nonblank == [line_idx] {
+            SplitPoint::WithinLine { line: line_idx, cut: within_line_cut(lines[line_idx], at)? }
+        } else {
+            SplitPoint::Line(line_idx)
+        }
     };
-    if split_idx < marker_idx + 2 || split_idx > body_last {
+    // The returned index names the line the split touches; on a within-line split that line is
+    // divided in two rather than being the boundary (the dry-run message says which).
+    let split_idx = match split_point {
+        SplitPoint::Line(i) => i,
+        SplitPoint::WithinLine { line, .. } => line,
+    };
+    if let SplitPoint::Line(i) = split_point
+        && (i < marker_idx + 2 || i > body_last)
+    {
         anyhow::bail!(
             "--at splits atom `{atom}` at file line {}, which would leave one half empty — it \
              must land strictly between the atom's first and last body line (file lines {}-{})",
-            split_idx + 1,
+            i + 1,
             marker_idx + 2,
             body_last + 1
         );
@@ -651,6 +758,11 @@ fn split_atom_build(text: &str, atom: &str, at: &str, plan: &AtomSplitPlan<'_>) 
     let mut first_body: Vec<String> =
         lines[marker_idx + 1..split_idx].iter().map(|s| s.to_string()).collect();
     let mut second_body: Vec<String> = lines[split_idx..=body_last].iter().map(|s| s.to_string()).collect();
+    if let SplitPoint::WithinLine { cut, .. } = split_point {
+        let line = lines[split_idx];
+        first_body.push(line[..cut].trim_end().to_string());
+        second_body[0] = line[cut..].trim_start().to_string();
+    }
 
     // Re-assign the lesson anchors that `add-lesson` parked on the atom's last body line — which
     // is now the LAST line of the second half, so leaving them alone silently hands every existing
@@ -1438,4 +1550,58 @@ mod tests {
         assert!(!user_dest.exists(), "the split destination must not be created");
     }
 
+    #[test]
+    fn split_within_a_one_line_atom_at_a_sentence_boundary() {
+        // TRDD-Y7Q6KESF: the atom's body is ONE non-blank line, so the line-boundary mode could
+        // never divide it and the split chore abstained on it forever.
+        let body = "First topic. SPLIT-HERE second topic. Tail sentence.";
+        let text = format!("---\nname: p\n---\n\n# p\n\n^ATOM-7777-7777 [desc: \"one\", keywords: a, ocd: 2026-08-01, lmd: 2026-08-01]\n{body}\n\n## Notes and lessons learned\n");
+        let (out, idx) = split_atom_build(&text, "ATOM-7777-7777", "SPLIT-HERE", &plan(&[], None, None, &[]))
+            .expect("within-line split succeeds");
+        assert_eq!(idx, 7, "split_idx names the body line");
+        let halves: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with("First topic.") || l.starts_with("Tail sentence."))
+            .collect();
+        assert_eq!(halves.len(), 2);
+        assert_eq!(format!("{} {}", halves[0], halves[1]), body, "byte-exact seam, one space");
+        let kept_marker = out.lines().find(|l| l.starts_with("^ATOM-7777-7777")).expect("kept marker");
+        assert!(kept_marker.contains("desc: \"one\""), "props kept");
+        assert!(!kept_marker.contains("lmd: 2026-08-01"), "lmd bumped");
+    }
+
+    #[test]
+    fn within_line_split_refusals() {
+        let mk = |body: &str| format!("---\nname: p\n---\n\n# p\n\n^ATOM-8888-8888 [desc: \"one\", keywords: a]\n{body}\n\n## Notes and lessons learned\n");
+        let p = plan(&[], None, None, &[]);
+        // line-number --at on a one-line atom still refuses
+        let text = mk("First. SPLIT-HERE second.");
+        assert!(split_atom_build(&text, "ATOM-8888-8888", "7", &p).is_err());
+        // no sentence boundary after the literal
+        let text = mk("First SPLIT-HERE without punctuation");
+        assert!(split_atom_build(&text, "ATOM-8888-8888", "SPLIT-HERE", &p).is_err());
+        // the bracket starts after the literal; the boundary is the space before it, so this one is
+        // allowed; the refusal is tested with the literal INSIDE the span:
+        let text = mk("First. SPLIT-HERE [note] second. tail.");
+        assert!(split_atom_build(&text, "ATOM-8888-8888", "SPLIT-HERE", &p).is_ok());
+        let text = mk("First. [SPLIT-HERE. inside] second.");
+        assert!(split_atom_build(&text, "ATOM-8888-8888", "SPLIT-HERE", &p).is_err());
+        // cut inside backticks
+        let text = mk("First. `SPLIT-HERE. code` second.");
+        assert!(split_atom_build(&text, "ATOM-8888-8888", "SPLIT-HERE", &p).is_err());
+        // trailing lesson anchors on the line
+        let text = "---\nname: p\n---\n\n# p\n\n^ATOM-8888-8888 [desc: \"one\", keywords: a]\nFirst. SPLIT-HERE second. [^1]\n\n## Notes and lessons learned\n[^1]: a lesson\n";
+        assert!(split_atom_build(text, "ATOM-8888-8888", "SPLIT-HERE", &p).is_err());
+    }
+
+    #[test]
+    fn multi_line_atom_still_splits_at_a_line_boundary() {
+        // A literal that ALSO occurs mid-line 1 must not trigger the within-line path.
+        let text = "---\nname: p\n---\n\n# p\n\n^ATOM-9999-9999 [desc: \"one\", keywords: a]\nfirst line\nSPLIT-HERE second line\nthird line\n\n## Notes and lessons learned\n";
+        let (out, idx) = split_atom_build(text, "ATOM-9999-9999", "SPLIT-HERE", &plan(&[], None, None, &[]))
+            .expect("line split");
+        assert_eq!(idx, 8, "the split lands on the line carrying the literal");
+        assert!(out.contains("first line\n"), "line 1 stays on the first half: {out}");
+        assert!(out.contains("SPLIT-HERE second line\nthird line"), "the rest follows the new marker: {out}");
+    }
 }
