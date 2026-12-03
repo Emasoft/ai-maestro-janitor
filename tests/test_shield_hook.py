@@ -606,8 +606,8 @@ def test_ensure_chains_the_existing_hook_and_keeps_its_bytes(box: Box) -> None:
 
 
 @needs_ubs
-def test_ensure_on_a_tracked_hooks_folder_exits_3_with_the_line_and_writes_nothing(box: Box) -> None:
-    """A git-tracked core.hooksPath folder: exit 3, `tracked: <folder>` and `add: <line>` on stdout; the folder is untouched."""
+def test_ensure_on_a_tracked_hooks_folder_exits_3_with_manual_review_and_writes_nothing(box: Box) -> None:
+    """A git-tracked core.hooksPath folder: exit 3, `tracked: <folder>` and manual-review guidance, NO add recipe; the folder is untouched."""
     box.init()
     tracked = box.repo / "git-hooks"
     tracked.mkdir()
@@ -619,7 +619,9 @@ def test_ensure_on_a_tracked_hooks_folder_exits_3_with_the_line_and_writes_nothi
     assert done.returncode == 3, done.stderr
     lines = done.stdout.splitlines()
     assert lines[0] == f"tracked: {tracked}"
-    assert lines[1].startswith("add: ") and "shield-hook-stub.py" in lines[1] and lines[1].endswith("|| exit $?")
+    # WHY no add line: an unverified tracked hook must be read by a human; pasting a line into it can run the shield after a check that never fails.
+    assert not any(line.startswith("add: ") for line in lines), done.stdout
+    assert any("review" in line for line in lines[1:]), done.stdout
     assert sorted(p.name for p in tracked.iterdir()) == ["pre-push"]
 
 
@@ -821,3 +823,124 @@ def test_ubs_is_skipped_in_a_linked_worktree_but_the_secret_scan_still_runs(box:
     _stage(box, "cfg.txt", "k = " + TOKEN + "\n", cwd=tree)
     blocked = box.commit(cwd=tree)
     assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked)
+
+
+
+# -- the wiring classifier: managed, repo-owned, unverified (TRDD-DLU7IZG2, janitor#400) --------------------------
+
+REPO_OWNED_PRE_COMMIT = "#!/usr/bin/env bash\n# janitor-gate: provided-by-repo  (this repo scans secrets in git-hooks/prepare-commit-msg)\nset -euo pipefail\nexit 0\n"
+REPO_OWNED_LAUNCHER = (
+    "#!/usr/bin/env bash\n"
+    "# prepare-commit-msg hook: the index secret scan.\n"
+    "set -euo pipefail\n"
+    "cd \"$(git rev-parse --show-toplevel)\"\n"
+    "uv run python scripts/lib/staged_secret_scan.py || {\n"
+    "  echo \"prepare-commit-msg: secret scan blocked the commit (see output above).\"\n"
+    "  exit 1\n"
+    "}\n"
+)
+
+
+def _repo_owned_wiring(box: Box) -> Path:
+    """A core.hooksPath folder wired like this repository: a declared pre-commit, the fail-closed launcher, the engine at the top."""
+    box.init()
+    hooks = box.repo / "git-hooks"
+    hooks.mkdir()
+    for name, text in (("pre-commit", REPO_OWNED_PRE_COMMIT), ("prepare-commit-msg", REPO_OWNED_LAUNCHER)):
+        (hooks / name).write_text(text, encoding="utf-8")
+        (hooks / name).chmod(0o755)
+    engine = box.repo / "scripts" / "lib" / "staged_secret_scan.py"
+    engine.parent.mkdir(parents=True)
+    engine.write_text("# the engine, never run by these tests\n", encoding="utf-8")
+    box.git(box.repo, "config", "core.hooksPath", "git-hooks")
+    return hooks
+
+
+def _snapshot(directory: Path) -> dict[str, tuple[bytes, int]]:
+    """Every file in the folder: its bytes and its mode."""
+    return {p.name: (p.read_bytes(), stat.S_IMODE(p.stat().st_mode)) for p in sorted(directory.iterdir()) if p.is_file()}
+
+
+@needs_ubs
+def test_ensure_and_status_report_a_managed_gate(box: Box) -> None:
+    """The generated hook installed by ensure is MANAGED: ensure 0, status installed=yes and gate-state=managed."""
+    box.init()
+    done = box.hook("ensure")
+    assert done.returncode == 0, done.stdout + done.stderr
+    status = box.hook("status").stdout
+    assert "installed=yes" in status and "gate-state=managed" in status, status
+
+
+def test_repo_owned_wiring_is_recognized_and_left_alone(box: Box) -> None:
+    """The repository own declared pre-commit plus the fail-closed launcher: ensure 0 `repo-owned:`, status gate-state=repo-owned, nothing changed."""
+    hooks = _repo_owned_wiring(box)
+    before = _snapshot(hooks)
+    done = box.hook("ensure")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.startswith("repo-owned: "), done.stdout
+    assert "ok:" not in done.stdout
+    assert _snapshot(hooks) == before
+    status = box.hook("status").stdout
+    assert "gate-state=repo-owned" in status and "installed=no" in status, status
+
+
+def test_a_launcher_merely_mentioning_the_engine_is_unverified(box: Box) -> None:
+    """A sibling file that only mentions the engine is not the launcher shape: gate-state=unverified."""
+    hooks = _repo_owned_wiring(box)
+    (hooks / "prepare-commit-msg").write_text("#!/usr/bin/env bash\n# someday: staged_secret_scan.py runs here\nexit 0\n", encoding="utf-8")
+    (hooks / "prepare-commit-msg").chmod(0o755)
+    status = box.hook("status").stdout
+    assert "gate-state=unverified" in status and "installed=no" in status, status
+
+
+@needs_ubs
+def test_ensure_reports_an_unverified_tracked_hook_and_pastes_nothing(box: Box) -> None:
+    """A tracked pre-commit whose UBS path succeeds before an appended launcher: exit 3, no `add:` recipe, bytes and mode unchanged."""
+    box.init()
+    tracked = box.repo / "git-hooks"
+    tracked.mkdir()
+    hook = tracked / "pre-commit"
+    hook.write_text("#!/bin/sh\n# ubs-style check that succeeds\nubs --staged\nexec python3 scripts/lib/staged_secret_scan.py\n", encoding="utf-8")
+    hook.chmod(0o750)
+    box.git(box.repo, "add", "git-hooks/pre-commit")
+    box.git(box.repo, "commit", "-q", "-m", "hooks")
+    box.git(box.repo, "config", "core.hooksPath", "git-hooks")
+    before = (hook.read_bytes(), stat.S_IMODE(hook.stat().st_mode))
+    done = box.hook("ensure")
+    assert done.returncode == 3, done.stdout + done.stderr
+    assert done.stdout.startswith(f"tracked: {tracked}\n"), done.stdout
+    assert "add:" not in done.stdout
+    assert "review" in done.stdout
+    assert (hook.read_bytes(), stat.S_IMODE(hook.stat().st_mode)) == before
+
+
+def test_direct_install_refuses_a_tracked_hooks_dir_and_leaves_the_hook(box: Box) -> None:
+    """install on a tracked hooks folder exits 1 before touching the existing pre-commit, and installs no stub."""
+    box.init()
+    tracked = box.repo / "git-hooks"
+    tracked.mkdir()
+    hook = tracked / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    hook.chmod(0o755)
+    box.git(box.repo, "add", "git-hooks/pre-commit")
+    box.git(box.repo, "commit", "-q", "-m", "hooks")
+    box.git(box.repo, "config", "core.hooksPath", "git-hooks")
+    done = box.hook("install")
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert hook.read_text(encoding="utf-8") == "#!/bin/sh\nexit 0\n"
+    assert not (tracked / "pre-commit.pre-janitor").exists()
+    assert not (box.data / "shield-hook-stub.py").exists()
+
+
+def test_a_successful_chained_hook_still_reaches_the_shield(box: Box) -> None:
+    """A chained hook that exits 0 does not short-circuit the shield: a staged secret is still refused."""
+    box.init()
+    old = box.hooks_dir() / "pre-commit"
+    old.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    old.chmod(0o755)
+    assert box.hook("install").returncode == 0
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    before = box.commits()
+    blocked = box.commit()
+    assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked), _out(blocked)
+    assert box.commits() == before

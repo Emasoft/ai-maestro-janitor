@@ -16,9 +16,11 @@ error, a timeout or a missing ubs still refuse). In a linked worktree UBS is ski
 
 `ensure` exit codes: 0 `ok: <hook>` (gate already present, nothing changed) or `installed: <hook>[; chained ...]`;
 4 `missing: <tool> (<install hint>)` per absent tool (bun, ubs), nothing changed: a gate that would refuse every commit is never armed;
-3 `tracked: <folder>` + `add: <line>` (the hooks folder is git-tracked, so the caller adds the line to that
-pre-commit by hand); 1 any refusal or error, reason on stderr. Never a silent success.
-
+3 `tracked: <folder>` + manual-review guidance (the hooks folder is git-tracked and the hook is not verified as
+managed or repo-owned, so no line is pasted into it); 1 any refusal or error, reason on stderr. Never a silent success.
+`ensure` also prints `repo-owned: <hook>` and exits 0 when the repository owns the wiring (its pre-commit declares
+`janitor-gate: provided-by-repo` and its prepare-commit-msg runs the engine fail-closed): nothing is changed.
+`status` prints `gate-state=managed|repo-owned|unverified`; `installed=yes` only in the managed state.
 Chaining: an existing pre-commit is renamed to pre-commit.pre-janitor (a rename, so byte for byte and
 mode kept) and the new pre-commit runs it first and honours its exit code. Uninstall renames it back.
 
@@ -32,6 +34,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -61,6 +64,12 @@ ALLOW_FILE = ".janitor-secret-allow"  # the engine's allow-list, at the reposito
 UBS_TIMEOUT_S = 300
 LOCK_WAIT_S = 120
 ENGINE_NAME = "staged_secret_scan.py"  # scripts/lib: the janitor commit-time secret engine (TRDD-FNPDFZWU), run by the hook as is
+ENGINE_REL = "scripts/lib/" + ENGINE_NAME  # the engine the launcher runs, at the repository top
+REPO_OWNER_DECLARATION = "janitor-gate: provided-by-repo"  # git-hooks/pre-commit: the repository owns the hook wiring
+LAUNCHER = "prepare-commit-msg"  # the repo-owned fail-closed secret-scan launcher
+GATE_MANAGED = "managed"
+GATE_REPO_OWNED = "repo-owned"
+GATE_UNVERIFIED = "unverified"
 PATH_PREFIX_ENV = "JANITOR_SHIELD_PATH_PREFIX"
 # "~" is $HOME: the hook text keeps it as $HOME (resolved when the hook runs), scan-staged expands it.
 PATH_PREFIX = ("/opt/homebrew/bin", "/usr/local/bin", "~/.bun/bin", "~/.local/bin")
@@ -185,14 +194,81 @@ def _is_ours(path: Path) -> bool:
         return False
 
 
-def _gate_present(target: Path, data_dir: Path) -> bool:
-    """The gate is present when the pre-commit names the stub and the stub exists in the DATA dir (the interface both parts share)."""
-    hook = target / HOOK
+def _read_text(path: Path) -> str | None:
+    """The file text, or None when it is not a readable regular file."""
     try:
-        text = hook.read_text(encoding="utf-8") if hook.is_file() else ""
+        return path.read_text(encoding="utf-8") if path.is_file() else None
     except (OSError, UnicodeDecodeError):
-        return False
-    return STUB_NAME in text and (data_dir / STUB_NAME).is_file()
+        return None
+
+
+def _executable(path: Path) -> bool:
+    """True for an existing regular file with the executable bit set."""
+    return path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
+
+
+def _is_managed_text(text: str, stub: Path, plugin_root: Path | None) -> bool:
+    """True when the hook text is EXACTLY the generated hook, unpinned or pinned to a plugin folder.
+
+    WHY the whole text and not the marker: a wrapper someone edited still carries the marker, and overwriting it
+    would silently drop their change. The generated text is the only shape this tool may repair or replace.
+    """
+    if text == hook_text(stub, None) or (plugin_root is not None and text == hook_text(stub, plugin_root)):
+        return True
+    # A pinned hook read without knowing its pin (status): the pin is recovered from the last line and the WHOLE text
+    # must still equal the generated one for that pin, so any other edit stays unverified.
+    head = f"exec {shlex.quote(str(stub))} --plugin-root "
+    last = text.splitlines()[-1] if text.splitlines() else ""
+    if last.startswith(head):
+        try:
+            return text == hook_text(stub, Path(shlex.split(last[len(head):])[0]))
+        except (ValueError, IndexError):
+            return False
+    return False
+
+
+def _launcher_statements(text: str) -> list[str]:
+    """The launcher non-comment statements, whitespace-normalized, so an indentation or spacing change alone does not decide."""
+    return [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
+
+
+def _launcher_ok(text: str, repo: Path) -> bool:
+    """True when the launcher is the known fail-closed shape AND the engine it runs exists at the repository top.
+
+    WHY exact statements: a launcher that merely mentions the engine could end in `|| true`, which fails OPEN.
+    """
+    expected = [
+        "set -euo pipefail",
+        "cd \"$(git rev-parse --show-toplevel)\"",
+        f"uv run python {ENGINE_REL} || {{",
+        "echo \"prepare-commit-msg: secret scan blocked the commit (see output above).\"",
+        "exit 1",
+        "}",
+    ]
+    return _launcher_statements(text) == expected and (repo / ENGINE_REL).is_file()
+
+
+def _gate_state(target: Path, repo: Path, stub: Path, plugin_root: Path | None) -> str:
+    """managed, repo-owned or unverified, from the hook wiring alone; read-only, never runs a hook program.
+
+    WHY wiring identification and not a scan receipt: this says who owns the wiring, it does not prove a scan ran.
+    """
+    hook = target / HOOK
+    text = _read_text(hook)
+    if text is not None and _executable(hook) and _executable(stub) and _is_managed_text(text, stub, plugin_root):
+        return GATE_MANAGED
+    launcher = target / LAUNCHER
+    launcher_text = _read_text(launcher)
+    if (
+        text is not None
+        and REPO_OWNER_DECLARATION in text
+        and _executable(hook)
+        and launcher_text is not None
+        and _executable(launcher)
+        and _launcher_ok(launcher_text, repo)
+    ):
+        return GATE_REPO_OWNED
+    return GATE_UNVERIFIED
 
 
 # -- install / ensure / uninstall / status -------------------------------------
@@ -219,7 +295,10 @@ def _write_hook(target: Path, stub: Path, plugin_root: Path, pin: bool) -> str:
     chained = target / CHAINED
     if hook.is_symlink() or (hook.exists() and not hook.is_file()):
         raise HookError(f"refused: {hook} is a symlink or not a regular file, so it cannot be chained safely; nothing was changed.")
-    ours = _is_ours(hook)
+    text = _read_text(hook)
+    # WHY the exact managed text and not the marker: a wrapper someone edited still carries the marker, and replacing it
+    # would drop their change. A modified wrapper is chained as the original instead, byte for byte.
+    ours = text is not None and _is_managed_text(text, stub, plugin_root if pin else None)
     if hook.exists() and not ours and chained.exists():
         # WHY refuse: renaming would overwrite the saved original, losing it for good.
         raise HookError(f"refused: {hook} exists and so does {chained}; chaining would overwrite {chained}. Resolve by hand; nothing was changed.")
@@ -239,14 +318,15 @@ def _write_hook(target: Path, stub: Path, plugin_root: Path, pin: bool) -> str:
 def cmd_install(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
     """Install the chained hook; idempotent; refuses a tracked hooks folder and a hook it cannot chain."""
     target = hooks_dir(repo)
-    stub = _prepare_stubs(plugin_root, data_dir, pin)
     if _tracked(target):
-        # WHY refuse: a tracked hooks folder (husky style) belongs to the project, and writing there
+        # WHY first, before any write: a tracked hooks folder (husky style) belongs to the project, and writing there
         # edits the project tree for every cloner. The owner adds the line by hand instead.
         print(f"refused: the hooks folder {target} holds git-tracked files; nothing was written there.")
         print(f"add this line to {target}/{HOOK}, after the existing checks, to run the shield on staged content:")
-        print(f"  {_tracked_line(stub, plugin_root, pin)}")
+        # WHY no stub install here: a refusal must change nothing at all, not even the DATA dir.
+        print(f"  {_tracked_line(data_dir / STUB_NAME, plugin_root, pin)}")
         return 1
+    stub = _prepare_stubs(plugin_root, data_dir, pin)
     print(_write_hook(target, stub, plugin_root, pin))
     return 0
 
@@ -269,14 +349,21 @@ def _lock(data_dir: Path) -> int:
 
 
 def cmd_ensure(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
-    """Idempotent install: 0 ok/installed, 3 tracked hooks folder (the line to add is printed), HookError (exit 1) otherwise."""
+    """Idempotent install: 0 ok/installed/repo-owned, 3 tracked hooks folder not verified (manual review), 4 a tool is missing, HookError (exit 1) otherwise."""
     target = hooks_dir(repo)
+    stub_path = data_dir / STUB_NAME
+    pinned_root = plugin_root if pin else None
     # WHY a flock: many repos share one hooks folder (core.hooksPath) and one DATA dir, and the repair agents of
     # several sessions run at once; two unlocked installs could rename each other's temp file or chain the janitor hook onto itself.
     fd = _lock(data_dir)
     try:
-        if _gate_present(target, data_dir):
+        state = _gate_state(target, repo, stub_path, pinned_root)
+        if state == GATE_MANAGED:
             print(f"ok: {target / HOOK}")
+            return 0
+        if state == GATE_REPO_OWNED:
+            # WHY no change: the repository owns its pre-commit and its fail-closed launcher; rewriting them would edit the project tree.
+            print(f"repo-owned: {target / HOOK} (the repository owns the hook wiring; the launcher runs the secret scan, nothing was changed)")
             return 0
         # WHY before anything is written: a gate whose bun or ubs is missing refuses every commit in the repo, so it is not armed.
         # The install of the tools comes with increment 2; until then the caller reports the missing tool and the hint.
@@ -286,13 +373,20 @@ def cmd_ensure(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
                 print(f"missing: {tool} ({hint})")
             return 4
         stub = _prepare_stubs(plugin_root, data_dir, pin)
-        if _gate_present(target, data_dir):
+        state = _gate_state(target, repo, stub, pinned_root)
+        if state == GATE_MANAGED:
             # The pre-commit already names the stub (the owner added the line) and only the DATA-dir stub was missing.
             print(f"ok: {target / HOOK}")
             return 0
+        if state == GATE_REPO_OWNED:
+            print(f"repo-owned: {target / HOOK} (the repository owns the hook wiring; the launcher runs the secret scan, nothing was changed)")
+            return 0
         if _tracked(target):
+            # WHY no add recipe: an unverified tracked hook must be read by a human first; pasting a line into it could run the
+            # shield after a check that never fails, which is exactly the unreachable-scanner case this classification exists for.
             print(f"tracked: {target}")
-            print(f"add: {_tracked_line(stub, plugin_root, pin)}")
+            print(f"  review {target / HOOK} by hand: the shield runs only when the hook reaches its last command on a successful path.")
+            print(f"  the managed hook text and the expected {LAUNCHER} launcher are printed by `status` (gate-state=unverified here).")
             return 3
         print(_write_hook(target, stub, plugin_root, pin))
         return 0
@@ -315,11 +409,14 @@ def cmd_uninstall(repo: Path) -> int:
 
 
 def cmd_status(repo: Path, data_dir: Path) -> int:
-    """Print the state as key=value lines."""
+    """Print the state as key=value lines; read-only, so it exits 0 in every gate state."""
     target = hooks_dir(repo)
     yes_no = {True: "yes", False: "no"}
+    state = _gate_state(target, repo, data_dir / STUB_NAME, None)
     print(f"hooks-dir={target}")
-    print(f"installed={yes_no[_is_ours(target / HOOK)]}")
+    # WHY installed means managed only: a repo-owned or unverified hook is not this tool's install, whatever its marker says.
+    print(f"installed={yes_no[state == GATE_MANAGED]}")
+    print(f"gate-state={state}")
     print(f"chained={yes_no[(target / CHAINED).exists()]}")
     print(f"tracked-hooks-dir={yes_no[_tracked(target)]}")
     print(f"stub={yes_no[(data_dir / STUB_NAME).is_file()]}")
