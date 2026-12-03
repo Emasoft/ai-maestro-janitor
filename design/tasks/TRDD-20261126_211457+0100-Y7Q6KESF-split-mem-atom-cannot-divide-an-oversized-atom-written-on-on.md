@@ -4,7 +4,7 @@ title: split-mem-atom cannot divide an oversized atom written on one physical li
 column: testing
 status: tasked
 created: 2026-11-26T21:14:57+0100
-updated: 2026-12-03T13:46:13+0100
+updated: 2026-12-03T13:52:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -36,3 +36,4 @@ Observed 2026-11-26: the janitor-memory-split chore found no page over the 36000
 - 2026-12-03T12:47:31+0100 — column → dev by main-agent@ai-maestro-janitor. scope decided (within-line split, guarded); implementation delegated
 - 2026-12-03 — IMPLEMENTED in 8dbcdd82: within-line cut (within_line_cut + span_containing), SplitPoint enum in split_atom_build, doc comment pinning the split_idx contract, three tests (one-line split byte-exact seam, refusals, multi-line regression). cargo test mem_split: 23 passed, 0 failed. The worker's deleted untouched-page assertion was restored and the suite re-run green (it is what uses before/after). ATOM-WVHB-8CAJ live split NOT yet run: re-check the atom immediately before, then --dry-run first.
 - 2026-12-03T13:46:13+0100 — column → testing by main-agent@ai-maestro-janitor. implemented in 8dbcdd82; focused tests green
+- 2026-12-03 incident: the live split ran the OLD installed memgrep binary (fix committed, not installed) and left the page with an empty first atom. Repaired through memgrep verbs: the content is back as ATOM-7WAK-SH7M (same line, desc, keywords; validate NONE, lint unchanged), damaged atoms deleted, a [^1] lesson recorded. The real split of that atom is still pending a rebuilt binary: cargo install --path scripts/memgrep, re-check the atom, --dry-run, then the live run.
