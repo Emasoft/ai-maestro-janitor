@@ -352,7 +352,7 @@ def test_on_no_matching_note_injects_invite_only(tmp_path):
     assert rc == 0
     assert out.strip() != ""
     ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
-    assert "memgrep recall" in ctx  # the invite
+    assert "check memgrep for past errors" in ctx  # the invite
     assert "n1" not in ctx  # no memory named — the agent searches itself
     assert "Possibly-relevant notes" not in ctx  # no fake hit block on a miss
 
@@ -367,7 +367,7 @@ def test_on_hit_appends_invite_after_notes(tmp_path):
     assert rc == 0
     ctx = json.loads(out)["hookSpecificOutput"]["additionalContext"]
     assert "zarvox" in ctx and "memgrep recall" in ctx
-    assert ctx.index("zarvox") < ctx.index("Invite:")  # notes first, invite last
+    assert ctx.index("zarvox") < ctx.index("Before acting")  # notes first, invite last
 
 
 @_needs_memgrep

@@ -286,15 +286,10 @@ def _recall(memgrep: str, query: str, note_paths: list[str], project_dir: str | 
 
 
 # The one-line recall INVITE (TRDD-7B1THXTB). Constant, from OUR code — never from
-# corpus data — and it names no memory: the agent derives its own keywords. One
-# line only: it rides every non-trivial prompt, so every extra word is a standing
-# per-turn tax.
-_INVITE = (
-    "[janitor-memory] Invite: BEFORE acting, consider running your own "
-    '`memgrep recall "<symptom keywords you choose>" <memdir>` across the 3 memory '
-    "scopes (protocol: ~/.claude/rules/markdown-memory-recall.md) — the corpus may "
-    "already know this."
-)
+# corpus data — and it names no memory: the agent decides itself whether to recall.
+# A few words only (owner, 2026-12-03): it rides every non-trivial prompt, so every
+# extra word is a standing per-turn tax; the command syntax lives in the recall rule.
+_INVITE = "[janitor-memory] Before acting, check memgrep for past errors."
 
 
 def _invite_enabled(state) -> bool:
