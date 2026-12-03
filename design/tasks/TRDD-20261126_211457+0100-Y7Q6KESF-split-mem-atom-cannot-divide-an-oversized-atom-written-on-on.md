@@ -4,7 +4,7 @@ title: split-mem-atom cannot divide an oversized atom written on one physical li
 column: testing
 status: tasked
 created: 2026-11-26T21:14:57+0100
-updated: 2026-12-03T17:30:04+0100
+updated: 2026-12-03T17:31:17+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -42,3 +42,4 @@ Observed 2026-11-26: the janitor-memory-split chore found no page over the 36000
 ## Testing notes
 
 2026-12-03: live within-line split verified on ATOM-ULTP-36OV with a memgrep built from 28bb260 (commit b6a1c64f1). ATOM-7WAK-SH7M still refuses: its single body line ends in the [^1] anchor and no memgrep verb moves an anchor; card stays in testing. PATH memgrep is still the pre-fix 2026-11-16 build.
+2026-12-03 correction: checked myself — pre-split ATOM-ULTP-36OV had exactly 1 non-blank body line, so the live split exercised the within-line path; PATH memgrep reports 'memgrep 0.3.0 (e92f82c, 2026-11-16)' (pre-fix). The earlier 'no memgrep verb moves an anchor' came from the agent's report and is unverified: update-mem-atom rewrites an atom in place and may be able to place the [^1] anchor mid-line. NEXT: try that on ATOM-7WAK-SH7M (dry-run), then split it.
