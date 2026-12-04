@@ -225,8 +225,8 @@ def test_a_retried_ticket_lives_in_exactly_ONE_place(project: Path) -> None:
     """`retry` re-opens a closed (archived) ticket. The move must be symmetric with the archiving one, or
     the ticket exists in the live queue AND the archive at once — and `list --all` then shows a ticket
     that is actively in flight as also being closed. An archive that contradicts the board is worse than
-    no archive: it is a record that lies. (A `needs_human` ticket is already live, so it is archived
-    via `resolved` first to exercise the real cross-directory move.)"""
+    no archive: it is a record that lies. (The ticket is archived via `resolved` first to exercise the
+    real cross-directory move.)"""
     t = _ticket(status=tickets.RESOLVED)
 
     rc, _ = _cli(project, "retry", t.id)
@@ -309,29 +309,39 @@ def test_close_invalid_REFUSES_without_the_proof(project: Path) -> None:
     assert _reload(t.id).status == tickets.IN_PROGRESS, "a refused close must not mutate the ticket"
 
 
-def test_close_needs_human_is_terminal_without_burning_attempts(project: Path) -> None:
-    """The missing option (#213). Before this, the only honest exit for a real finding whose fix
-    is owned by another repo cost two wasted `failed` dispatches to burn `max_attempts`."""
+def test_close_parked_is_terminal_without_burning_attempts(project: Path) -> None:
+    """`parked` (TRDD-JM1U649N): a real finding with no software remedy the janitor can reach is closed
+    silently, with a machine verdict — never handed to a human, never burning `max_attempts`."""
     t = _ticket(status=tickets.IN_PROGRESS)
 
-    rc, out = _cli(project, "close", t.id, "--status", "needs_human",
-                   "--resolution", "root cause confirmed; fix belongs to a different repo")
+    rc, out = _cli(project, "close", t.id, "--status", "parked",
+                   "--resolution", "x")
 
     assert rc == 0
-    assert "needs_human" in out and "NOT re-queue" in out
+    assert "parked" in out
     after = _reload(t.id)
-    assert after.status == tickets.NEEDS_HUMAN
-    assert after.attempts == 0, "a direct needs_human close is not a failed attempt"
+    assert after.status == tickets.PARKED
+    assert after.attempts == 0, "a direct parked close is not a failed attempt"
+    assert tickets.load_all() == [], "a parked ticket is archived, not left on the live board"
 
 
-def test_close_needs_human_REFUSES_without_the_proof(project: Path) -> None:
-    """Same discipline as `invalid`: an unexplained hand-off to a human is indistinguishable from
-    giving up."""
+def test_close_parked_REFUSES_without_the_proof(project: Path) -> None:
+    """Same discipline as `invalid`: a verdict with no stated WHY is indistinguishable from giving up."""
     t = _ticket(status=tickets.IN_PROGRESS)
 
-    rc, out = _cli(project, "close", t.id, "--status", "needs_human", "--resolution", "   ")
+    rc, out = _cli(project, "close", t.id, "--status", "parked")
 
     assert rc == 2 and "REFUSED" in out
+    assert _reload(t.id).status == tickets.IN_PROGRESS, "a refused close must not mutate the ticket"
+
+
+def test_close_needs_human_is_refused(project: Path) -> None:
+    """`needs_human` is retired (TRDD-JM1U649N): tickets are never handed to a human."""
+    t = _ticket(status=tickets.IN_PROGRESS)
+
+    rc, _ = _cli(project, "close", t.id, "--status", "needs_human", "--resolution", "x")
+
+    assert rc == 2
     assert _reload(t.id).status == tickets.IN_PROGRESS, "a refused close must not mutate the ticket"
 
 

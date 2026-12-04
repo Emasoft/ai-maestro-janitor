@@ -1,6 +1,6 @@
 ---
 name: janitor-support-tickets
-description: "The janitor's support-ticket console (TRDD-CGYMUKO6). Inspect the incident queue: what the janitor has found, what it is repairing, what failed, what needs a human, and how much of the daily dispatch budget is left. Also retry a stuck ticket or cancel one you do not want. Use when the user asks what the janitor is working on, when a `[ticket]` line appears in the heartbeat, or when a ticket is reported as NEEDS A HUMAN."
+description: "The janitor's support-ticket console (TRDD-CGYMUKO6). Inspect the incident queue: what the janitor has found, what it is repairing, what failed, how each closed ticket ended (resolved, invalid, superseded or parked), and how much of the daily dispatch budget is left. Also retry a stuck ticket or cancel one you do not want. Use when the user asks what the janitor is working on, or when a `[ticket]` line appears in the heartbeat."
 ---
 
 # The support-ticket console
@@ -35,17 +35,19 @@ someone approved a proposal; the janitor cannot open one on its own.
 | `open` | queued; the scheduler will dispatch it at its next free slot |
 | `dispatched` / `in_progress` | an agent has it now (a dead agent's ticket is reclaimed after an hour and retried) |
 | `resolved` | fixed **and verified** — the agent ran the project's gates |
-| `needs_human` | **the janitor tried, and could not.** It is surfaced on every heartbeat until you deal with it |
+| `invalid` | the agent PROVED the finding is not a defect (false positive) |
+| `superseded` | a commit, TRDD or other ticket already covers it, or the fix is a repo source change handed to the main agent as a TRDD (`NEEDS-TRDD:` line in the report) |
+| `parked` | a real finding with no software remedy the janitor can reach; closed silently, `--resolution` states the missing remedy |
+| `needs_human` | **retired** (TRDD-JM1U649N): tickets are never handed to a human. needs_human can no longer be set through `close`; a ticket that exhausts its retries still lands there for now, and TRDD-JM1U649N plans a background evaluator that will close such tickets with a machine verdict (planned, not shipped). `retry` re-opens it |
 | `cancelled` | you told it not to |
 
-`needs_human` is the one to actually read. It is not a nag — it is the janitor saying it exhausted its
-attempts and stopped, rather than looping forever or quietly giving up. A silent give-up is
-indistinguishable from a fix, which is precisely what this status exists to prevent.
+Every ticket ends with a machine verdict — `resolved`, `invalid`, `superseded` or `parked` — never a
+silent give-up, which is indistinguishable from a fix.
 
 ## Act
 
 ```bash
-# it says needs_human, and you have removed whatever was blocking it
+# a stuck ticket (e.g. a legacy needs_human one), and you have removed whatever was blocking it
 uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/ticket_cli.py" retry T-XXXXXXXX
 
 # you do not want this fixed
