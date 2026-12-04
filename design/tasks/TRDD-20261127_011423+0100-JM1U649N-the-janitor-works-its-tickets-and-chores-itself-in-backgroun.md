@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-11-27T07:11:45+0100
+updated: 2026-12-04T01:36:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -58,6 +58,7 @@ Design questions to settle in the design column:
 USER, 2026-11-27 (verbatim): "any issue with the wikimem or the 3-pillars tools must be solved by the janitor. the main agent must only open a ticket when he incurs into an issue or a problem. but the janitor must handle it in a invisible way behind the scenes."
 USER, 2026-11-27 (verbatim): "from now on tickets are handled by the janitor background agents, and trdd are handled by the main agent. no overlapping."
 USER, 2026-11-27 (verbatim): "I suspect that when the janitor launches background subagents with --bg , it forgets to use the --dangerously-skip-permissions option." and "make sure that the janitor always launches its background subagents using the --dangerously-skip-permission flag." Requirement for every launch path (bg_launch.launch and any later daemon wiring): the argv carries --dangerously-skip-permissions, pinned by a test on the exact argv. Measured cause: probes janitor-probe-jm2 and janitor-live1 ran in auto mode because the flag was missing.
+USER, 2026-12-04 (verbatim): "why there are still tickets that needs human review? tickets must be evaluated by a background agent (claude --bg <prompt> --agent <agent name> --permissions bypass-permissions), silently running behind the scene, and sometimes even resolved by the same background agent if a predefined script is not available fort the ticket type. Update the janitor and make sure to enforce the primary role of the janitor: continuity enforcer even when unsupervised!" Measured that day: 7 live needs_human tickets (T-UAL9OX39, T-KTGZGYGX, T-LK6T8FXZ, T-N5ECE9K0, T-69GF2ZXV, T-B2M974G9, T-SVUWYKLN); bg_launch.py exists but nothing calls it. Related: TRDD-SGC53HK2.
 
 ## Design decisions 2026-11-27
 
