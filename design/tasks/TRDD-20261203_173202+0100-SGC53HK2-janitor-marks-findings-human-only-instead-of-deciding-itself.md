@@ -4,7 +4,7 @@ title: Janitor marks findings HUMAN-ONLY instead of deciding itself, contradicti
 column: todo
 status: tasked
 created: 2026-12-03T17:32:02+0100
-updated: 2026-12-04T01:36:23+0100
+updated: 2026-12-04T01:44:35+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -31,3 +31,4 @@ Plan: replace each with an autonomous remedy where one exists; keep human-only o
 
 - 2026-12-03T17:32:02+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-04 — owner order recorded on TRDD-JM1U649N: needs_human tickets go to a background evaluator agent instead of the human. This card's actor=human writers are the input side of that work.
+2026-12-04 correction: the inventory also misses REPO-RELEASE-GAP (repo-state.py, listed in ledger-to-card _HUMAN_ONLY_CODES). HOOK-001 for a foreign hook was already on this card; an earlier note saying it was missing was wrong.
