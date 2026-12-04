@@ -4,7 +4,7 @@ title: memgrep cannot move an uncited page-level footnote lesson
 column: design
 status: tasked
 created: 2026-11-29T06:12:30+0100
-updated: 2026-12-04T04:45:52+0100
+updated: 2026-12-04T04:55:35+0100
 current-owner: user
 created-by: user
 task-type: bugfix
@@ -30,3 +30,4 @@ Authored by the janitor repair agent for ticket T-69GF2ZXV (agent-reported-tool-
 ## Evaluation 2026-12-04
 
 2026-12-04 evaluation of ticket T-69GF2ZXV by a background evaluator session (ticket closed superseded; facts by its report, not re-checked by the main agent): the tombstone half is fixed by 3c83badd4; the move-verb half is still real: memgrep --help lists no verb that moves a bare page-level footnote, and the PROJECT page janitor-has-no-off-switch-but-disarm carries footnotes 2 and 3 that no body line cites. Acceptance proposed: relocate finishes that page (lessons 2 and 3) without a refusal, through a gated way with a loss check. Second question to settle on this card: memory_candidates_cli with intervention relocate and scope PROJECT printed nothing with exit 0 while those footnotes are uncited; candidate causes, none measured: the refusals retiring the 8 pages until their bytes change (stated in the paragraph above), or a silent fail-closed when the lint call fails. Not checked: whether the relocate skill has a link-and-leave fallback. TRDD-1XEWWS7Z, minted 2026-12-04 for the same finding without a duplicate search, is superseded by this card.
+2026-12-04 04:55: the paragraph at the top says the owner decides between options a to c. That sentence was written by a repair agent, not by the owner. Under mandate TRDD-S6GX1DHN the main agent decides it when this card is pulled, open to owner veto (main agent reading; the mandate card was not re-read for this line).
