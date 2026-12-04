@@ -253,7 +253,7 @@ fn refuse_cross_page_duplicate_ids(
 /// The batch half of the gate (TRDD-XI10BA5D A2 step 5 wave 2): prepare EVERY page's proposed
 /// bytes (lint floor per page, `prepare`), refuse a batch-INTERNAL duplicate id (TRDD-GD24IL7O:
 /// an id on two different proposed pages is invisible to the union compare — see
-/// `refuse_cross_page_duplicate_ids`), refuse an INTRODUCED one-sided wikilink (step 6 —
+/// `refuse_cross_page_duplicate_ids`), refuse introduced downward edges and one-sided links (step 6 —
 /// `refuse_introduced_one_sided_links`) and run the id-set rule over the batch, BEFORE the caller
 /// commits anything. A refusal anywhere means zero bytes written anywhere. The caller
 /// then commits each page through `atomic_write_page` in ITS OWN order (merge/split/migrate own
@@ -270,7 +270,9 @@ pub(crate) fn prepare_batch_gated(writes: &[(&Path, &str)], policy: &GatePolicy)
     let proposed_inv: Vec<BTreeMap<String, String>> =
         writes.iter().map(|(_, t)| id_inventory(t)).collect();
     refuse_cross_page_duplicate_ids(&old, writes, &proposed_inv)?;
-    refuse_introduced_one_sided_links(&batch_roots_for(writes), writes)?;
+    let roots = batch_roots_for(writes);
+    refuse_introduced_downward_links(&roots, writes)?;
+    refuse_introduced_one_sided_links(&roots, writes)?;
     enforce_id_rules(&old, &proposed_inv, policy)
 }
 
@@ -287,6 +289,33 @@ fn batch_roots_for(writes: &[(&Path, &str)]) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+fn refuse_introduced_downward_links(roots: &[PathBuf], writes: &[(&Path, &str)]) -> Result<()> {
+    use crate::memory::{Edge, canonical_link_path, scope_layer, write_link_snapshots};
+
+    let Some((before, after)) = write_link_snapshots(roots, writes) else {
+        return Ok(());
+    };
+    let downward_edge = |edge: Edge| {
+        let from = canonical_link_path(&edge.from);
+        let to = canonical_link_path(&edge.target?);
+        (scope_layer(&from)?.rank > scope_layer(&to)?.rank).then_some((from, to))
+    };
+    let existing: BTreeSet<_> = before.into_iter().filter_map(downward_edge).collect();
+    let violations: BTreeSet<_> = after
+        .into_iter()
+        .filter_map(downward_edge)
+        .filter(|edge| !existing.contains(edge))
+        .collect();
+    if !violations.is_empty() {
+        // A private page name is itself disclosure; never print targets or raw links.
+        anyhow::bail!(
+            "write gate refused [link-downward-cross-scope]: {} newly introduced downward memory link(s); nothing was written",
+            violations.len()
+        );
+    }
+    Ok(())
 }
 
 /// A page's current on-disk text for inventory purposes. FAILS CLOSED (TRDD-JFIOO9XO CURE 1):
@@ -385,8 +414,7 @@ pub(crate) fn post_commit_disclosure(dest: &Path, proposed: &str) -> Result<()> 
 /// that wires both ends in one call.
 ///
 /// A CROSS-SCOPE edge is never a candidate: LOCAL → PROJECT → USER links go strictly UPWARD and
-/// are unreciprocated BY LAW — the same exemption the lint's Check 2/4 applies. Downward links
-/// stay the scope-wide lint's `link-downward-cross-scope` ERROR, unchanged by this card.
+/// are unreciprocated BY LAW. The separate downward-edge check runs first.
 fn refuse_introduced_one_sided_links(
     batch_roots: &[PathBuf],
     writes: &[(&Path, &str)],
@@ -599,6 +627,49 @@ mod tests {
         assert!(msg.contains("nothing was written"), "{msg}");
         assert!(msg.contains("page-unclosed-fence"), "fence code must be named: {msg}");
         assert!(msg.contains("atom-no-keywords"), "keyword code must be named: {msg}");
+    }
+
+    #[test]
+    fn downward_gate_preserves_upward_legacy_and_lint_name_precedence() {
+        let (local, project, user) = downward_gate_scopes();
+        let page = project.join("editor.md");
+        let lower = local.join("lower.md");
+        let higher = user.join("higher.md");
+        let plain = "---\nname: editor\n---\nplain\n";
+        std::fs::write(&lower, "---\nname: lower\n---\nLower.\n").unwrap();
+        std::fs::write(&higher, "---\nname: higher\n---\nHigher.\n").unwrap();
+        let legacy = format!("{plain}\n[[lower]]\n");
+        std::fs::write(&page, &legacy).unwrap();
+        let proposed = format!("{legacy}\n[[higher]]\n");
+        prepare_batch_gated(&[(&page, &proposed)], &GatePolicy::default()).unwrap();
+
+        let twin = project.join("a-twin.md");
+        let twin_text = "---\nname: twin\n---\n[[editor]]\n";
+        std::fs::write(local.join("twin.md"), twin_text).unwrap();
+        std::fs::write(project.join("z-twin.md"), twin_text).unwrap();
+        let proposed = format!("{plain}\n[[twin]]\n");
+        let writes = [
+            (&page as &Path, proposed.as_str()),
+            (&twin as &Path, twin_text),
+        ];
+        let (_, after) = crate::memory::write_link_snapshots(&[project.clone()], &writes).unwrap();
+        let resolved = after
+            .iter()
+            .find(|e| e.from == page)
+            .and_then(|e| e.target.as_ref())
+            .unwrap();
+        assert_eq!(resolved, &twin);
+        std::fs::write(&page, &proposed).unwrap();
+        std::fs::write(&twin, twin_text).unwrap();
+        let lint = crate::memory::lint_link_graph(&[local.clone(), project, user], false);
+        let lint_target = lint
+            .edges
+            .iter()
+            .find(|e| e.from == page)
+            .and_then(|e| e.target.as_ref())
+            .unwrap();
+        assert_eq!(lint_target, resolved);
+        std::fs::remove_dir_all(local.parent().unwrap()).unwrap();
     }
 
     /// A page whose ONLY ERROR findings are GRANDFATHERED codes (here: legacy thin description,
@@ -1170,6 +1241,77 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    fn downward_gate_scopes() -> (PathBuf, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "memgrep-downward-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let local = root.join("local");
+        let project = root.join("project");
+        let user = root.join("user");
+        for (key, dir) in [
+            ("WIKIMEM_LOCAL_SCOPE_PATH", &local),
+            ("WIKIMEM_PROJECT_SCOPE_PATH", &project),
+            ("WIKIMEM_USER_SCOPE_PATH", &user),
+            ("MEMGREP_USER_MEM_ROOT", &user),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            unsafe { crate::scoped_env::set_var(key, dir) };
+        }
+        (local, project, user)
+    }
+
+    #[test]
+    fn downward_gate_refuses_target_only_creates_and_relative_name_collisions() {
+        let (local, project, user) = downward_gate_scopes();
+        let user_page = user.join("reader.md");
+        let user_text = "---\nname: reader\n---\n[[target]]\n";
+        std::fs::write(&user_page, user_text).unwrap();
+        let target = local.join("target.md");
+        let err = write_gated(&target, "---\nname: target\n---\nTarget.\n").unwrap_err();
+        assert!(
+            err.to_string().contains("[link-downward-cross-scope]"),
+            "{err}"
+        );
+        assert!(!target.exists());
+        assert_eq!(std::fs::read_to_string(user_page).unwrap(), user_text);
+
+        let project_page = project.join("editor.md");
+        std::fs::write(&project_page, "---\nname: editor\n---\n[[twin]]\n").unwrap();
+        let existing = user.join("z-twin.md");
+        let candidate = local.join("a-twin.md");
+        let twin = "---\nname: twin\n---\nTwin.\n";
+        std::fs::write(&existing, twin).unwrap();
+        let candidate = candidate
+            .canonicalize()
+            .unwrap_or_else(|_| local.canonicalize().unwrap().join("a-twin.md"));
+        let cwd = std::env::current_dir().unwrap().canonicalize().unwrap();
+        let relative = cwd
+            .components()
+            .skip(1)
+            .fold(PathBuf::new(), |p, _| p.join(".."))
+            .join(candidate.strip_prefix("/").unwrap());
+        assert!(relative.is_relative());
+        let err = write_gated(&relative, twin).unwrap_err();
+        assert!(
+            err.to_string().contains("[link-downward-cross-scope]"),
+            "{err}"
+        );
+        assert!(!candidate.exists());
+        std::fs::write(&candidate, twin).unwrap();
+        let lint = crate::memory::lint_link_graph(&[local.clone(), project, user], false);
+        assert!(lint.edges.iter().any(|e| {
+            e.from == project_page
+                && e.target
+                    .as_ref()
+                    .and_then(|p| p.canonicalize().ok())
+                    .as_ref()
+                    == Some(&candidate)
+        }));
+        std::fs::remove_dir_all(local.parent().unwrap()).unwrap();
+    }
+
     /// The LEGAL shapes must all pass the link arm: (a) the batch wires both ends itself
     /// (split's pair — the target page does not even exist yet, so only in-batch wiring can
     /// reciprocate); (b) the backlink already sits on disk (adding the SECOND end of a pair);
@@ -1227,6 +1369,58 @@ mod tests {
         )
         .expect("a self-link must pass (trivially reciprocal)");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn downward_gate_checks_bare_and_direct_links_without_writing() {
+        let (local, project, user) = downward_gate_scopes();
+        let page = user.join("editor.md");
+        let target = local.join("private-file.md");
+        let plain = "---\nname: editor\n---\nplain\n";
+        std::fs::write(&target, "---\nname: private-alias\n---\nPRIVATE_BODY\n").unwrap();
+        for link in [
+            "[[private-alias]]",
+            "[label](../local/private-file.md#heading)",
+        ] {
+            let proposed = format!("{plain}\n{link}\n");
+            let msg = write_gated(&page, &proposed).unwrap_err().to_string();
+            assert!(msg.contains("[link-downward-cross-scope]"), "{msg}");
+            assert!(!page.exists());
+            assert!(
+                !msg.contains("private-file")
+                    && !msg.contains("private-alias")
+                    && !msg.contains("PRIVATE_BODY"),
+                "{msg}"
+            );
+        }
+        std::fs::write(&page, plain).unwrap();
+        let pending = project.join("pending.md");
+        let proposed = format!("{plain}\n[future](../project/pending.md)\n");
+        prepare_batch_gated(&[(&page, &proposed)], &GatePolicy::default()).unwrap();
+        let err = prepare_batch_gated(
+            &[
+                (&page, &proposed),
+                (&pending, "---\nname: pending\n---\nPending.\n"),
+            ],
+            &GatePolicy::default(),
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("[link-downward-cross-scope]"),
+            "{err}"
+        );
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), plain);
+        assert!(!pending.exists());
+        let directory_link = format!("{plain}\n[future](../project/pending.md/)\n");
+        prepare_batch_gated(
+            &[
+                (&page, &directory_link),
+                (&pending, "---\nname: pending\n---\nPending.\n"),
+            ],
+            &GatePolicy::default(),
+        )
+        .expect("a file create cannot resolve a directory-only link");
+        std::fs::remove_dir_all(local.parent().unwrap()).unwrap();
     }
 
     /// The step-6 sha256 + auto-fix disclosure contract (step 6, part 1): after a gated write,

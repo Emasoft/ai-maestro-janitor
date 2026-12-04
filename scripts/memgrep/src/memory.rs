@@ -458,9 +458,13 @@ fn parse_tags(raw: &str) -> Vec<String> {
 
 pub(crate) fn read_note(path: &Path) -> Option<Note> {
     let text = md::read_text(path)?;
+    Some(note_from_text(path, &text))
+}
+
+fn note_from_text(path: &Path, text: &str) -> Note {
     let lines: Vec<&str> = text.lines().collect();
-    let ctx = md::build_context(&text, lines.len());
-    let fm = md::parse_frontmatter(&text);
+    let ctx = md::build_context(text, lines.len());
+    let fm = md::parse_frontmatter(text);
     let headings: Vec<(u8, String)> = ctx
         .headings
         .iter()
@@ -523,7 +527,7 @@ pub(crate) fn read_note(path: &Path) -> Option<Note> {
         .or_else(|| fm.get("topic"))
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| !s.is_empty());
-    Some(Note {
+    Note {
         path: path.to_path_buf(),
         name,
         title,
@@ -533,7 +537,7 @@ pub(crate) fn read_note(path: &Path) -> Option<Note> {
         links: ctx.links,
         ocd,
         lmd,
-    })
+    }
 }
 
 // ─────────────────────── footnote resolution (the read-the-notes feature) ───────────────────────
@@ -1011,7 +1015,19 @@ pub(crate) fn resolve(
     home_root: Option<usize>,
     per_root: &[BTreeMap<String, PathBuf>],
     global: &BTreeMap<String, PathBuf>,
-) -> (Option<PathBuf>, bool) {    let url = url.split('#').next().unwrap_or(url).trim(); // drop in-page anchor
+) -> (Option<PathBuf>, bool) {
+    resolve_pending(url, from, home_root, per_root, global, None)
+}
+
+fn resolve_pending(
+    url: &str,
+    from: &Path,
+    home_root: Option<usize>,
+    per_root: &[BTreeMap<String, PathBuf>],
+    global: &BTreeMap<String, PathBuf>,
+    pending: Option<&BTreeSet<PathBuf>>,
+) -> (Option<PathBuf>, bool) {
+    let url = url.split('#').next().unwrap_or(url).trim(); // drop in-page anchor
     if url.is_empty() {
         return (None, false); // pure anchor, internal
     }
@@ -1023,7 +1039,19 @@ pub(crate) fn resolve(
         // `notes.md.bak` and mis-classified them as relative links that then resolved BROKEN.)
         let base = from.parent().unwrap_or(Path::new("."));
         let joined = base.join(url);
-        let target = joined.canonicalize().ok();
+        let target = joined.canonicalize().ok().or_else(|| {
+            let pending = pending?;
+            // A trailing separator or dot component demands a directory, not a pending file.
+            if url
+                .rsplit(std::path::is_separator)
+                .next()
+                .is_some_and(|last| matches!(last, "" | "." | ".."))
+            {
+                return None;
+            }
+            let canon = prospective_link_path(&joined)?;
+            pending.contains(&canon).then_some(canon)
+        });
         return (target, false);
     }
     // bare name ⟹ wikilink: resolve by file stem, same-scope first (see the doc comment above).
@@ -1086,21 +1114,48 @@ pub(crate) fn note_link_keys(n: &Note, trdd_re: &Regex) -> Vec<String> {
     }
     keys
 }
+
+pub(crate) fn lint_link_graph(paths: &[PathBuf], hidden: bool) -> Graph {
+    let notes = collect_md(paths, hidden)
+        .iter()
+        .filter_map(|p| read_note(p))
+        .collect();
+    graph_from_notes(paths, notes, true, None)
+}
+
 pub(crate) fn build_graph(paths: &[PathBuf], hidden: bool) -> Graph {
     let files = collect_md(paths, hidden);
     let notes: Vec<Note> = files.iter().filter_map(|p| read_note(p)).collect();
+    graph_from_notes(paths, notes, false, None)
+}
 
-    // The caller's own roots — e.g. `<LOCAL> <PROJECT> <USER>` — canonicalized ONCE, in the given
+fn graph_from_notes(
+    paths: &[PathBuf],
+    notes: Vec<Note>,
+    stable_names: bool,
+    pending: Option<&BTreeSet<PathBuf>>,
+) -> Graph {
+    // The caller's own roots — e.g. `<LOCAL> <PROJECT> <USER>` — resolved ONCE, in the given
     // order. Mirrors `collect_md`'s own empty-paths fallback (`["."]`) so root determination and
     // file collection always agree on what "the roots" are. This order doubles as the deterministic
     // fallback priority when a name has no same-root candidate (see `resolve`): the recall protocol
     // always passes roots most-specific-first, so "earlier in this list" already means "more
     // specific" — no extra ranking needed.
     let default_root = [PathBuf::from(".")];
-    let root_args: &[PathBuf] = if paths.is_empty() { &default_root } else { paths };
+    let root_args: &[PathBuf] = if paths.is_empty() {
+        &default_root
+    } else {
+        paths
+    };
     let roots: Vec<PathBuf> = root_args
         .iter()
-        .filter_map(|p| p.canonicalize().ok())
+        .filter_map(|p| {
+            if stable_names {
+                prospective_link_path(p)
+            } else {
+                p.canonicalize().ok()
+            }
+        })
         .collect();
 
     // Which root (by index into `roots`) OWNS a canonical note path — the LONGEST matching root
@@ -1128,22 +1183,39 @@ pub(crate) fn build_graph(paths: &[PathBuf], hidden: bool) -> Graph {
     // re-canonicalize the same source path once per link.
     let mut home_of: BTreeMap<PathBuf, Option<usize>> = BTreeMap::new();
 
-    for n in &notes {
-        let canon = n.path.canonicalize().unwrap_or_else(|_| n.path.clone());
+    let mut name_order: Vec<_> = notes.iter().collect();
+    if stable_names {
+        // Preserve the collector’s first spelling. Sorting retained names changes selection
+        // only for ambiguous names, where a proposed create has no filesystem walk position.
+        // Use the canonical key so relative write paths sort like collected paths.
+        name_order.sort_by_cached_key(|n| canonical_link_path(&n.path));
+    }
+    for n in name_order {
+        let canon = if stable_names {
+            canonical_link_path(&n.path)
+        } else {
+            n.path.canonicalize().unwrap_or_else(|_| n.path.clone())
+        };
         let ridx = root_of(&canon);
         home_of.insert(n.path.clone(), ridx);
 
         let keys = note_link_keys(n, trdd_re);
         for key in keys {
-            // First-wins (`or_insert`) is a DETERMINISTIC, lexicographic tie-break — `notes` is
-            // already sorted by full path (`collect_md` sorts before `build_graph` ever sees it),
-            // so this can never be "whichever file happened to be walked/processed last": the root
-            // cause of janitor#151/#192 was an unconditional `insert()` for the plain stem, so the
-            // LAST note in the cross-root-merged alphabetical order silently won, with no
-            // relationship to which scope the referring page lived in.
-            global_map.entry(key.clone()).or_insert_with(|| n.path.clone());
+            // First-wins (`or_insert`) is a DETERMINISTIC tie-break because the iteration order is
+            // sorted: on the `build_graph` path `notes` arrives sorted by full path (`collect_md`
+            // sorts before the graph is built), and on the `stable_names` path `name_order` is
+            // sorted by canonical path just above. So the winner can never be "whichever file
+            // happened to be walked/processed last": the root cause of janitor#151/#192 was an
+            // unconditional `insert()` for the plain stem, so the LAST note in the cross-root-merged
+            // alphabetical order silently won, with no relationship to which scope the referring
+            // page lived in.
+            global_map
+                .entry(key.clone())
+                .or_insert_with(|| n.path.clone());
             if let Some(i) = ridx {
-                per_root_maps[i].entry(key).or_insert_with(|| n.path.clone());
+                per_root_maps[i]
+                    .entry(key)
+                    .or_insert_with(|| n.path.clone());
             }
         }
     }
@@ -1152,7 +1224,8 @@ pub(crate) fn build_graph(paths: &[PathBuf], hidden: bool) -> Graph {
     for n in &notes {
         let home = home_of.get(&n.path).copied().flatten();
         for l in &n.links {
-            let (target, external) = resolve(&l.url, &n.path, home, &per_root_maps, &global_map);
+            let (target, external) =
+                resolve_pending(&l.url, &n.path, home, &per_root_maps, &global_map, pending);
             if let Some(t) = &target
                 && let Ok(tc) = t.canonicalize()
             {
@@ -6641,11 +6714,10 @@ pub(crate) fn scope_layer(path: &Path) -> Option<ScopeLayer> {
     // path wins over a default that happens to appear elsewhere in the same string.
     for layer in [SCOPE_LOCAL, SCOPE_PROJECT, SCOPE_USER] {
         if let Some(root) = scope_root_override(layer) {
-            // Compare canonically where possible so `..`/symlink spellings of the same dir agree;
-            // fall back to a literal prefix test when the path does not exist yet (a page being
-            // CREATED has no canonical form until it is written).
-            let hit = match (path.canonicalize(), root.canonicalize()) {
-                (Ok(p), Ok(r)) => p.starts_with(&r),
+            // A create has no inode yet; canonicalize its existing parent so aliases and
+            // relative scope overrides classify exactly as they will after the write.
+            let hit = match (prospective_link_path(path), prospective_link_path(&root)) {
+                (Some(p), Some(r)) => p.starts_with(&r),
                 _ => path.starts_with(&root),
             };
             if hit {
@@ -6667,6 +6739,25 @@ pub(crate) fn scope_layer(path: &Path) -> Option<ScopeLayer> {
         return Some(SCOPE_PROJECT);
     }
     None
+}
+
+/// Resolve a real path or the final missing component below a real parent. Do not
+/// treat dangling symlinks or arbitrary missing link targets as proposed pages.
+fn prospective_link_path(path: &Path) -> Option<PathBuf> {
+    match path.canonicalize() {
+        Ok(canon) => Some(canon),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            if std::fs::symlink_metadata(path).is_ok() {
+                return None;
+            }
+            let parent = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            Some(parent.canonicalize().ok()?.join(path.file_name()?))
+        }
+        Err(_) => None,
+    }
 }
 
 /// The `(...)` clause `cmd_lint_cli`'s summary line appends so a bare finding count is never
@@ -6694,6 +6785,10 @@ pub(crate) fn link_graph_roots(paths: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     roots
+}
+
+pub(crate) fn canonical_link_path(path: &Path) -> PathBuf {
+    prospective_link_path(path).unwrap_or_else(|| path.to_path_buf())
 }
 
 /// What the run actually COVERED, appended to every summary line so a `0` can never be read as
@@ -7005,6 +7100,63 @@ fn resolve_user_mem_root() -> PathBuf {
         return over;
     }
     resolve_scope_pattern(DEFAULT_USER_SCOPE_PATTERN, SCOPE_USER)
+}
+
+/// Match lint over these explicit roots. Configured roots are only for downward checks;
+/// the write gate’s existing reciprocity check retains its own, narrower corpus.
+pub(crate) fn write_link_snapshots(
+    owning: &[PathBuf],
+    writes: &[(&Path, &str)],
+) -> Option<(Vec<Edge>, Vec<Edge>)> {
+    let mut proposed: BTreeMap<_, _> = writes
+        .iter()
+        .map(|(path, text)| (canonical_link_path(path), note_from_text(path, text)))
+        .collect();
+    // Even a link-free target can resolve an unchanged source’s formerly dangling edge.
+    if proposed.is_empty() {
+        return None;
+    }
+
+    let mut seen = BTreeSet::new();
+    let roots: Vec<_> = [
+        resolve_local_mem_root(),
+        resolve_project_mem_root(),
+        resolve_user_mem_root(),
+    ]
+    .into_iter()
+    .chain(owning.iter().cloned())
+    .filter(|root| seen.insert(canonical_link_path(root)))
+    .collect();
+    let mut disk = Vec::new();
+    let mut replacements = BTreeMap::new();
+    for path in collect_md(&roots, false) {
+        let canonical = canonical_link_path(&path);
+        if let Some(mut note) = proposed.remove(&canonical) {
+            // Preserve the collector’s spelling for stems and source-relative links.
+            note.path = path.clone();
+            replacements.insert(canonical, note);
+        }
+        disk.extend(read_note(&path));
+    }
+    let pending = proposed.keys().filter(|p| !p.exists()).cloned().collect();
+    for (canonical, note) in proposed {
+        // An explicitly written source remains visible even if the scope walk omitted it.
+        disk.extend(read_note(&note.path));
+        replacements.insert(canonical, note);
+    }
+    let before = graph_from_notes(&roots, disk, true, None);
+    let mut after_notes: Vec<_> = before
+        .notes
+        .into_iter()
+        .map(|note| {
+            replacements
+                .remove(&canonical_link_path(&note.path))
+                .unwrap_or(note)
+        })
+        .collect();
+    after_notes.extend(replacements.into_values());
+    let after = graph_from_notes(&roots, after_notes, true, Some(&pending));
+    Some((before.edges, after.edges))
 }
 
 /// True iff `link_path` is a symlink that resolves to exactly `target_abs`. Fail-safe: a missing
@@ -7346,7 +7498,7 @@ fn lint_paths_pass(paths: &[PathBuf], hidden: bool, fix: bool, pass: FixPass) ->
     // breaking THE LINK LAW, and the reciprocity debt accrued where only a scope-level run could
     // see it — while the green result actively discouraged running one.
     let graph_paths = link_graph_roots(paths);
-    let g = build_graph(&graph_paths, hidden);
+    let g = lint_link_graph(&graph_paths, hidden);
     let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     // Widening the GRAPH must not widen the REPORT: `lint <page>` still answers about that page.
     // A finding is kept only when its SOURCE is something the caller actually named — which works
