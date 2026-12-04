@@ -2,81 +2,45 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""UserPromptSubmit hook — automatic memory recall, ON by default (issues #16, #45).
+"""UserPromptSubmit hook — the one-line memory recall INVITE, ON by default.
 
-Every ordinary user prompt is run through `memgrep recall` against ALL THREE memory
-scopes (LOCAL + PROJECT + USER), and the top notes are injected into the agent
-context via `additionalContext` — so the agent is reminded of "have we hit this
-before?" WITHOUT having to call recall by hand.
+On every ordinary user prompt, when the agent has a memory corpus in any of the three
+scopes (LOCAL + PROJECT + USER), the hook injects ONE fixed line inviting the agent to
+run `memgrep` itself before acting. It no longer recalls anything automatically.
 
-(The docstring's first line used to say "OPT-IN". It was stale: issue #45 flipped the
-default to ON in the code below, but this line and the plugin.json manifest kept
-saying opt-in for seven releases — see TRDD-98ISATJZ. Claude Code only exports
-`CLAUDE_PLUGIN_OPTION_*` when the user SETS the option, so the code default is what
-actually governs; the docs simply lied about it.)
+History: issue #45 made the hook run `memgrep recall` on the raw prompt and inject the
+top-3 note rows, because agents told only to recall often did not. Owner, 2026-12-03,
+reversed that: the rows cost ~170-350 tokens on every prompt, re-billed on every later
+turn, so the hook now only invites and the agent decides when to recall
+("yes, let the agent decide").
 
-Design contract (load-bearing — keep all of these):
+Design contract (keep all of these):
 
-  - ON BY DEFAULT (issue #45). The memory system's entire value is realized at
-    RECALL time, and lived evidence shows discipline-only recall fails in
-    practice — a heavily memory-aware agent still re-derived a framework it had
-    itself authored because it did not recall first. So recall must be AUTOMATIC,
-    not opt-in. Set `CLAUDE_PLUGIN_OPTION_MEMORY_AUTORECALL=false|0|no|off` to opt
-    OUT. The hook stays cheap: it no-ops the instant memgrep is absent, the corpus
-    is empty, or the prompt is a cron/slash/trivial line — so a janitor install
-    with no memory corpus pays only a couple of fast dir checks, never the recall
-    subprocess.
+  - ON BY DEFAULT. `CLAUDE_PLUGIN_OPTION_MEMORY_AUTORECALL=false|0|no|off` disables the
+    whole hook; `CLAUDE_PLUGIN_OPTION_MEMORY_RECALL_INVITE=false` disables the invite.
 
-  - AGENT corpus only — PRIVACY BOUNDARY. It searches the agent-visible notes in
-    `~/.claude/projects/<slug>/memory/`. It MUST NOT search the PRIVATE user-mem
-    store (`…/memory/user-mem/`), which is deliberately agent-invisible: surfacing
-    a user memory into agent context would breach the user-mem privacy boundary.
-    `memgrep recall` walks a directory RECURSIVELY and has no exclude flag, so
-    pointing it at `memory/` WOULD descend into `user-mem/` and leak a private
-    note (verified). Instead we enumerate ONLY the top-level `*.md` files of
-    `memory/` and pass them to recall as explicit file arguments — recall takes
-    file paths verbatim and only walks DIRECTORIES, so the private subtree is
-    never traversed. The exclusion is structural, not a flag.
+  - Silent when there is nothing to recall: no memgrep binary, or no note in any scope.
+    The corpus check counts ONLY the top-level `*.md` files of the LOCAL memory dir, so
+    the PRIVATE user-mem store (`…/memory/user-mem/`) is never read (privacy boundary).
 
-  - Never blocks, never crashes. Cron `[janitor-…]` prompts and slash commands
-    (`/…`) are skipped (they are not user questions). Malformed stdin, a missing
-    memgrep binary, an empty corpus, a recall timeout, or ANY exception → the
-    hook silently no-ops (exit 0, empty stdout) so the user's turn always
-    proceeds. The injection is advisory; failure to recall is never fatal.
+  - Never blocks, never crashes. Cron `[janitor-…]` prompts, slash commands, harness
+    notifications and trivial prompts are skipped. Malformed stdin or ANY exception →
+    exit 0 with empty stdout, so the user's turn always proceeds.
 
-  - additionalContext is the ONLY channel used (the documented field that
-    reaches the model). On a genuine hit it carries the recalled notes + a short
-    recall INVITE; on a miss it carries the INVITE alone (TRDD-7B1THXTB); on an
-    EMPTY corpus nothing is emitted, so a no-corpus install stays silent.
-
-  - THE RECALL INVITE (TRDD-7B1THXTB). Auto-surfacing ranks the RAW prompt, which
-    can miss the note that matters (the motivating failure: macos-keychain.md [^2]
-    existed, was not surfaced for the go-live prompt, and the trap was re-hit).
-    So every non-trivial prompt ALSO gets a one-line invitation for the agent to
-    run its OWN `memgrep recall` with keywords IT derives — the hook never names
-    or suggests a specific memory (a future Rust hook may add programmatic
-    keyword extraction; this is deliberately just the nudge). Kept to one line
-    because it rides every prompt (token economy). Opt out separately with
-    `CLAUDE_PLUGIN_OPTION_MEMORY_RECALL_INVITE=false` (opting out of AUTORECALL
-    disables the whole hook, invite included).
+  - additionalContext is the ONLY channel used, and it carries only the constant invite
+    (from OUR code, never from corpus data, naming no memory).
 """
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess  # memgrep is invoked with a fixed argv (shell=False); no untrusted command string
+import subprocess  # git is invoked with a fixed argv (shell=False); no untrusted command string
 import sys
 from pathlib import Path
 
-# How many notes to inject, and how long to let recall run. Recall over a local
-# SQLite index is sub-second; the timeout only guards a pathological corpus so a
-# slow recall degrades to "no recall this turn" instead of stalling the prompt.
-_TOP = 3
+# How long the git lookup of the project root may run before the hook gives up.
 _TIMEOUT_S = 4.0
-# Hard cap on the injected text so a corpus of very long descriptions can't bloat
-# the agent context; recall prints one `path — description` line per note.
-_MAX_CHARS = 1200
 # Triviality guard (issue #45). Now that recall is ON by default it fires on every
 # user turn, so a sub-threshold prompt ("yes", "ok", "do it", "go", "push") — which
 # carries no recall signal — must NOT trigger a recall+injection, or it would add
@@ -213,124 +177,20 @@ def _user_memdir() -> Path:
 
     return memory_scopes.resolve_user_dir()
 
-def _today() -> str:
-    """Local calendar day, the HOOK-003 once-a-day key (a named seam so a test can move the date)."""
-    import time  # noqa: PLC0415 -- only reached on the timeout path
-
-    return time.strftime("%Y-%m-%d")
-
-
-def _recall(memgrep: str, query: str, note_paths: list[str], project_dir: str | None = None) -> str:
-    """Run `memgrep recall <query> <note-files…> --top N --use-index` and return
-    its stdout (the `path — description` lines) — or "" on any failure/timeout/
-    no-hit. `note_paths` are explicit top-level FILES (never the dir), so recall
-    never descends into the private user-mem subtree. Fixed argv, no shell.
-    """
-    argv = [
-        memgrep,
-        "recall",
-        query,
-        *note_paths,
-        "--top",
-        str(_TOP),
-        "--use-index",
-    ]
-    try:
-        # Fixed argv, shell=False: `memgrep` is a resolved binary path and the
-        # query/paths are positional args (never a shell string), so neither the
-        # user prompt nor the note paths can inject a command.
-        proc = subprocess.run(
-            argv,
-            input="",
-            capture_output=True,
-            text=True,
-            timeout=_TIMEOUT_S,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        # WHY (TRDD-QXG8SRVD, F13): a tripped limit used to degrade to "no recall" with no
-        # trace, so the feature could be dead on every prompt unnoticed. Recorded only on
-        # this branch, so the normal path does no extra I/O; any ledger fault is swallowed
-        # because a bookkeeping failure must never break the user prompt.
-        try:
-            import dedupe  # noqa: PLC0415 -- only on the timeout path
-            import findings_ledger  # noqa: PLC0415 -- only on the timeout path
-
-            # findings_ledger.record appends a row on EVERY call, so a recall that times out
-            # on every prompt would add one row per prompt; gate it to once per local day.
-            seen = findings_ledger.state_dir_for(project_dir) / "autorecall-hook003-seen.txt"
-            if dedupe.emit_once(seen, f"HOOK-003:{_today()}", "x"):
-                findings_ledger.record(
-                    sev="MEDIUM",
-                    code="HOOK-003",
-                    src="janitor:autorecall",
-                    msg=f"memgrep recall exceeded its {_TIMEOUT_S:g}s internal limit",
-                    project_dir=project_dir,
-                )
-        except Exception:  # noqa: BLE001 -- fail open, see WHY above
-            # why: the try holds imports and ledger writes; a bookkeeping failure must not break
-            # the prompt, so the catch stays broad. One fixed-text stderr line replaces the pass.
-            # why: with fd 2 closed sys.stderr is None, and print would write to stdout, the hook protocol
-            # channel; so the write is skipped then. A broken stream raises OSError or ValueError below.
-            try:
-                if sys.stderr is not None:
-                    print("[on-prompt-submit-autorecall] timeout ledger record failed", file=sys.stderr)
-            except (OSError, ValueError):
-                pass
-        return ""
-    except (OSError, ValueError):
-        return ""
-    if proc.returncode != 0:
-        return ""
-    return proc.stdout
-
-
 # The one-line recall INVITE (TRDD-7B1THXTB). Constant, from OUR code — never from
 # corpus data — and it names no memory: the agent decides itself whether to recall.
-# A few words only (owner, 2026-12-03): it rides every non-trivial prompt, so every
-# extra word is a standing per-turn tax; the command syntax lives in the recall rule.
-_INVITE = "[janitor-memory] Before acting, check memgrep for past errors."
+# Wording is the owner's own (2026-12-03), with the tool name spelled correctly; it
+# rides every non-trivial prompt, so keep it to this one line.
+_INVITE = (
+    "[janitor-memory] You are invited to proactively use memgrep to check the wikimem "
+    "for related memories to the actions you plan to do, in order to avoid REPEATING "
+    "the same mistakes did before."
+)
 
 
 def _invite_enabled(state) -> bool:
     """The invite's own opt-out (default ON), separate from AUTORECALL's."""
     return state.is_truthy_env("CLAUDE_PLUGIN_OPTION_MEMORY_RECALL_INVITE", default=True)
-
-
-def _format_context(recall_out: str) -> str | None:
-    """Turn recall's `path — description` lines into a compact additionalContext
-    block, or None when there are no usable lines. Caps total length so a few
-    very long descriptions cannot bloat the agent context.
-
-    F14 (wikimem audit 2026-07-07): every recall line is UNTRUSTED corpus data —
-    note descriptions, atom bodies, lesson text; a poisoned PROJECT-scope page
-    arrives via git from any contributor. Each line is stripped of invisible/
-    bidi unicode and bracket-defanged (`[` `]` → `⟦` `⟧`) BEFORE injection, so a
-    note cannot smuggle a marker-shaped or authority-shaped line (a fake
-    `[janitor-…]` marker, a forged `[user-mem #N — shared by the user]` header)
-    into the agent context on every matching prompt. The one legitimate `[…]`
-    header below is OURS and is added AFTER sanitization.
-    """
-    import security_helpers  # importable only after _load_libs put lib on sys.path
-    import state as state_mod
-
-    lines = [
-        state_mod.sanitize_for_drift_line(
-            security_helpers.strip_invisible_unicode(ln.rstrip())
-        )
-        for ln in recall_out.splitlines()
-        if ln.strip()
-    ]
-    lines = [ln for ln in lines if ln.strip()]
-    if not lines:
-        return None
-    body = "\n".join(lines)[:_MAX_CHARS]
-    return (
-        "[janitor-memory] Possibly-relevant notes from your memory corpus, as "
-        "`<date>  <id-or-path>  <description>` rows — the description is a TRIAGE "
-        "surface, not the answer. Run `memgrep recall <id-or-path>` on the one you "
-        "want to get its full body and lessons:\n" + body
-    )
 
 
 def main() -> int:
@@ -406,31 +266,17 @@ def main() -> int:
     if project_dir_mem is not None:
         note_paths.extend(_scope_pages(project_dir_mem))
     note_paths.extend(_scope_pages(_user_memdir()))
-    # De-duplicate while preserving most-specific-first order (a path could in
-    # principle appear via two roots if they overlap; keep the first occurrence).
-    seen_paths: set[str] = set()
-    deduped: list[str] = []
-    for pth in note_paths:
-        if pth not in seen_paths:
-            seen_paths.add(pth)
-            deduped.append(pth)
-    note_paths = deduped
-
     if not note_paths:
         # No notes in any scope (empty/absent corpora, or only the private
-        # user-mem store) → nothing the agent may recall.
+        # user-mem store) → nothing the agent may recall, so stay silent.
         return 0
 
-    recall_out = _recall(memgrep, stripped, note_paths, project_dir)
-    context = _format_context(recall_out)
-
-    # TRDD-7B1THXTB: the invite fires on hit AND miss — the miss is exactly the
-    # case that burned us (the right note existed but the raw-prompt ranking did
-    # not surface it). Only an EMPTY corpus (returned above) stays fully silent.
-    if _invite_enabled(state):
-        context = f"{context}\n{_INVITE}" if context is not None else _INVITE
-    if context is None:
+    # Owner, 2026-12-03: no automatic recall. Injecting the top-3 note rows on every
+    # prompt cost ~170-350 tokens per turn, re-billed on every later turn, so the hook
+    # now only INVITES the agent to recall by itself; the agent decides when.
+    if not _invite_enabled(state):
         return 0
+    context = _INVITE
 
     sys.stdout.write(
         json.dumps(
