@@ -1152,6 +1152,9 @@ def atomize_defect(text: str) -> str:
         return ""  # RAW buffer note — never an atomize candidate
     if any(memory_edit_verify._ATOM_MARKER_RE.match(ln) for ln in text.splitlines()):
         return ""  # >=1 marker → the skill skips it ("already atomized")
+    # Merge redirects carry no facts for either the scheduler or the candidate CLI.
+    if is_merge_tombstone(text):
+        return ""
     _fm, body = _split_page(text)
     # WHY (TRDD-BRW49ELM): the SessionStart-seeded empty overview stub carries prose lines, so
     # `_has_substantive_body` was true and the heartbeat dispatched a full agent run that
@@ -1432,7 +1435,7 @@ _RELOCATE_INERT_RE = re.compile(r"^\S+\s+.+?:\d+\s+\[lesson-uncited\].*INSIDE a 
 
 def enrich_pages(root: Path) -> list[tuple[str, str]]:
     """Pages under `root` whose RECALL SURFACE is too thin or duplicated, as
-    `(abs-path, slug)` — asked of `memgrep lint` itself, never re-derived here.
+    `(reported-path, slug)` — path spelling and findings come from `memgrep lint`.
 
     Same reasoning as `oversized_atom_pages`, and for the same reason it must not be
     re-litigated per chore: the thresholds AND the parsing live in Rust
@@ -1457,6 +1460,9 @@ def enrich_pages(root: Path) -> list[tuple[str, str]]:
     it is why the 1188-error backlog is drained by an EAGER batch run with
     `MEMGREP_BIN=<repo>/scripts/memgrep/target/release/memgrep`, and why this chore is the
     POST-install steady-state guard rather than the thing that drains.
+
+    Pure merge tombstones have no content to enrich and are excluded.
+    Unreadable rows stay eligible so inspection failures cannot suppress lint findings.
     """
     try:
         import user_mem_lib  # noqa: PLC0415 -- optional; a lib import must not break the gate
@@ -1474,10 +1480,21 @@ def enrich_pages(root: Path) -> list[tuple[str, str]]:
     except (OSError, subprocess.SubprocessError):
         return []
     out: list[tuple[str, str]] = []
+    tombstones: dict[Path, bool] = {}
     for ln in (proc.stdout or "").splitlines():
         m = _ENRICH_FINDING_RE.match(ln)
-        if m and m.group("slug") in _ENRICH_SLUGS:
-            out.append((m.group("path"), m.group("slug")))
+        if not m or m.group("slug") not in _ENRICH_SLUGS:
+            continue
+        reported_path = m.group("path")
+        # memgrep prints its walked path, relative to the linter's unchanged cwd, so do not prefix it again.
+        candidate_path = Path(reported_path)
+        if candidate_path not in tombstones:
+            try:
+                tombstones[candidate_path] = is_merge_tombstone(candidate_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeError):
+                tombstones[candidate_path] = False  # fail open: preserve uninspectable lint findings
+        if not tombstones[candidate_path]:
+            out.append((reported_path, m.group("slug")))
     return out
 
 

@@ -393,6 +393,15 @@ def _tombstone(d: Path, name: str) -> Path:
     )
     return p
 
+def test_atomize_ignores_merge_tombstone(tmp_path):
+    _tombstone(tmp_path, "gone.md")
+    assert not memory_content_precheck.atomize_has_work(tmp_path)
+    _curated(tmp_path, "live.md", tier="component")
+    assert memory_content_precheck.atomize_has_work(tmp_path)
+    code, out = _cli("--intervention", "atomize", "--scope", "LOCAL", "--root", str(tmp_path))
+    assert code == 0
+    assert out.splitlines() == ["live.md\tfree-prose"]
+
 
 def test_consolidate_never_lists_a_merged_away_tombstone(tmp_path):
     """A tombstone is no merge leaf: a live page of the same tier and type does not pair
@@ -442,3 +451,39 @@ def test_consolidate_has_work_is_false_for_a_live_page_beside_a_tombstone(tmp_pa
     _tombstone(tmp_path, "gone.md")
 
     assert memory_content_precheck.consolidate_has_work(tmp_path) is False
+
+
+
+def test_enrich_ignores_merge_tombstones_in_scheduler_and_cli(tmp_path, monkeypatch, capsys):
+    import types
+
+    monkeypatch.syspath_prepend(str(ROOT / "scripts"))
+    monkeypatch.chdir(tmp_path)
+    import memory_candidates_cli  # noqa: E402
+
+    root = Path("notes")
+    _tombstone(root, "gone.md")
+    _well_formed(root, "live.md")
+
+    class LintResult:
+        stdout = ""
+
+    monkeypatch.setitem(sys.modules, "user_mem_lib", types.SimpleNamespace(find_memgrep=lambda: "memgrep"))
+    monkeypatch.setattr(memory_content_precheck.subprocess, "run", lambda *args, **kwargs: LintResult())
+    monkeypatch.setattr(memory_refusals, "is_refused", lambda *a, **k: False)
+    LintResult.stdout = "WARN notes/gone.md:4 [atom-keywords-too-few] tombstone finding\n"
+    assert memory_content_precheck.enrich_has_work(root, scope="LOCAL") is False
+    LintResult.stdout = (
+        "WARN notes/gone.md:4 [atom-keywords-too-few] tombstone finding\n"
+        "WARN notes/live.md:4 [atom-keywords-too-few] live finding\n"
+    )
+
+    assert memory_content_precheck.enrich_pages(root) == [("notes/live.md", "atom-keywords-too-few")]
+    assert memory_content_precheck.enrich_has_work(root, scope="LOCAL") is True
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["memory_candidates_cli", "--intervention", "enrich", "--scope", "LOCAL", "--root", str(root), "--max-bytes", "0"],
+    )
+    assert memory_candidates_cli.main() == 0
+    assert capsys.readouterr().out == "live.md\tatom-keywords-too-few\n"
