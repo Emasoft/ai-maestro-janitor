@@ -4,7 +4,7 @@ title: split-mem-atom cannot divide an oversized atom written on one physical li
 column: testing
 status: tasked
 created: 2026-11-26T21:14:57+0100
-updated: 2026-12-03T17:31:17+0100
+updated: 2026-12-04T11:14:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -43,3 +43,7 @@ Observed 2026-11-26: the janitor-memory-split chore found no page over the 36000
 
 2026-12-03: live within-line split verified on ATOM-ULTP-36OV with a memgrep built from 28bb260 (commit b6a1c64f1). ATOM-7WAK-SH7M still refuses: its single body line ends in the [^1] anchor and no memgrep verb moves an anchor; card stays in testing. PATH memgrep is still the pre-fix 2026-11-16 build.
 2026-12-03 correction: checked myself — pre-split ATOM-ULTP-36OV had exactly 1 non-blank body line, so the live split exercised the within-line path; PATH memgrep reports 'memgrep 0.3.0 (e92f82c, 2026-11-16)' (pre-fix). The earlier 'no memgrep verb moves an anchor' came from the agent's report and is unverified: update-mem-atom rewrites an atom in place and may be able to place the [^1] anchor mid-line. NEXT: try that on ATOM-7WAK-SH7M (dry-run), then split it.
+
+## State
+
+- 2026-12-04T11:14:56+0100 SECOND LIVE FAILURE with the stale binary. The heartbeat's split marker of 11:09 dispatched the memory agent (PROJECT, dispatch 1796378955-c4bf0ed9). It ran split-mem-atom --at 'Channel rule:' on ATOM-YYOJ-3LA3 of bandit-sweep-and-exe-helper with the installed memgrep 0.3.0 (e92f82c, 2026-11-16, which predates fix 8dbcdd82): the dry run planned a split, the real write left the first atom EMPTY and put the whole body in new atom ATOM-GK67-6BP3. The agent repaired it with replace-mem-topic and update-mem-atom. Checked by the main session before commit 538989a7: first body, a space, second body equal the committed body exactly (400 + 1 + 2592 = 2993 characters); validate NONE; lint --no-fix shows 4 atom-oversized INFO on the page (3VL6-B376 2575, GK67-6BP3 2592, 7I1J-KSCF 2659, 7WAK-SH7M 1514). The page's own lesson 1 (ATOM-NNTO-1H22, 2026-12-03) records this same failure; the agent did not read it first. Cost: 263102 subagent tokens, 30 tool uses, 233 s. The agent filed GitHub issue 413 on this repository for it; by the facts above that issue describes a defect already fixed in source and not installed (no comment posted by the main session: GitHub posting waits for the owner). STOPGAP: a split-atom refusal was recorded for bandit-sweep-and-exe-helper.md (PROJECT, ledger under the volume spelling of the root) so the chore is not dispatched at this page again while its bytes are unchanged; split-atom records do not expire on a clock. CLEAR IT with scripts/memory_refusal_cli.py clear --intervention split-atom --scope PROJECT --root <PROJECT memory root> --page bandit-sweep-and-exe-helper.md once a memgrep containing 8dbcdd82 is installed. OPEN: no install was done (a cargo build under the load pause, and HEAD also carries the unreviewed 956309d6); other pages with a one-line oversized atom in USER or LOCAL scope are not covered by this record; the split skill has no check that the installed binary contains the fix; validate and lint do not flag an atom with an empty body.
