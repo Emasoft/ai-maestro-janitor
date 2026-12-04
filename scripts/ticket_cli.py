@@ -17,9 +17,10 @@ the injection boundary are enforced.
     ticket_cli.py start   T-7QK2M4XZ        # an agent claims it (open/dispatched → in_progress)
     ticket_cli.py close   T-7QK2M4XZ --status resolved --resolution "…" [--report PATH]
     ticket_cli.py close   T-7QK2M4XZ --status invalid  --resolution "…"   # PROVEN not a defect
-    ticket_cli.py close   T-7QK2M4XZ --status needs_human --resolution "…"  # real, but fix is elsewhere
+    ticket_cli.py close   T-7QK2M4XZ --status superseded --resolution "covered by T-…"  # a later ticket/fix covers it
+    ticket_cli.py close   T-7QK2M4XZ --status parked --resolution "…"  # real, but no software remedy; closed silently
     ticket_cli.py cancel  T-7QK2M4XZ [--why …]
-    ticket_cli.py retry   T-7QK2M4XZ        # re-open a needs_human/invalid ticket for another attempt
+    ticket_cli.py retry   T-7QK2M4XZ        # re-open an invalid/parked/superseded ticket for another attempt
     ticket_cli.py stats
 """
 
@@ -76,13 +77,17 @@ def main() -> int:
     p.add_argument("ticket")
     p.add_argument(
         "--status",
-        choices=[tickets.RESOLVED, tickets.INVALID, tickets.NEEDS_HUMAN, tickets.FAILED],
+        # needs_human stays PARSEABLE only so main() can refuse it with the retirement message (exit 2);
+        # metavar keeps it out of the usage/help text. TRDD-JM1U649N.
+        choices=[tickets.RESOLVED, tickets.INVALID, tickets.SUPERSEDED, tickets.PARKED, tickets.NEEDS_HUMAN, tickets.FAILED],
+        metavar="{resolved,invalid,superseded,parked,failed}",
         required=True,
         help=(
             "resolved = you FIXED it | invalid = you PROVED it is not a defect (terminal, "
-            "non-retrying; --resolution carries the proof) | needs_human = the finding is real but "
-            "you cannot fix it here (e.g. the fix is owned by another repo); terminal, non-retrying, "
-            "a human must act | failed = the attempt failed and the ticket is RE-QUEUED for another try"
+            "non-retrying; --resolution carries the proof) | superseded = a later ticket or fix already "
+            "covers it (--resolution names it) | parked = the finding is real but the janitor has no "
+            "software remedy; closed silently, never surfaced (--resolution states the missing remedy) | "
+            "failed = the attempt failed and the ticket is RE-QUEUED for another try"
         ),
     )
     p.add_argument("--resolution", default="")
@@ -203,6 +208,13 @@ def main() -> int:
         return 0
 
     if args.cmd == "close":
+        if args.status == tickets.NEEDS_HUMAN:
+            # TRDD-JM1U649N: refused BEFORE the ticket is loaded, so it can never be mutated.
+            print(
+                "needs_human is retired: close the ticket as resolved, invalid, superseded or parked (TRDD-JM1U649N)",
+                file=sys.stderr,
+            )
+            return 2
         t = _load_or_die(args.ticket)
         if args.report:
             t.reports.append(tickets._clean(args.report, 200))
@@ -224,17 +236,22 @@ def main() -> int:
             print(f"{t.id} invalid — closed, will NOT re-queue ({t.resolution})")
             print(f"  the same finding with unchanged evidence is now suppressed; `retry {t.id}` to re-examine")
             return 0
-        elif args.status == tickets.NEEDS_HUMAN:
-            # Reached directly, not via burning `max_attempts` retries (issue #213): the finding is
-            # real and correctly diagnosed, but the fix belongs elsewhere (e.g. another repo). This
-            # must NOT bump attempts — it is a terminal close, not a failed retry.
+        elif args.status in (tickets.SUPERSEDED, tickets.PARKED):
+            # TRDD-JM1U649N (owner order 2026-12-04): the machine verdicts that replaced needs_human. Terminal,
+            # non-retrying, archived to closed/. The resolution names the covering ticket (superseded) or the
+            # missing remedy (parked), so a later reader can re-check the verdict.
             if not args.resolution.strip():
-                print("REFUSED: --status needs_human requires --resolution (state why a human must act)")
+                print(f"REFUSED: --status {args.status} requires --resolution (state WHY)")
                 return 2
-            tickets.mark_needs_human(t, now=now, why=args.resolution)
+            t.status = args.status
+            t.resolution = tickets._clean(args.resolution, 200)
+            t.updated_at = now
             tickets.save(t)
-            print(f"{t.id} needs_human — closed, will NOT re-queue ({t.resolution})")
-            print(f"  `retry {t.id}` to re-open if this was mis-classified")
+            if t.status == tickets.PARKED:
+                # A parked finding is real but unfixable here: without a suppression its detector would re-open
+                # it every fire (open_ticket only bumps NON-archived tickets) and re-spend a dispatch. `retry` lifts it.
+                tickets.record_refusal(t, now=now)
+            print(f"{t.id} {t.status} — closed, will NOT re-queue ({t.resolution})")
             return 0
         else:
             tickets.mark_failed(t, now=now, backoff_s=int(tickets.config("TICKET_BACKOFF_S")), why=args.resolution)
@@ -261,7 +278,7 @@ def main() -> int:
 
     if args.cmd == "retry":
         t = _load_or_die(args.ticket)
-        was_invalid = t.status == tickets.INVALID
+        was_invalid = t.status in (tickets.INVALID, tickets.PARKED)
         t.status = tickets.OPEN
         t.attempts = 0
         t.not_before = 0
