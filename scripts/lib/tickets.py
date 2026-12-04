@@ -110,10 +110,17 @@ CANCELLED = "cancelled"
 # correctly disproved a finding put it straight back in the dispatch pool at a full subagent dispatch
 # per rung. An agent that proves a finding false must be able to say so ONCE and be believed.
 INVALID = "invalid"
+# TRDD-JM1U649N (owner order 2026-12-04: no janitor ticket may wait on a human; tickets end with a machine
+# verdict). SUPERSEDED = a later ticket/fix already covers this finding. PARKED = a REAL finding with no
+# software remedy reachable by the janitor; closed silently, never surfaced. Both are terminal for the
+# scheduler and archived to closed/. `needs_human` is retired as a CLI close status (callers of
+# mark_needs_human remain until a later increment).
+SUPERSEDED = "superseded"
+PARKED = "parked"
 
 DISPATCHABLE = {OPEN}
 IN_FLIGHT = {DISPATCHED, IN_PROGRESS}
-TERMINAL = {RESOLVED, CANCELLED, NEEDS_HUMAN, INVALID}
+TERMINAL = {RESOLVED, CANCELLED, NEEDS_HUMAN, INVALID, SUPERSEDED, PARKED}
 # TRDD-1AD5FF36: needs_human is terminal for the SCHEDULER (never dispatched) but must stay on the LIVE
 # board: archiving it hid it from load_all(), so the "NEEDS A HUMAN" reminder and `list` could never
 # see a ticket the janitor gave up on. Only the statuses nobody needs to act on are archived.
@@ -583,7 +590,7 @@ def refusal_for(dedupe_key: str, evidence: list[str] | None, state_dir: Path | N
     """The id of the ticket that disproved this exact finding, or `""` if it is not refused.
 
     Two conditions, both required: the dedupe key matches AND the evidence fingerprint is unchanged.
-    The archived ticket is then re-read and must STILL be `invalid` — a `retry` that un-archived it
+    The archived ticket is then re-read and must STILL be `invalid` or `parked` — a `retry` that un-archived it
     makes the index entry stale, and a stale entry must never suppress live work. A stale one is
     dropped on the spot so it cannot mislead twice.
     """
@@ -594,7 +601,8 @@ def refusal_for(dedupe_key: str, evidence: list[str] | None, state_dir: Path | N
         return ""  # the inputs changed ⇒ a NEW finding, not the refused one
     tid = entry.get("ticket", "")
     archived = load(tid, state_dir) if isinstance(tid, str) else None
-    if archived is None or archived.status != INVALID:
+    # TRDD-JM1U649N: `parked` (real, no reachable remedy) suppresses re-opening exactly like `invalid`, or its detector re-opens it every fire.
+    if archived is None or archived.status not in (INVALID, PARKED):
         clear_refusal(dedupe_key, state_dir)
         return ""
     return archived.id
@@ -650,7 +658,7 @@ def open_ticket(
         refused_by = refusal_for(key, evidence, state_dir)
         if refused_by:
             return None, (
-                f"refused: this finding was proven not to be a defect in {refused_by}, and its "
+                f"refused: this finding was proven not to be a defect (or parked: no reachable remedy) in {refused_by}, and its "
                 f"evidence is unchanged. `ticket_cli.py retry {refused_by}` to re-examine it."
             )
 
