@@ -29,7 +29,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-UBS_TIMEOUT_S = 600
+# Raised from 600 s: the old limit refused a legitimate single-file commit on a large clean file
+# (janitor issues #405, #412). Bounded on purpose — a timeout still REFUSES the commit (fail closed), it is never treated as a pass.
+UBS_TIMEOUT_S = 1200
 GIT_TIMEOUT_S = 60
 DETECTOR_RE = re.compile(r"detector (\w+):")
 NAME_RE = re.compile(r"\w+")

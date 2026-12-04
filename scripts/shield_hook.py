@@ -61,7 +61,9 @@ UPDATE_JANITOR = "claude plugin update ai-maestro-janitor@ai-maestro-plugins --s
 GIT_TIMEOUT_S = 60
 PRINT_ENTRIES = "--print-allow-entries"  # the engine's helper that prints a ready allow-list line
 ALLOW_FILE = ".janitor-secret-allow"  # the engine's allow-list, at the repository top, read from the index
-UBS_TIMEOUT_S = 300
+# Raised from 300 s: the old limit refused a legitimate single-file commit on a large clean file
+# (janitor issues #405, #412). Bounded on purpose — a timeout still REFUSES the commit (fail closed), it is never treated as a pass.
+UBS_TIMEOUT_S = 900
 LOCK_WAIT_S = 120
 ENGINE_NAME = "staged_secret_scan.py"  # scripts/lib: the janitor commit-time secret engine (TRDD-FNPDFZWU), run by the hook as is
 ENGINE_REL = "scripts/lib/" + ENGINE_NAME  # the engine the launcher runs, at the repository top
