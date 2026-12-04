@@ -4,7 +4,7 @@ title: memgrep migrate-mem-atom accepts a lesson id and builds a write that drop
 column: todo
 status: tasked
 created: 2026-12-04T06:59:51+0100
-updated: 2026-12-04T06:59:51+0100
+updated: 2026-12-04T07:14:36+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -27,3 +27,7 @@ Found 2026-12-04 by the main agent while deciding TRDD-2LQSWNHW. On scratch copi
 ## Approval log
 
 - 2026-12-04T06:59:51+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## State
+
+- 2026-12-04T07:14:35+0100 Test limits: the lesson-id run was not made on HEAD source (after 956309d6); it ran on installed e92f82c and clean build f3fa742. The control run (a real atom id, exit 0) ran only on the installed binary.
