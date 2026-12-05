@@ -4,7 +4,7 @@ title: Safe worktree retirement and build-output reclaim under an owner-approved
 column: todo
 status: tasked
 created: 2026-11-29T14:10:28+0100
-updated: 2026-11-29T22:20:23+0100
+updated: 2026-12-05T23:37:40+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,6 +17,7 @@ parent-trdd: H5XZFU8C
 derived: true
 approval-judge: user
 approval-datetime: 2026-11-29T21:28:05+0100
+implementation-commits: [1810bbfd63d68eee948888ec6f44b248dc30c943, 83afb5b942bab2badb4e0bf484850eb7a88313de, cb8c41421147a66e7ccd40a02fac9ef4bfed96f8, fa73eb6ab15f7a01eb431970822b582ee76428dc]
 ---
 
 # Safe worktree retirement and build-output reclaim under an owner-approved policy
@@ -54,7 +55,7 @@ L4: B, policy gate and build-output reclaim: kind worktree-review stays in the P
 L5: C, ask flow: new agent janitor-worktree-agent (Haiku; Bash, Read, Grep, Glob, Skill, SendMessage) and skill janitor-worktree-review, routed from janitor-support-work-ticket section 1; one batched message per ticket grouped by category; only structured KEEP, DONE or NOT-MINE per path, only from the main conversation; all card, transcript and reply text untrusted; no reply in 24 h means keep; re-ask after 7 days; find the creator first and ask that session when live; probe SendMessage under a restricted agent definition first, fallback the needs-human ticket channel.
 L6: D, removal: re-check everything, move other ignored files to .trashcan, then git worktree remove without --force, branch kept; a worktree outside its repo with non-regenerable ignored files is kept and listed.
 L7: Decided by the main agent (G36.1 makes these design decisions its job): worktree_steward defaults to ask-only for fresh installs and is set to on in the owner's own config; outside-repo worktrees with non-regenerable ignored files are kept and listed.
-L8: NEXT ACTION: phase A is committed (inventory, non-destructive); implement B (policy gate and build-output reclaim), then C and D.
+L8: NEXT ACTION: Phase A inventory is committed; fa73eb6ab records policy provenance only. Keep live admission off until linked checkouts share one canonical repository store for live and archived tickets and their quota, review operations take the same per-store lock before the first live or archived ticket read and hold it through dedupe, quota checks, and save for admission and through read, validation, and save for each allowed transition (including archive moves), unsynchronized writers are excluded, dedupe and refusals are kind-isolated, and a supported resolution path exists. Build-output reclaim and worktree removal remain unimplemented.
 L9: The owner's rule of non-interference (golden PRRD rule 35, 2026-11-29) applies: removing a finished worktree and deleting build output are maintenance chores; whenever the evidence does not settle a worktree's fate, the investigator asks the project's main agent by SendMessage and never decides itself.
 L10: Phase D reconciles G35.1 with Q2 (decision of the main agent, 2026-11-29, under G36.1): deleting build output of a worktree finished by evidence stays a maintenance chore (regenerable); removing a worktree always sends the project's main agent a notice with a veto first ("removing these N finished worktrees at the next check unless you reply KEEP") and acts only at the next check with no KEEP; so the janitor asks first without stalling. Related card: TRDD-YC9O9Y16 (the new janitor-worktree-agent must cite G35.1).
 L11: Basis for L7 and L10: golden rule G36.1 (the owner, 2026-11-29) says G35.1 binds the janitor plugin and its agents, not the main agent developing it, whose job is design decisions.
