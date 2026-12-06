@@ -4,7 +4,7 @@ title: Delete dead undetermined and drop branches left by the unconditional PR r
 column: todo
 status: tasked
 created: 2026-12-06T14:52:35+0100
-updated: 2026-12-06T14:54:52+0100
+updated: 2026-12-06T14:58:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -29,3 +29,7 @@ Derived from TRDD-I0GZS7XT after PRRD G39.1 made require_pull_request_tristate a
 ## Approval log
 
 - 2026-12-06T14:52:35+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Additional leftovers
+
+(4) scripts/guard/branch_protection_apply.py:364 else-branch pr_note "no pull_request rule (single-party repo — see require_pull_request_for)" can no longer run; delete it or replace the wording. (5) Rename tests test_standalone_omits_the_pull_request_rule to test_explicit_false_omits_the_pull_request_rule (the standalone concept is superseded).
