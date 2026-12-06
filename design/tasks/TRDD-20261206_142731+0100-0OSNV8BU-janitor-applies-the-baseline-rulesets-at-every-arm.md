@@ -1,10 +1,10 @@
 ---
 trdd-id: 0OSNV8BU
 title: Janitor applies the baseline rulesets at every arm
-column: dev
+column: ai_review
 status: tasked
 created: 2026-12-06T14:27:31+0100
-updated: 2026-12-06T20:51:50+0100
+updated: 2026-12-06T20:57:27+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -34,3 +34,4 @@ Derived from TRDD-I0GZS7XT (PRRD G40.1). On /janitor-arm and SessionStart re-plu
 ## Findings
 
 0fbffa910: a completed arm makes the guard due on the next heartbeat. A new session is asked to run janitor-arm when no heartbeat cron exists. Unchecked: a resumed session that keeps its session id gets no such request (on-session-start.py _cron_liveness_nudge), so whether it re-arms is not verified.
+Resolved: a resumed session is covered. In an armed install, on-session-start.py main asks for the full janitor-arm steps on source startup or resume, with no session id dedupe; only clear and compact skip it, because the live cron survives those. Takes effect only after the release (TRDD-TX003W3X).
