@@ -4,7 +4,7 @@ title: Janitor applies the baseline rulesets at every arm
 column: dev
 status: tasked
 created: 2026-12-06T14:27:31+0100
-updated: 2026-12-06T20:41:11+0100
+updated: 2026-12-06T20:51:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -20,6 +20,7 @@ approval-datetime: 2026-12-06T14:27:31+0100
 parent-trdd: I0GZS7XT
 relevant-rules: [39.1, 40.1]
 derived: true
+implementation-commits: [0fbffa910]
 ---
 
 # Janitor applies the baseline rulesets at every arm
@@ -29,3 +30,7 @@ Derived from TRDD-I0GZS7XT (PRRD G40.1). On /janitor-arm and SessionStart re-plu
 ## Approval log
 
 - 2026-12-06T14:27:31+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Findings
+
+0fbffa910: a completed arm makes the guard due on the next heartbeat. A new session is asked to run janitor-arm when no heartbeat cron exists. Unchecked: a resumed session that keeps its session id gets no such request (on-session-start.py _cron_liveness_nudge), so whether it re-arms is not verified.
