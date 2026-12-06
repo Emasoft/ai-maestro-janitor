@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: design
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-12-04T10:31:52+0100
+updated: 2026-12-07T00:35:43+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -63,6 +63,7 @@ USER, 2026-12-04 (verbatim): "why there are still tickets that needs human revie
 USER, 2026-12-04 (verbatim): "stop asking for a human to handle the tickets! i told you a hundreds time that you must solve the issues yourself with background agents!"
 USER, 2026-12-04 (verbatim): "do not let the janitor disturb the main claude agent of the various projects with its own issues! tickets are supposed to be problems relative to the infrsstructure and configuration of the janitor and of the harness itself, so not related to the projects (for projects related issues are handled by TRDDs, not by tickets) because tickets are handled in background by the janitor without disturbing the main agent. remove those directives in the janitor skills and rules about delegating to the main agent and only reporting the issues and opening the tickets. no, the issues must be reported to the main claude of a project only if they are project related issues, of that specific project claude is working on. but the issues relative to janitor chores, configurstions, harness, etc. must be solved by the janitor in a silent and non disturbing wsy! even if the system becomes unresponsive you must not tell that to the main claude, since it is not project related, but something that can be diagbosed by the janitor in background and (rarely) solved by the janitor background agents too. of course maintainance chores can also be solved via scripts to save tokens, so avoid using background agents if the issues can be solved by cheaper means."
 USER, 2026-12-04 (verbatim): "of course is up to you to decide if a tiket needs to spawn a background agent in a isolated worktree or not. but some things should be done quickly, like fixing security issues in the configuration files, redacting secrets leaks, blocking malicious attacks, etc. Those kind of urgent things must be solved fast so no worktree can be used."
+USER, 2026-12-07 (verbatim): "do as you think its best. but consider that you need to complete all TRDDs, especially those that will make all tickets solved by background subagents instead of the main agent." This card is therefore worked first.
 
 ## Design decisions 2026-11-27
 
@@ -75,6 +76,7 @@ USER, 2026-12-04 (verbatim): "of course is up to you to decide if a tiket needs 
 7. Ticket/TRDD boundary (owner orders above). The janitor stops minting TRDD cards from ledger findings (ledger-to-card writes tickets only). A main-agent problem becomes a ticket. The six ledger-made cards untracked in design/proposals/ become tickets, not TRDDs.
 8. Ticket/TRDD boundary for the open verb, decided by the owner orders (tickets to janitor background agents, TRDDs to the main agent, no overlap; wikimem and 3-pillars tool faults are janitor work). `ticket_cli.py open` accepts only HARNESS-domain kinds: faults in the janitor own tooling (wikimem/memgrep, trddgrep/prrdgrep/specgrep, janitor hooks, detectors, daemon). A PROJECT-domain kind is refused with a message that repo-code issues are TRDDs for the main agent. So open_ticket keeps its gate unchanged, and the earlier note that the /reports/ gitignore conflict would be the first ticket is withdrawn: it is repo config, so it becomes a main-agent TRDD.
 8a. Refinement of decision 8 (vetoable reading): `open` also refuses a HARNESS kind with dispatch=False, because a record-only ticket opened by an agent would never be worked. It accepts every dispatchable HARNESS kind, not only agent-reported-tool-fault, because faults a main agent meets in the janitor tooling map to those kinds (index-corruption for a broken memgrep index, state-corruption, daemon-crash-loop). Landed in 3b0fea1dd. Verified: the repair agent receives only the ticket id, and its agent file and the work-ticket skill treat ticket text as untrusted; _clean defangs [janitor-*] markers in title, detail and evidence.
+Measured 2026-12-07, bears on decision 1: the running daemon has PATH=/usr/bin:/bin:/usr/sbin:/sbin, while claude lives in ~/.local/bin, so a bare claude call from the daemon would not resolve. A heartbeat detector runs inside an armed session, already knows its project and holds ticket_dispatch_lock; default detector timeout is 120 s. The bg-session guard (6cfef2f4) is in the installed 3.11.1, so that release gate is met.
 
 ## Measurements and corrections 2026-11-27
 

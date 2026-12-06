@@ -4,7 +4,7 @@ title: Pre-push gate lets the owner push manually while agents still go through 
 column: dev
 status: tasked
 created: 2026-12-06T14:30:17+0100
-updated: 2026-12-06T21:18:56+0100
+updated: 2026-12-07T00:35:44+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -20,7 +20,7 @@ approval-datetime: 2026-12-06T14:30:17+0100
 parent-trdd: I0GZS7XT
 relevant-rules: [39.1, 40.1]
 derived: true
-implementation-commits: [b6e0d4c2a]
+implementation-commits: [b6e0d4c2a, 056c9cdc4]
 ---
 
 # Pre-push gate lets the owner push manually while agents still go through publish.py
@@ -52,3 +52,4 @@ Known gaps: clones without the hook, edits on the GitHub website or API, the own
 Open for the owner: G39.1 says pull requests are mandatory for everybody but the owner, while the decision above lets agents push directly on the owner's behalf. Rewriting the 434 existing tags would gate each commit.
 Progress: step 1 landed in b6e0d4c2a. NEXT, before step 3: the hook itself must refuse deleting a release tag or the default branch, also when sent together with a feature branch. Today a mixed push skips the gate (git-hooks/pre-push skips deletions without setting release_push), and a deletion sent alone is refused only by the orchestrator check that step 3 removes. Check first whether publish.py ever deletes a remote tag.
 Step 2 method is undecided: the advisor preferred refusing unless the pushed commit is checked out and clean; a temporary worktree does not block the owner on an agent's open edits but may rebuild the compiled parts each time. Measure the worktree gate's time and disk use first (45 GB free on 2026-12-06), at normal machine load.
+2026-12-07: step (a), refusing deletion of a tag or the default branch, landed in 056c9cdc4; publish.py was checked and only pushes refs. NEXT is gating the pushed commit (step 2); on hold while the project disk is nearly full (12 GB free), behind TRDD-JM1U649N.
