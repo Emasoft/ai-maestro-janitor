@@ -1,11 +1,11 @@
 ---
-prrd-version: 4.0
-updated: "2026-11-29T22:20:12+0100"
+prrd-version: 4.1
+updated: "2026-12-06T14:25:51+0100"
 project: ai-maestro-janitor
 project-id: ai-maestro-janitor
 canonical-source: design/requirements/PRRD.md
 mirrors: []
-require-pull-request: false
+require-pull-request: true
 ---
 
 # Project Requirements & Rules — ai-maestro-janitor
@@ -60,6 +60,10 @@ spec: `~/.claude/rules/prrd-design-rules.md`.
 - **G36.1** — Scope of G35 (owner, 2026-11-29, verbatim): "note that, to be clear, that non interference rule applies to the actual janitor plugin and its machinery/subagents/background-agents, not to you, the main agent that is developing the janitor plugin. you are the main agent, so by definition your job is to take design and development decisions!"
 - **G37.1** — The wikimem stores facts, not history (owner, 2026-11-29, verbatim): "note also that the wikimem is about facts, not about history. no matter how complex is the process that lead to the final design decision or code architecture or implementation, only the final result matters and should be recorded in the wikimem. the wikimem does not store history, but report the current facts about the project. the only thing that matters after a whole turn of development is the final state, not how such state was reached. The only historical data present in the wikimem pages must be the superseeded atoms. but those are only written when an existing fact recorded in one or more atoms is no more true and needs to be updated. The old version of the atom, the superseeded fact, is stored to track the changes that could make difficult to find the new items that replaced the old. So searching for an old and superseeded fact will still bring results, but those results will be recorded as superseeded atoms that are referenced by the new atom currently true. each superseeded atom version is appended, forming a sequence of versions, but those are references needed to find the new item if one search the old. Each superseeded atom is also accompanied by the lesson learned, a string that is not about the story of how such change happened, but only about the tevhnical reason behind the decision and the why of the new version being better than the old one (or the old one being no more valid due to changed circumstances). So when extracting memories from a turn, the mod must not extract the history, or the intermediate steps, but only the final state. Then the old one (if present) will become a superseeded atom and moved down as a reference note, along with the lesson learned explanation. If we attempted to record the history of every implementation or design choice, the wikimem will become too big very fast, and almost impossible to grep, since atoms representing historical events would surpass by 100x times the number of atoms memories representing the final state reached after all those steps."
 - **G38.2** — Every atom states a current fact and its reason, clarifying G37 (owner, 2026-11-29, verbatim): "one additional clarification: atoms must contain facts about the current state of the project and not the history about how such state was reached. but this does not exclude the reasons of the changes. every atom must report a fact about the state of the project, but it should be always accompanied by the reason why. the most common reason would end be of course "reason: user requirements". but if the decision that was behind the choice of that project property/element/state/attribute/module/rule/algorithm/etc. was not just the arbitrary decision of the user but a necessary consequence of some logical or technical or aesthetical constraint, then such reason should be explained and the explanation must be included in the atom text body as "reason: <explanation>"."
+- **G39.1** — GitHub branch rulesets, owner-only bypass — the owner's words of 2026-12-06, verbatim: "your rules for github repos have a big fault. it is ok that PR must be enforced, but now for me. pull request must be mandatory for everybody but me. i must still be able to push at any time and even rewrite git history." and "fix the skill and the ruleset". (TRDD-I0GZS7XT)
+- **G40.1** — GitHub branch rulesets, applied at arm and drift-checked — the owner's words of 2026-12-06, verbatim: "this should be applied automatically by the janitor every time it is armed, and checked regulary to ensure it is not changed. of course, special changes can be allowed if approved by the user, and a custom branch ruleset must be created that will become the one enforced and checked against the github sertings regulary by th janitor. make sure to update the janitor plugin and publish/install the new updated version. many repos still have unprotected mains." (TRDD-I0GZS7XT)
+- **G41.1** — Golden recording of these orders — the owner's words of 2026-12-06, verbatim: "add my last instructions to the golden requirements in the janitor prrd.md" (TRDD-I0GZS7XT)
+- **G42.1** — TRDDs for every order — the owner's words of 2026-12-06, verbatim: "and of course write all the required TRDDs (direct and derived)" (TRDD-I0GZS7XT)
 
 ## 🥈 SILVER — MANAGER-mutable (agents propose via COS)
 
