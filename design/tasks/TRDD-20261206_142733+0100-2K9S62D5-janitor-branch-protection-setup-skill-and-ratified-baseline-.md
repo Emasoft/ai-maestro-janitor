@@ -4,7 +4,7 @@ title: janitor-branch-protection-setup skill and ratified-baseline reference mat
 column: ai_review
 status: tasked
 created: 2026-12-06T14:27:33+0100
-updated: 2026-12-06T15:00:02+0100
+updated: 2026-12-06T20:43:55+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: docs
@@ -30,3 +30,7 @@ Derived from TRDD-I0GZS7XT (PRRD G39.1). Fix SKILL.md (still says required_appro
 ## Approval log
 
 - 2026-12-06T14:27:33+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Review findings
+
+Review of 244f6365b: the review count, PR rule and owner bypass text are done. Still missing from SKILL.md and ratified-baseline.md: apply at arm, drift check, and the approved custom ruleset path. Write that text when TRDD-0OSNV8BU, TRDD-UJB1F8NR and TRDD-RC62XH9T land. Also stale and older than the commit: "two-ruleset baseline", "PATCHed" (the code uses PUT), and the empty required_status_checks wording.

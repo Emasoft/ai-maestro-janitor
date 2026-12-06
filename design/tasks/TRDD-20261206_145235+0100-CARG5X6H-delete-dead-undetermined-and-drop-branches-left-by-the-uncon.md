@@ -4,7 +4,7 @@ title: Delete dead undetermined and drop branches left by the unconditional PR r
 column: todo
 status: tasked
 created: 2026-12-06T14:52:35+0100
-updated: 2026-12-06T14:58:47+0100
+updated: 2026-12-06T20:43:55+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -33,3 +33,4 @@ Derived from TRDD-I0GZS7XT after PRRD G39.1 made require_pull_request_tristate a
 ## Additional leftovers
 
 (4) scripts/guard/branch_protection_apply.py:364 else-branch pr_note "no pull_request rule (single-party repo — see require_pull_request_for)" can no longer run; delete it or replace the wording. (5) Rename tests test_standalone_omits_the_pull_request_rule to test_explicit_false_omits_the_pull_request_rule (the standalone concept is superseded).
+(6) From the review of 244f6365b: scripts/lib/github_config_audit.py RepoFacts.pr_review_expected still defaults to False, pinned by a test, so hand-built facts are compared against a payload without the pull_request rule. No live repo is affected because the gatherer always passes True. Decide whether the default should follow G39.1. (7) Comments in github_config_audit.py and in tests/test_branch_protection_guard.py still state the conditional PR rule as current.
