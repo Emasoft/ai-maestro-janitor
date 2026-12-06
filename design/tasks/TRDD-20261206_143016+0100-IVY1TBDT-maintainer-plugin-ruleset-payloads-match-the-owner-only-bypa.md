@@ -4,7 +4,7 @@ title: Maintainer plugin ruleset payloads match the owner-only bypass baseline
 column: todo
 status: tasked
 created: 2026-12-06T14:30:16+0100
-updated: 2026-12-06T14:31:32+0100
+updated: 2026-12-06T14:54:51+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,6 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:30:16+0100
 parent-trdd: I0GZS7XT
 relevant-rules: [39.1, 40.1]
+derived: true
 ---
 
 # Maintainer plugin ruleset payloads match the owner-only bypass baseline

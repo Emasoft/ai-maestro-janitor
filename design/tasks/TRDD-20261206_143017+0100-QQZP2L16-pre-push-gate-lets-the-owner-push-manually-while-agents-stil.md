@@ -4,7 +4,7 @@ title: Pre-push gate lets the owner push manually while agents still go through 
 column: todo
 status: tasked
 created: 2026-12-06T14:30:17+0100
-updated: 2026-12-06T14:31:33+0100
+updated: 2026-12-06T14:54:51+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,6 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:30:17+0100
 parent-trdd: I0GZS7XT
 relevant-rules: [39.1, 40.1]
+derived: true
 ---
 
 # Pre-push gate lets the owner push manually while agents still go through publish.py

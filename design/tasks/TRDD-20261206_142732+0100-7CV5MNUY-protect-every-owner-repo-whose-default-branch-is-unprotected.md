@@ -4,7 +4,7 @@ title: Protect every owner repo whose default branch is unprotected
 column: todo
 status: tasked
 created: 2026-12-06T14:27:32+0100
-updated: 2026-12-06T14:31:34+0100
+updated: 2026-12-06T14:54:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -19,6 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:27:32+0100
 parent-trdd: I0GZS7XT
 relevant-rules: [39.1, 40.1]
+derived: true
 ---
 
 # Protect every owner repo whose default branch is unprotected

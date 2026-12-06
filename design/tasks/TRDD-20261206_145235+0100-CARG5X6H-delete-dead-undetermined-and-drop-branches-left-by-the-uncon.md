@@ -4,7 +4,7 @@ title: Delete dead undetermined and drop branches left by the unconditional PR r
 column: todo
 status: tasked
 created: 2026-12-06T14:52:35+0100
-updated: 2026-12-06T14:52:35+0100
+updated: 2026-12-06T14:54:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -18,6 +18,8 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:52:35+0100
 parent-trdd: I0GZS7XT
+relevant-rules: [39.1, 40.1]
+derived: true
 ---
 
 # Delete dead undetermined and drop branches left by the unconditional PR rule

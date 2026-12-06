@@ -4,7 +4,7 @@ title: Baseline rulesets require a pull request from everyone except the owner, 
 column: todo
 status: tasked
 created: 2026-12-06T14:19:43+0100
-updated: 2026-12-06T14:37:42+0100
+updated: 2026-12-06T14:54:24+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,7 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:19:43+0100
 relevant-rules: [39.1, 40.1]
-eht: [VJUIIOQ3, 0OSNV8BU, UJB1F8NR, 7CV5MNUY, RC62XH9T, 2K9S62D5, TX003W3X, LVUMOMO3, IVY1TBDT, QQZP2L16]
+eht: [VJUIIOQ3, 0OSNV8BU, UJB1F8NR, 7CV5MNUY, RC62XH9T, 2K9S62D5, TX003W3X, LVUMOMO3, IVY1TBDT, QQZP2L16, CARG5X6H]
 ---
 
 # Baseline rulesets require a pull request from everyone except the owner, who keeps direct push and history rewrite
