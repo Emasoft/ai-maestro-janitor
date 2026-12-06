@@ -15,6 +15,8 @@ The counterpart to `arm_prepare.py`. It records what was actually armed:
                                 of spending a CronList round-trip to find it (the call this whole
                                 TRDD exists to remove)
   - clears `heartbeat-renew-seen.txt` — the renew-marker dedupe, stale the moment we re-arm
+  - clears `last-run-guard-branch-protection.ts` — so the ruleset guard is due on the next
+                                heartbeat (TRDD-0OSNV8BU)
   - `armed.flag` (machine-global) — records the persistent "armed" claim (TRDD-TUIBWHT7) that
                                 SessionStart reads to decide whether to re-plumb the next
                                 session's cron silently, instead of nagging the user again
@@ -57,6 +59,13 @@ def record(state_dir: Path, *, cron: str, cron_id: str, now: int) -> None:
     state.atomic_write(state_dir / "heartbeat-cron-id.txt", cron_id)
     try:
         (state_dir / "heartbeat-renew-seen.txt").unlink()
+    except OSError:
+        pass
+    # PRRD G40.1: every arm checks the enforced GitHub rulesets. Dropping the guard's cadence stamp
+    # makes the next heartbeat run it, instead of waiting out the 6 h left by the previous session.
+    # Not applied here: the guard calls the GitHub API, and arming must stay fast (TRDD-0OSNV8BU).
+    try:
+        (state_dir / "last-run-guard-branch-protection.ts").unlink()
     except OSError:
         pass
     # The persistent, machine-global "armed forever" claim (TRDD-TUIBWHT7) — recorded HERE,

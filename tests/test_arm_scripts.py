@@ -70,7 +70,9 @@ def _run(script: Path, project: Path, *args: str) -> tuple[int, dict[str, str], 
         # without ever touching the real fleet state.
         "JANITOR_GLOBAL_STATE_DIR": str(project / "gs"),
     }
-    proc = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, env=env, cwd=project)
+    proc = subprocess.run(
+        [sys.executable, str(script), *args], capture_output=True, text=True, env=env, cwd=project, timeout=60
+    )
     kv = {}
     for line in proc.stdout.splitlines():
         if "=" in line:
@@ -101,6 +103,7 @@ def _prepare_with_cron_env(project: Path, cron: str) -> tuple[int, dict[str, str
         text=True,
         env=env,
         cwd=project,
+        timeout=60,
     )
     kv = {}
     for line in proc.stdout.splitlines():
@@ -373,6 +376,31 @@ def test_record_writes_the_persistent_armed_flag(project: Path) -> None:
     assert armed_flag.is_file(), "arm_record must persist the machine-global armed claim"
 
 
+def test_record_makes_the_ruleset_guard_due_on_the_next_fire(project: Path) -> None:
+    """TRDD-0OSNV8BU: a completed arm clears the guard cadence stamp, so the next heartbeat
+    runs the ruleset guard instead of waiting out the 6 h left by the last session."""
+    _sd(project).mkdir(parents=True)
+    stamp = _sd(project) / "last-run-guard-branch-protection.ts"
+    stamp.write_text("123", encoding="utf-8")
+
+    rc, _, _ = _run(RECORD, project, "--cron", "*/15 * * * *", "--id", "1d703364")
+
+    assert rc == 0
+    assert not stamp.exists()
+
+
+def test_a_refused_record_leaves_the_ruleset_guard_stamp(project: Path) -> None:
+    """A refused record stores nothing, so it must not make the guard due either."""
+    _sd(project).mkdir(parents=True)
+    stamp = _sd(project) / "last-run-guard-branch-protection.ts"
+    stamp.write_text("123", encoding="utf-8")
+
+    rc, _, _ = _run(RECORD, project, "--cron", "*/15 * * * *", "--id", "bad id!")
+
+    assert rc == 2
+    assert stamp.exists()
+
+
 def test_record_clears_the_stale_renew_dedupe(project: Path) -> None:
     """The renew-marker dedupe is about the cron we just replaced. Carried across an arm it would
     suppress the NEXT genuine renew, stranding the heartbeat on a tier nobody wants."""
@@ -467,6 +495,7 @@ def test_restricted_mode_refuses_the_arm_instead_of_promising_a_heartbeat(projec
         text=True,
         env=env,
         cwd=project,
+        timeout=60,
     )
     assert proc.returncode != 0, "a refusal must be non-zero, or the skill arms anyway"
     assert "scope=refused" in proc.stdout, "must reuse the STOP contract the skill already honors"
