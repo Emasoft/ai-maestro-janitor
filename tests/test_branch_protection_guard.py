@@ -230,13 +230,11 @@ def test_pr_checks_omits_the_checks_rule_when_no_contexts(project_env: Path) -> 
 
 
 def test_standalone_omits_the_pull_request_rule(project_env: Path) -> None:
-    """STANDALONE (outside the ai-maestro harness): NO pull_request rule, so the owner pushes
-    to the default branch directly.
-
-    USER Tier-3 ruling 2026-08-13. Outside the harness the same agent writes the code and
-    reviews it, so a PR is addressed to its own author — it reviews nothing and only blocks
-    the merge, which is how a repo ends up with feature branches it can open but never merge.
-    A PR is a hand-off to a SECOND party; standalone there is no second party.
+    """The builder omits the pull_request rule ONLY when called with an explicit
+    `require_pull_request=False`; no applier does so since PRRD G39.1 (TRDD-I0GZS7XT) made the
+    PR mandatory for everyone but the owner. History: USER Tier-3 ruling 2026-08-13 omitted it
+    on solo repos because a PR addressed to its own author reviews nothing; that conditional
+    is superseded, the builder argument is kept for explicit callers.
     """
     _ = project_env
     import branch_protection_lib as bpl  # type: ignore[import-not-found]
@@ -252,41 +250,70 @@ def test_standalone_omits_the_pull_request_rule(project_env: Path) -> None:
 def test_require_pull_request_for_covers_the_governance_cases(
     project_env: Path, monkeypatch
 ) -> None:
-    """USER ruling 2026-08-13, amended 2026-08-22 (TRDD-R4XC8MV1).
-
-    The repo's own PRRD wins; else a foreign repo → PR (a real second party); else no PR
-    (a PR to yourself reviews nothing). The harness/standalone branch is GONE — it keyed on
-    the calling process, not the repo.
+    """PRRD G39.1 (TRDD-I0GZS7XT), USER ruling 2026-12-06: a PR is mandatory for everybody
+    but the owner. The 2026-08-13 / 2026-08-22 conditional ladder (own repo -> no PR, stated
+    false -> no PR, unknown login -> no PR) is SUPERSEDED: every case answers True. The owner
+    exemption is the admin-role always-bypass on the rulesets, not an omitted rule.
     """
     _ = project_env
     import branch_protection_lib as bpl  # type: ignore[import-not-found]
     import cross_project_issue as cpi  # type: ignore[import-not-found]
 
     monkeypatch.setattr(cpi, "gh_login", lambda: "Emasoft")
-    # Governance UNSTATED for every slug below — pin the fallback ladder on its own.
     monkeypatch.setattr(bpl, "prrd_pull_request_requirement", lambda _s: None)
 
-    assert bpl.require_pull_request_for("Emasoft/ai-maestro-janitor") is False, (
-        "own repo, governance unstated, must push directly — a PR to yourself is the deadlock"
-    )
-    assert bpl.require_pull_request_for("someone-else/their-repo") is True, (
-        "a repo owned by another party is a real hand-off"
-    )
-    # Unknown login must NOT be read as 'foreign' — failing open toward the workflow is the
-    # whole point; demanding a PR we cannot justify is the disaster this ruling ends.
-    monkeypatch.setattr(cpi, "gh_login", lambda: "")
-    assert bpl.require_pull_request_for("someone-else/their-repo") is False
-
-    # A STATED requirement is authoritative and overrides both fallbacks, in both directions.
-    monkeypatch.setattr(cpi, "gh_login", lambda: "Emasoft")
-    monkeypatch.setattr(bpl, "prrd_pull_request_requirement", lambda _s: True)
     assert bpl.require_pull_request_for("Emasoft/ai-maestro-janitor") is True, (
-        "a project that states it wants PR review gets it, even on its owner's own repo"
+        "own repo, governance unstated: PR is mandatory for everybody, the owner bypasses"
     )
-    monkeypatch.setattr(bpl, "prrd_pull_request_requirement", lambda _s: False)
-    assert bpl.require_pull_request_for("someone-else/their-repo") is False, (
-        "an explicit 'false' beats the foreign-owner default — the repo answers for itself"
+    assert bpl.require_pull_request_for("someone-else/their-repo") is True
+    assert bpl.require_pull_request_for(None) is True
+    assert bpl.require_pull_request_default() is True
+    # An unknown login no longer matters: the answer does not depend on it.
+    monkeypatch.setattr(cpi, "gh_login", lambda: "")
+    assert bpl.require_pull_request_for("someone-else/their-repo") is True
+    # A stated PRRD value, in either direction, no longer changes the answer.
+    for stated in (True, False):
+        monkeypatch.setattr(bpl, "prrd_pull_request_requirement", lambda _s, _v=stated: _v)
+        assert bpl.require_pull_request_for("Emasoft/ai-maestro-janitor") is True
+        assert bpl.require_pull_request_for("someone-else/their-repo") is True
+    # Tri-state sibling: always True, never None.
+    for slug in (None, "", "Emasoft/ai-maestro-janitor", "someone-else/their-repo"):
+        assert bpl.require_pull_request_tristate(slug) is True
+
+
+def test_owner_repo_with_prrd_false_still_gets_the_pull_request_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PRRD G39.1 (TRDD-I0GZS7XT): a REAL PRRD file stating `require-pull-request: false` is
+    read as False by the (now informational) reader, yet the slug path used by the appliers
+    still yields the `pull_request` rule, with zero required approvals and the admin
+    always-bypass on every ruleset."""
+    import branch_protection_lib as bpl  # type: ignore[import-not-found]
+    import state as st  # type: ignore[import-not-found]
+
+    root = tmp_path / "My-Repo"
+    (root / "design" / "requirements").mkdir(parents=True)
+    (root / "design" / "requirements" / "PRRD.md").write_text(
+        "---\nrequire-pull-request: false\n---\nbody\n", encoding="utf-8"
     )
+    monkeypatch.setattr(st, "project_root", lambda *a, **k: root)
+    # Precondition: the PRRD really is read as False, so the assertions below can fail.
+    assert bpl.prrd_pull_request_requirement("o/my-repo") is False
+
+    want_pr = bpl.require_pull_request_for("o/my-repo")
+    assert want_pr is True
+    payloads = bpl.baseline_ruleset_payloads("main", [{"context": "ci"}], require_pull_request=want_pr)
+    rules = {r["type"]: r for r in payloads[1]["rules"]}
+    assert "pull_request" in rules
+    assert rules["pull_request"]["parameters"]["required_approving_review_count"] == 0
+    for p in payloads:
+        assert any(
+            a["actor_type"] == "RepositoryRole" and a["bypass_mode"] == "always"
+            for a in p["bypass_actors"]
+        )
+    # The builder default path (no explicit argument) also emits it, whatever the PRRD says.
+    default_rules = bpl.baseline_ruleset_payloads("main", [{"context": "ci"}])[1]["rules"]
+    assert "pull_request" in {r["type"] for r in default_rules}
 
 
 def test_require_pull_request_is_independent_of_the_calling_process(
@@ -1295,11 +1322,11 @@ def test_detect_repo_slug_falls_back_to_the_git_remote(tmp_path: Path) -> None:
     import subprocess
 
     import branch_protection_lib as bpl  # type: ignore[import-not-found]
-    subprocess.run([exe("git"), "init", "-q", "."], cwd=tmp_path, check=True)
+    subprocess.run([exe("git"), "init", "-q", "."], cwd=tmp_path, check=True, timeout=30)
     subprocess.run(
         [exe("git"), "remote", "add", "origin",
          "https://github.com/Emasoft/ai-maestro-janitor.git"],
-        cwd=tmp_path, check=True,
+        cwd=tmp_path, check=True, timeout=30,
     )
     assert not (tmp_path / ".claude-plugin" / "plugin.json").exists()
     assert bpl.detect_repo_slug(tmp_path) == "Emasoft/ai-maestro-janitor"
@@ -1311,11 +1338,11 @@ def test_detect_repo_slug_fallback_accepts_an_ssh_remote(tmp_path: Path) -> None
     import subprocess
 
     import branch_protection_lib as bpl  # type: ignore[import-not-found]
-    subprocess.run([exe("git"), "init", "-q", "."], cwd=tmp_path, check=True)
+    subprocess.run([exe("git"), "init", "-q", "."], cwd=tmp_path, check=True, timeout=30)
     subprocess.run(
         [exe("git"), "remote", "add", "origin",
          "git@github.com:Emasoft/ai-maestro-janitor.git"],
-        cwd=tmp_path, check=True,
+        cwd=tmp_path, check=True, timeout=30,
     )
     assert bpl.detect_repo_slug(tmp_path) == "Emasoft/ai-maestro-janitor"
 
@@ -1328,11 +1355,11 @@ def test_detect_repo_slug_manifest_WINS_over_a_divergent_remote(project_env: Pat
 
     import branch_protection_lib as bpl  # type: ignore[import-not-found]
     _make_plugin_manifest(project_env, "https://github.com/Emasoft/ai-maestro-janitor")
-    subprocess.run([exe("git"), "init", "-q", "."], cwd=project_env, check=True)
+    subprocess.run([exe("git"), "init", "-q", "."], cwd=project_env, check=True, timeout=30)
     subprocess.run(
         [exe("git"), "remote", "add", "origin",
          "https://github.com/someone-else/a-fork.git"],
-        cwd=project_env, check=True,
+        cwd=project_env, check=True, timeout=30,
     )
     assert bpl.detect_repo_slug(project_env) == "Emasoft/ai-maestro-janitor"
 
@@ -1347,12 +1374,12 @@ def test_apply_RAISES_when_a_github_repo_cannot_be_named(project_env: Path) -> N
 
     import branch_protection_lib as bpl  # type: ignore[import-not-found]
     gh = _make_gh_stub(project_env)
-    subprocess.run([exe("git"), "init", "-q", "."], cwd=project_env, check=True)
+    subprocess.run([exe("git"), "init", "-q", "."], cwd=project_env, check=True, timeout=30)
     # A URL git accepts and `detect_repo_slug` cannot parse — the ONLY interesting case now that
     # the remote fallback exists. A well-formed remote would simply resolve.
     subprocess.run(
         [exe("git"), "remote", "add", "origin", "https://github.com/not-a-valid-slug"],
-        cwd=project_env, check=True,
+        cwd=project_env, check=True, timeout=30,
     )
     assert bpl.detect_repo_slug(project_env) is None, "fixture must be unresolvable"
 

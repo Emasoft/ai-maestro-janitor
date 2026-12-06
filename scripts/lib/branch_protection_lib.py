@@ -226,88 +226,45 @@ def prrd_pull_request_requirement(slug: str | None) -> bool | None:
 
 
 def require_pull_request_for(slug: str | None = None) -> bool:
-    """Should the baseline demand a PULL REQUEST for this repo? PR only when a party OTHER
-    than the author reviews it. USER governance ruling, 2026-08-13, amended 2026-08-22.
+    """Should the baseline demand a PULL REQUEST for this repo? ALWAYS True.
 
-    Resolved in this order:
+    PRRD G39.1 (TRDD-I0GZS7XT), USER ruling 2026-12-06, verbatim: "pull request must be
+    mandatory for everybody but me. i must still be able to push at any time and even
+    rewrite git history."
 
-    1. **The repo's own PRRD `require-pull-request:` field** — authoritative, ends the
-       decision. USER ruling 2026-08-22 (TRDD-R4XC8MV1): each project owns its governance
-       under its own public `design/`, so the repo answers for itself and every applier
-       reads the same answer.
+    This SUPERSEDES the conditional rule of 2026-08-13 / 2026-08-22 (TRDD-R4XC8MV1), which
+    omitted the `pull_request` rule on the owner's own repos. The repo is no longer asked
+    whether it wants a PR, and neither is the login: every repo gets the rule. The owner
+    exemption does NOT come from omitting the rule, it comes from the RepositoryRole 5
+    (admin) `bypass_mode: always` actor that is already on all three baseline rulesets, so
+    the owner still pushes, force-pushes and rewrites history directly while every other
+    actor must go through a pull request.
 
-    2. **A repo owned by SOMEONE ELSE** → True. Collaborating on another owner's project
-       means the PR is a genuine request to a genuine second party. (Push would be refused
-       anyway; the ruleset should not pretend otherwise.)
+    `required_approving_review_count` stays 0, so the self-approval deadlock of 2026-08-13
+    ("eternally stuck with dozens of feature branches it can open but never merge") does not
+    return: a PR from a non-owner needs no approver, it only has to exist.
 
-    3. **Otherwise False** — your own repo, governance unstated. The same agent writes the
-       code and reviews it, so a PR is addressed to its own author: it reviews nothing,
-       gates nothing, and is the direct cause of a repo sitting "eternally stuck with dozens
-       of feature branches it can open but never merge" (USER, 2026-08-13).
-
-    **The `harness_backend.backend()` branch was REMOVED, and that removal is the fix.** It
-    returned True whenever the CALLING PROCESS ran inside the ai-maestro harness — a property
-    of the caller, not of the repo. So the janitor standalone computed "no PR" and the hub
-    inside the harness computed "PR" for the SAME repo, and the two appliers flip-flopped its
-    ruleset; 15 of 22 fleet repos were measured carrying a `pull_request` rule none of them
-    should have under the 2026-08-13 ruling. Harness governance did not go away — it moved to
-    where it can be read consistently: a harness-managed project sets
-    `require-pull-request: true` in its own PRRD and every applier obeys it.
-
-    Fail-open toward the WORKFLOW: an unstated requirement or an unknown login returns False.
-    A wrongly-DEMANDED PR silently halts all merging (the disaster this ruling exists to end);
-    a wrongly-omitted one only means a solo owner pushes to their own default branch, which
-    is what they would do anyway.
+    `slug` is kept for signature compatibility. The PRRD reader
+    `prrd_pull_request_requirement` is kept too but is now INFORMATIONAL only: a PRRD
+    `require-pull-request: false` can no longer drop the rule.
     """
-    stated = prrd_pull_request_requirement(slug)
-    if stated is not None:
-        return stated
-    if not slug:
-        return False
-    try:
-        import cross_project_issue as cpi  # noqa: PLC0415 -- local, same reason
-
-        login = cpi.gh_login()
-        # Unknown login → False, per the fail-open note above: we must not demand a PR on a
-        # repo we merely FAILED to confirm is ours.
-        return bool(login) and not cpi.is_owned_by(slug, login)
-    except Exception:  # noqa: BLE001
-        return False
+    return True
 
 def require_pull_request_tristate(slug: str | None) -> bool | None:
-    """Does this repo require a pull request: True, False, or None when that CANNOT be determined.
+    """Does this repo require a pull request: ALWAYS True (never None).
 
-    A tri-state sibling of `require_pull_request_for`, which stays untouched because it is
-    deliberately fail-open (unknown login or any error -> False, so a baseline never DEMANDS a
-    PR it cannot justify). A caller that must not ACT on a guess — the fleet detector deciding
-    whether to drop a finding — needs the third answer, and the bool cannot give it
-    (TRDD-6L7OEJ8C: False meant both "stated false" and "could not tell", so a finding could be
-    dropped on a failed lookup). That is also why the bool is not built on this one: for a slug
-    whose PRRD is unreadable the bool still resolves by ownership, this returns None.
-
-    1. the repo's own PRRD states it -> that answer;
-    2. the PRRD cannot be read from here (slug is not this checkout) -> None;
-    3. the PRRD was read but states nothing: someone else's repo -> True, own repo -> False;
-       unknown login or any error -> None.
+    PRRD G39.1 (TRDD-I0GZS7XT), USER ruling 2026-12-06: a pull request is mandatory for
+    everybody but the owner, so the answer no longer depends on the PRRD, the repo owner or
+    the gh login, and there is no "cannot be determined" case left. The tri-state signature
+    is kept so existing callers (the fleet detector) need no change. The owner exemption is
+    the admin RepositoryRole always-bypass on every ruleset, not an omitted rule.
     """
-    if not slug or _local_prrd_text(slug) is None:
-        return None
-    stated = prrd_pull_request_requirement(slug)
-    if stated is not None:
-        return stated
-    try:
-        import cross_project_issue as cpi  # noqa: PLC0415 -- local, same reason as above
-
-        login = cpi.gh_login()
-        if not login:
-            return None
-        return not cpi.is_owned_by(slug, login)
-    except Exception:  # noqa: BLE001 -- an error is "undetermined", never a verdict
-        return None
+    return True
 
 
 def require_pull_request_default() -> bool:
-    """Back-compat shim for callers with no repo slug — harness-only decision."""
+    """Back-compat shim for callers with no repo slug. Always True since PRRD G39.1
+    (TRDD-I0GZS7XT): a PR is mandatory for everybody but the owner."""
     return require_pull_request_for(None)
 
 
@@ -426,12 +383,15 @@ def baseline_ruleset_payloads(
         # The checks rule is APPENDED BELOW only when `checks` is non-empty — GitHub
         # 422s an empty required_status_checks array and fails the whole write.
         #
-        # The pull_request rule below is emitted ONLY when `want_pr` (see
-        # `require_pull_request_default`). Standalone, the author and the reviewer are the
-        # same agent, so a PR is addressed to its own author — it reviews nothing and only
-        # blocks the merge. CI still runs on push, and history-protect still forbids deletion
-        # and history rewrite for every non-owner, so dropping the PR rule costs no real
-        # protection; it removes a hand-off to a party that does not exist.
+        # The pull_request rule below is emitted whenever `want_pr` is true, and
+        # `require_pull_request_default` is now ALWAYS true (PRRD G39.1, TRDD-I0GZS7XT, USER
+        # ruling 2026-12-06: "pull request must be mandatory for everybody but me. i must
+        # still be able to push at any time and even rewrite git history."). This
+        # SUPERSEDES the 2026-08-13 / 2026-08-22 rule that omitted it on the owner's own repos.
+        # The owner exemption is the admin RepositoryRole `bypass_mode: always` actor above,
+        # not an omitted rule: the owner still pushes, force-pushes and rewrites history
+        # directly; every other actor needs a pull request. Only an explicit
+        # `require_pull_request=False` argument omits the rule, and no applier passes it.
         "rules": [],
     }
     if want_pr:

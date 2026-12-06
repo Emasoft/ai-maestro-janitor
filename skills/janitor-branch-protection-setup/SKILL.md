@@ -25,10 +25,15 @@ plugin), `target: branch`, `enforcement: active`:
      merge). `/janitor-github-config-fix` REMOVES this rule from any repo
      still carrying it (an older baseline version added it).
 2. **`baseline-pr-and-checks`** — `bypass_actors: [{actor_id: 5,
-   actor_type: RepositoryRole, bypass_mode: always}]` (the repo-admin
-   role gets an always-bypass so a solo admin is not locked out of their
-   own repo by the self-approval requirement)
-   * `pull_request` with `required_approving_review_count: 1`,
+   actor_type: RepositoryRole, bypass_mode: always}]`. PRRD G39.1
+   (TRDD-I0GZS7XT), USER ruling 2026-12-06: "pull request must be mandatory
+   for everybody but me. i must still be able to push at any time and even
+   rewrite git history." So a pull request is mandatory for everyone EXCEPT
+   the owner (admin role always-bypass): the owner may push, force-push and
+   rewrite history directly. The rule is emitted on every repo, whatever
+   the PRRD `require-pull-request:` says.
+   * `pull_request` with `required_approving_review_count: 0` (GitHub
+     forbids self-approval, so `1` deadlocked every solo repo),
      `dismiss_stale_reviews_on_push: true`,
      `require_code_owner_review: false`,
      `require_last_push_approval: false`,

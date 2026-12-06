@@ -349,8 +349,8 @@ def main() -> int:
     # copy of a payload drifts the moment the payload changes: it read "pull_request 1-approval"
     # long after the ratified count became 0 (USER Tier-3 ruling 2026-08-13 — GitHub forbids
     # self-approval, so 1 was unsatisfiable on a solo-owner repo), and it claimed the rule
-    # unconditionally even though `require_pull_request_for` omits it on most repos. An operator
-    # reading the audit log would have believed a review gate that is not there.
+    # unconditionally, while the builder omitted it on some repos (the superseded conditional).
+    # The rule is now always added (PRRD G39.1); the owner bypasses it via repository role 5.
     pr_rules = {
         r["type"]: r.get("parameters", {})
         for p in payloads

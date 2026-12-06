@@ -191,9 +191,9 @@ def _with_origin(tmp_path: Path, slug: str) -> Path:
     """Give the tmp project a GitHub origin, so the detector can recognise itself in the fleet."""
     proj = tmp_path / "proj"
     proj.mkdir(parents=True, exist_ok=True)
-    subprocess.run([exe("git"), "init", "-q"], cwd=proj, check=True)
+    subprocess.run([exe("git"), "init", "-q"], cwd=proj, check=True, timeout=30)
     subprocess.run(
-        [exe("git"), "remote", "add", "origin", f"https://github.com/{slug}.git"], cwd=proj, check=True
+        [exe("git"), "remote", "add", "origin", f"https://github.com/{slug}.git"], cwd=proj, check=True, timeout=30
     )
     return proj
 
@@ -345,16 +345,16 @@ def _prrd(tmp_path: Path, value: str) -> None:
 _NO_PR = {"code": "NO_PR_REVIEW", "detail": "d"}
 
 
-def test_no_pr_review_is_dropped_when_the_repos_own_prrd_says_false(tmp_path: Path) -> None:
-    """Behaviour 1: a newer server audit flags NO_PR_REVIEW on this repo, whose PRRD says false:
-    no line and no proposal (the 2026-10-07 false GHCFG-001 ticket)."""
+def test_no_pr_review_is_raised_even_when_the_repos_own_prrd_says_false(tmp_path: Path) -> None:
+    """Behaviour 1 (PRRD G39.1 supersedes the 2026-10-07 drop): a PR is mandatory for every repo
+    (the owner bypasses via the admin role), so a NO_PR_REVIEW finding on this repo is raised and
+    proposed even where its PRRD says require-pull-request: false."""
     _with_origin(tmp_path, "o/proj")
     _prrd(tmp_path, "false")
     r = _run(tmp_path, [], age_s=3600, server=[{"slug": "o/proj", **_NO_PR}])
     assert r.returncode == 0, r.stderr
-    assert r.stdout == ""
-    assert _proposals(tmp_path) == []
-
+    assert "GHCFG-001" in r.stdout
+    assert len(_proposals(tmp_path)) == 1
 
 def test_no_pr_review_is_still_raised_when_the_repos_own_prrd_says_true(tmp_path: Path) -> None:
     """Behaviour 1, other side: the same finding with the PRRD saying true still surfaces and proposes."""
@@ -367,36 +367,47 @@ def test_no_pr_review_is_still_raised_when_the_repos_own_prrd_says_true(tmp_path
 
 
 
-def test_an_undetermined_requirement_keeps_an_advisory_and_never_proposes(tmp_path: Path) -> None:
-    """Behaviour 2: this repo's PRRD cannot be read from here (slug does not match the checkout),
-    so the finding stays as an advisory marked undetermined, with NO proposal and NO approval or
-    fix command, and the one line tells the agent the OWNER settles it, not to edit the PRRD."""
-    _with_origin(tmp_path, "o/notmine")
-    r = _run(tmp_path, [], age_s=3600, server=[{"slug": "o/notmine", **_NO_PR}])
-    assert r.returncode == 0, r.stderr
-    assert "undetermined" in r.stdout
-    assert "OWNER settles it" in r.stdout and "do not edit the PRRD" in r.stdout
-    assert "/janitor-" not in r.stdout
-    assert len(r.stdout.strip().splitlines()) == 1
-    assert "GHCFG-001" not in r.stdout
-    assert "/janitor-support-open-ticket" not in r.stdout
-    assert "janitor-github-config-fix" not in r.stdout
-    assert _proposals(tmp_path) == []
+def test_apply_pr_requirement_still_handles_a_stubbed_undetermined_or_false_verdict(tmp_path, monkeypatch) -> None:
+    """Unit test, NOT end to end: require_pull_request_tristate now always answers True (PRRD
+    G39.1), so the filter drop and undetermined branches are unreachable in a real run and are
+    pinned here by stubbing the verdict: None -> removed from the confirmed set and reported
+    as undetermined; False -> dropped; True -> kept. Follow-up: delete those dead branches."""
+    mod = _stage(tmp_path, monkeypatch)
+    finding = {"code": "NO_PR_REVIEW", "slug": "o/x", "detail": "d"}
+    for verdict, kept, dropped, undetermined in (
+        (None, [], 0, {"o/x"}),
+        (False, [], 1, set()),
+        (True, [finding], 0, set()),
+    ):
+        monkeypatch.setattr(mod.bpl, "require_pull_request_tristate", lambda _s, _v=verdict: _v)
+        out, n_dropped, undet = mod._apply_pr_requirement({"findings": [finding]})
+        assert out["findings"] == kept and n_dropped == dropped and undet == undetermined
 
 
-def test_other_repos_are_filtered_but_never_printed_and_the_drop_count_goes_to_the_log(tmp_path: Path) -> None:
-    """Behaviour 3: the filter runs over every slug; only the CURRENT repo may produce output; the
-    number dropped is logged, never printed."""
+def test_the_real_tristate_predicate_is_always_true(tmp_path, monkeypatch) -> None:
+    """PRRD G39.1: with no stub the predicate is True, so a real run keeps every NO_PR_REVIEW."""
+    mod = _stage(tmp_path, monkeypatch)
+    assert mod.bpl.require_pull_request_tristate("o/x") is True
+    finding = {"code": "NO_PR_REVIEW", "slug": "o/x", "detail": "d"}
+    out, n_dropped, undet = mod._apply_pr_requirement({"findings": [finding]})
+    assert out["findings"] == [finding] and n_dropped == 0 and undet == set()
+
+
+def test_other_repos_never_print_and_nothing_is_dropped_now_that_a_pr_is_always_required(tmp_path: Path) -> None:
+    """Behaviour 3 (PRRD G39.1): only the CURRENT repo may produce output, never another slug; and
+    since a PR is mandatory for every repo (owner bypasses via the admin role) no NO_PR_REVIEW
+    finding is dropped any more, even where this repo PRRD says false."""
     _with_origin(tmp_path, "o/proj")
     _prrd(tmp_path, "false")
     r = _run(
         tmp_path, [], age_s=3600,
         server=[{"slug": "o/proj", **_NO_PR}, {"slug": "o/elsewhere", **_NO_PR}],
     )
-    assert r.stdout == ""
+    assert "GHCFG-001" in r.stdout
     assert "elsewhere" not in r.stdout + r.stderr
-    log = (tmp_path / "proj" / ".janitor" / "logs" / "fleet-github-config.log").read_text(encoding="utf-8")
-    assert "dropped 1 NO_PR_REVIEW" in log
+    log_file = tmp_path / "proj" / ".janitor" / "logs" / "fleet-github-config.log"
+    log = log_file.read_text(encoding="utf-8") if log_file.exists() else ""
+    assert "dropped" not in log
     assert "elsewhere" not in log
 
 

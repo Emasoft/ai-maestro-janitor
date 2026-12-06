@@ -61,7 +61,9 @@ there.
 
 ### 2. `baseline-pr-and-checks`
 
-The repo-admin `RepositoryRole` (`actor_id: 5`) gets an `always` bypass.
+The repo-admin `RepositoryRole` (`actor_id: 5`) gets an `always` bypass. The
+`pull_request` rule applies to every repo and every non-owner actor (PRRD G39.1,
+TRDD-I0GZS7XT); the owner may still push and rewrite history directly.
 
 ```json
 {
@@ -78,7 +80,7 @@ The repo-admin `RepositoryRole` (`actor_id: 5`) gets an `always` bypass.
     {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 1,
+        "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": true,
         "require_code_owner_review": false,
         "require_last_push_approval": false,
@@ -148,13 +150,21 @@ value and for signature symmetry; the emitted `include` is ALWAYS
 
 ## Why the admin bypass on baseline-pr-and-checks
 
-A solo admin on their own repo would be locked out by
-`required_approving_review_count: 1` — they cannot approve their own PR,
-and there is no second reviewer. Granting the repo-admin role an
-`always` bypass on the PR/checks ruleset keeps the self-merge path open
-for a one-person repo while still enforcing the PR flow for everyone
-else. `baseline-history-protect` and `baseline-tag-protect` also grant
-the repo-admin role an `always` bypass, per USER Tier-3 ruling 2026-08-13
+PRRD G39.1 (TRDD-I0GZS7XT), USER ruling 2026-12-06: "pull request must be
+mandatory for everybody but me. i must still be able to push at any time
+and even rewrite git history." So the `pull_request` rule is emitted on
+EVERY repo (the 2026-08-13 / 2026-08-22 conditional that omitted it on
+owner repos is superseded), and the owner exemption is the repo-admin
+`RepositoryRole` (`actor_id: 5`) `always` bypass on all three rulesets:
+the owner pushes, force-pushes and rewrites history directly, every other
+actor must go through a pull request.
+
+`required_approving_review_count` is `0`, not `1`: GitHub forbids
+self-approval, so `1` left every solo-owner branch unmergeable (the
+2026-08-13 deadlock). With `0` a non-owner PR needs no approver, it only
+has to exist, and CI plus resolved review threads still gate the merge.
+`baseline-history-protect` and `baseline-tag-protect` also grant the
+repo-admin role an `always` bypass, per USER Tier-3 ruling 2026-08-13
 (history) and 2026-08-27 (tags) — the owner must be able to rewrite
 history and repoint release tags on their own repo.
 

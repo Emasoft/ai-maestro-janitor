@@ -416,14 +416,15 @@ def test_staleness_line_withholds_without_implying_clean() -> None:
     assert "/janitor-github-config-fix" in line
 
 
-# ---- NO_PR_REVIEW honours the builder's conditional-PR ruling (janitor#283) ----
+# ---- NO_PR_REVIEW: PR rule is unconditional (PRRD G39.1; owner keeps admin bypass) (janitor#283) ----
 
 def test_no_pr_review_is_silent_where_the_builder_omits_the_rule() -> None:
-    """THE janitor#283 fixture: a solo-owned standalone repo (pr_review_expected=False,
-    the gatherer's resolution of require_pull_request_for) with no pull_request rule is
-    BASELINED CORRECTLY by our own builder — flagging it contradicts the SSOT, and the
-    fix path would re-impose the rule the USER's 2026-08-13 ruling removed. This test
-    FAILS on the pre-fix classifier (which emitted the finding unconditionally)."""
+    """THE janitor#283 fixture: a repo whose facts carry pr_review_expected=False (the
+    classifier is pure; the gatherer now resolves require_pull_request_for to True for every
+    repo since PRRD G39.1 / TRDD-I0GZS7XT, so False only arises from an explicit fact) with
+    no pull_request rule is BASELINED CORRECTLY by the builder when told to omit the rule —
+    flagging it contradicts the SSOT. This test FAILS on the pre-fix classifier (which
+    emitted the finding unconditionally)."""
     facts = RepoFacts(
         slug="o/r", admin=True, default_branch="main",
         rulesets=[_branch_rs("deletion", "non_fast_forward"), _tag_rs()],
