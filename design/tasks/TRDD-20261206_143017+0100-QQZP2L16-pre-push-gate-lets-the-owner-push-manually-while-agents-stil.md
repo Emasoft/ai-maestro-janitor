@@ -1,10 +1,10 @@
 ---
 trdd-id: QQZP2L16
 title: Pre-push gate lets the owner push manually while agents still go through publish.py
-column: todo
+column: dev
 status: tasked
 created: 2026-12-06T14:30:17+0100
-updated: 2026-12-06T20:40:26+0100
+updated: 2026-12-06T21:06:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -37,3 +37,15 @@ Derived from TRDD-I0GZS7XT (PRRD G39.1: owner must be able to push at any time a
 ## Owner decision
 
 Owner, 2026-12-06, verbatim, answering how the pre-push hook should let the owner through: "what are you talking about??? this is a mod! mods can directly intervene even on non-interactive terminals! just consult the mods-expert-development agent! About the rest, my agents are using my account so they must be allowed to push. it is intended to, since they act on my behalf. just let them push. but they still have to respect the publish.py --gate, because no plugin can be published without being validated and checked to be 100% secure. no plugin must ever reach github without the publish.py --gate getting the cpv plugin validation (only warnings are allowed)! this is why the publish.py is enforced by the push hook!"
+
+## Plan 2026-12-06
+
+Outcome: owner and agents may push from this checkout; every content push must pass publish.py --gate with CPV (warnings allowed). The mods expert found no mod is needed: a mod sees only commands Claude runs, so the git hook stays the enforcing layer.
+1. Gate blocks every non-zero CPV exit. It passes codes 5 and above today, including 124 (CPV aborted unfinished). In the pinned CPV v5.23.1, warnings alone exit 0.
+2. Gate checks the commit being pushed, not the working tree. Preferred: a temporary worktree of that commit, because a clean-tree rule would refuse the owner whenever an agent has edits open. Prove the gate passes there first.
+3. Remove the check that only publish.py may start a push, and let an unchanged version through so history can be rewritten. First check what relies on a version bump (marketplace notify, auto-update, integrity pin).
+4. Feature branches run the full gate. Branch deletion skips it. Deleting a release tag or the default branch keeps today's refusal until the owner says otherwise.
+5. The Bash guard refuses git push --no-verify and core.hooksPath changes run by Claude.
+6. Update CLAUDE.md, the publish-pipeline memory page and this card's title.
+Known gaps: clones without the hook, edits on the GitHub website or API, the owner's own --no-verify. CPV's publish.py template carries the same refusal for other plugins and needs its own issue.
+Open for the owner: G39.1 says pull requests are mandatory for everybody but the owner, while the decision above lets agents push directly on the owner's behalf. Rewriting the 434 existing tags would gate each commit.
