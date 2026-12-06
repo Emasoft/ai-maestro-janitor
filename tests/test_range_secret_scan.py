@@ -328,6 +328,41 @@ def test_real_pre_push_hook_does_not_range_scan_a_ref_deletion(box: Box, tmp_pat
     _no_value(out)
 
 
+def _hook_on(box: Box, refs: str):
+    """Run the real hook on hand-written ref lines (TRDD-QQZP2L16: no push leaves, and no release gate is linked in the scratch repo)."""
+    import subprocess
+
+    return subprocess.run(
+        [str(box.hooks / "pre-push"), "origin", "file:///unused"], input=refs, cwd=box.repo, capture_output=True, text=True, check=False,
+        timeout=120, env={**os.environ, "HOME": str(box.fakehome), "TMPDIR": str(box.tmp)},
+    )
+
+def test_real_pre_push_hook_refuses_deleting_a_tag_or_the_default_branch(box: Box, tmp_path: Path) -> None:
+    """Deleting a tag, main, master or origin's default branch is refused, alone and mixed with a clean feature branch on either side."""
+    _push_box(box, tmp_path)
+    sha = _commit(box, "a.md", "one\n")
+    zero = "0" * 40
+    box.git("update-ref", "refs/remotes/origin/trunk", sha)
+    box.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+    feature = f"refs/heads/feature {sha} refs/heads/feature {zero}\n"
+    for ref in ("refs/tags/v1.0.0", "refs/heads/main", "refs/heads/master", "refs/heads/trunk"):
+        gone = f"(delete) {zero} {ref} {sha}\n"
+        for refs in (gone, feature + gone, gone + feature):
+            r = _hook_on(box, refs)
+            assert r.returncode == 1 and f"would delete {ref}" in r.stderr, (refs, r.stdout + r.stderr)
+
+def test_real_pre_push_hook_allows_deleting_a_feature_branch_beside_a_push(box: Box, tmp_path: Path) -> None:
+    """A feature-branch deletion sent with a clean feature push still goes through: the refusal covers release refs only."""
+    remote = _push_box(box, tmp_path)
+    _commit(box, "a.md", "one\n")
+    box.git("push", "-q", "origin", "main:refs/heads/seed", "main:refs/heads/old", "--no-verify")
+    box.git("checkout", "-q", "-b", "feature")
+    _commit(box, "f.md", "clean\n", "feature work")
+    r = box.git("push", "origin", "feature", ":refs/heads/old", check=False)
+    assert r.returncode == 0, r.stdout + r.stderr
+    refs = _remote_refs(box, remote)
+    assert "refs/heads/feature" in refs and "refs/heads/old" not in refs
+
 def test_shipped_pre_push_hook_runs_the_range_scan_before_every_gate() -> None:
     """git-hooks/pre-push scans every pushed ref with --range before trufflehog and the release gate, with stdin closed for the scan."""
     text = (REPO / "git-hooks" / "pre-push").read_text(encoding="utf-8")

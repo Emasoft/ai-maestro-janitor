@@ -135,6 +135,22 @@ scan_failed=0
 # run it in a subshell and lose release_push / saw_feature / scan_failed.
 pushed_refs="$(cat)"
 
+# TRDD-QQZP2L16 — deleting a tag or the default branch is refused here, in its own pass over EVERY ref line. The loops
+# below skip deletions, so one sent together with a feature branch never reached the release gate at all. A deletion
+# holds no commit the gate could validate, so there is nothing to run: refuse it. Other branch deletions are unaffected.
+while read -r localref localsha remoteref remotesha; do
+    [ -z "$localref" ] && continue
+    [ "$localsha" = "$ZERO" ] || continue
+    case "$remoteref" in
+        refs/tags/*|refs/heads/main|refs/heads/master|"refs/heads/${default_branch:-main}")
+            echo "BLOCKED: this push would delete $remoteref on the remote; nothing was pushed." >&2
+            exit 1
+            ;;
+    esac
+done <<REFS
+$pushed_refs
+REFS
+
 # TRDD-FNPDFZWU increment 2 — range secret scan of every commit each pushed ref would add. A commit made by
 # cherry-pick, rebase, `commit --no-verify`, a fast-forward merge or `am` never ran the commit-time hooks, so
 # this is the last point before the commits leave the machine. A blocked or cannot-run scan blocks the push.
