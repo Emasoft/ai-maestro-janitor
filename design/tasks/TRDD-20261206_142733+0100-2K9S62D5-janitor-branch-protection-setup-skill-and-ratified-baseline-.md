@@ -1,10 +1,10 @@
 ---
 trdd-id: 2K9S62D5
 title: janitor-branch-protection-setup skill and ratified-baseline reference match the owner-only bypass
-column: todo
+column: ai_review
 status: tasked
 created: 2026-12-06T14:27:33+0100
-updated: 2026-12-06T14:54:50+0100
+updated: 2026-12-06T15:00:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: docs
@@ -20,6 +20,7 @@ approval-datetime: 2026-12-06T14:27:33+0100
 parent-trdd: I0GZS7XT
 relevant-rules: [39.1, 40.1]
 derived: true
+implementation-commits: [244f6365b]
 ---
 
 # janitor-branch-protection-setup skill and ratified-baseline reference match the owner-only bypass
