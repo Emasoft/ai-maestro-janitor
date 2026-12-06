@@ -1,10 +1,10 @@
 ---
 trdd-id: 0OSNV8BU
 title: Janitor applies the baseline rulesets at every arm
-column: todo
+column: dev
 status: tasked
 created: 2026-12-06T14:27:31+0100
-updated: 2026-12-06T14:54:49+0100
+updated: 2026-12-06T20:41:11+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
