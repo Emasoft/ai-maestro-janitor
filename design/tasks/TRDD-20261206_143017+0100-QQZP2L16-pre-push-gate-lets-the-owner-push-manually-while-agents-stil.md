@@ -4,7 +4,7 @@ title: Pre-push gate lets the owner push manually while agents still go through 
 column: todo
 status: tasked
 created: 2026-12-06T14:30:17+0100
-updated: 2026-12-06T14:30:17+0100
+updated: 2026-12-06T14:31:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:30:17+0100
 parent-trdd: I0GZS7XT
+relevant-rules: [39.1, 40.1]
 ---
 
 # Pre-push gate lets the owner push manually while agents still go through publish.py
@@ -27,3 +28,7 @@ Derived from TRDD-I0GZS7XT (PRRD G39.1: owner must be able to push at any time a
 ## Approval log
 
 - 2026-12-06T14:30:17+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Description
+
+2026-12-06: an environment variable (CLAUDECODE) cannot separate owner from agent; an agent can unset it. Candidate signal: an interactive TTY confirmation an agent cannot supply. Owner decision pending.

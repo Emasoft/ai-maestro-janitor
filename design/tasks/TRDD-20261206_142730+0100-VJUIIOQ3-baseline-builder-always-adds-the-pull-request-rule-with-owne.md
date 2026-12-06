@@ -4,7 +4,7 @@ title: Baseline builder always adds the pull_request rule with owner admin bypas
 column: todo
 status: tasked
 created: 2026-12-06T14:27:30+0100
-updated: 2026-12-06T14:27:30+0100
+updated: 2026-12-06T14:31:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:27:30+0100
 parent-trdd: I0GZS7XT
+relevant-rules: [39.1, 40.1]
 ---
 
 # Baseline builder always adds the pull_request rule with owner admin bypass

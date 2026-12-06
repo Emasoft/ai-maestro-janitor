@@ -4,7 +4,7 @@ title: User-approved custom branch ruleset becomes the enforced baseline
 column: todo
 status: tasked
 created: 2026-12-06T14:27:32+0100
-updated: 2026-12-06T14:27:32+0100
+updated: 2026-12-06T14:31:31+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-06T14:27:32+0100
 parent-trdd: I0GZS7XT
+relevant-rules: [39.1, 40.1]
 ---
 
 # User-approved custom branch ruleset becomes the enforced baseline
