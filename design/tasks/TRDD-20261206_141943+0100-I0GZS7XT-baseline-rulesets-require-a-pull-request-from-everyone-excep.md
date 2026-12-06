@@ -4,7 +4,7 @@ title: Baseline rulesets require a pull request from everyone except the owner, 
 column: todo
 status: tasked
 created: 2026-12-06T14:19:43+0100
-updated: 2026-12-06T14:31:34+0100
+updated: 2026-12-06T14:37:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -45,3 +45,4 @@ Planned change: baseline-pr-and-checks always carries the pull_request rule (req
 2026-12-06: PRRD 9ae9fc958 set require-pull-request: true, which takes effect at the next apply; no apply on any repo until the investigation reports and workflows pushing with GITHUB_TOKEN are checked. Bypass is by admin role, not person.
 2026-12-06 investigation (reports_dev/sonnet-worker/20261206_142822+0100-owner-push-block.md): janitor checkout pre-push hook blocks owner manual default-branch, tag and delete pushes. Fleet: 110 active repos, 53 with no ruleset and no classic protection, 3 unreadable (403). 4 repos carry baseline-tag-protect with no bypass (agent-identity, ai-maestro, claude-plugin, code-auditor-agent); unbrowse-local blocks all tag writes. Every branch ruleset already lets the owner bypass. The maintainer plugin is a second applier with a conflicting shape. Janitor workflows do not push to the default branch.
 2026-12-06: gates split. Server-side apply on this repo waits for the builder change (VJUIIOQ3) and maintainer alignment (IVY1TBDT), not for the pre-push decision (QQZP2L16). No janitor workflow pushes to the default branch.
+2026-12-06 ~14:35: the heartbeat guard (guard_mode_enabled true) applied baseline-pr-and-checks on Emasoft/ai-maestro-janitor because PRRD require-pull-request: true was committed. Live read: rules required_status_checks + pull_request(approvals 0), bypass RepositoryRole 5 always, current_user_can_bypass always. The earlier line saying the server apply waits for VJUIIOQ3 and IVY1TBDT no longer holds for this repo. Correction: the workflow check found no git push by search; four workflows were not read in full at that time.
