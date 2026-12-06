@@ -1275,10 +1275,14 @@ def _gate_validate(root: Path) -> int:
          "--with", "pyyaml",
          "cpv-remote-validate", "plugin", ".", "--strict"],
         root, timeout=_CPV_TIMEOUT_SEC)
-    # Exit codes: 0=pass, 1=CRITICAL, 2=MAJOR, 3=MINOR, 4=NIT, 5+=WARNING
-    if ve != 0 and ve < 5:
+    # WHY any non-zero blocks (TRDD-QQZP2L16): the validator exits 0 when it finds only
+    # warnings, and 1-4 for CRITICAL, MAJOR, MINOR, NIT. Any other code means it gave no
+    # verdict (124 is its own 30-minute abort, negative is a signal), so nothing was proven.
+    # This used to let 5 and above through as "warnings".
+    if ve != 0:
         labels = {1: "CRITICAL", 2: "MAJOR", 3: "MINOR", 4: "NIT"}
-        cprint(f"  {RED}BLOCKED: {labels.get(ve, f'exit {ve}')} issues found{NC}")
+        reason = f"{labels[ve]} issues found" if ve in labels else f"the validator gave no verdict (exit {ve})"
+        cprint(f"  {RED}BLOCKED: {reason}{NC}")
         return 1
     if skipped:
         cprint(f"  {RED}{_CPV_SKIPPED_BLOCKED_MSG}{NC}")
@@ -1984,8 +1988,8 @@ def stage_validate(root: Path) -> None:
         cprint(f"  {RED}Install via: brew install uv  or  pip install uv{NC}")
         sys.exit(1)
     # Fetch CPV from GitHub and run validate_plugin remotely. --strict blocks
-    # on CRITICAL(1), MAJOR(2), MINOR(3), NIT(4); at THIS step ANY non-zero exit stops
-    # the publish (the "WARNING 5+ passes" rule applies only at the push gate).
+    # on CRITICAL(1), MAJOR(2), MINOR(3), NIT(4); ANY non-zero exit stops the publish,
+    # here and at the push gate (_gate_validate).
     # run_cpv_strict, not run(): a validator that skipped a timed-out linter still
     # exits 0, so its output must be checked too (TRDD-2PYQ8VVA).
     shown = f"uvx --from {_cpv_spec()} --with pyyaml cpv-remote-validate plugin . --strict"

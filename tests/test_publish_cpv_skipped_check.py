@@ -160,3 +160,13 @@ def test_blocking_exit_4_blocks_both_sites(tmp_path: Path, monkeypatch: pytest.M
     with pytest.raises(SystemExit) as exc:
         publish.stage_validate(tmp_path)
     assert exc.value.code == 4
+
+
+@pytest.mark.parametrize("rc", [5, 124])
+def test_a_validator_without_a_verdict_blocks_the_push_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], rc: int,
+) -> None:
+    """Warnings alone exit 0, so a code outside 0-4 is not a verdict and must block."""
+    _fake_uvx(tmp_path, monkeypatch, [], rc)
+    assert publish._gate_validate(tmp_path) == 1
+    assert f"no verdict (exit {rc})" in capsys.readouterr().out
