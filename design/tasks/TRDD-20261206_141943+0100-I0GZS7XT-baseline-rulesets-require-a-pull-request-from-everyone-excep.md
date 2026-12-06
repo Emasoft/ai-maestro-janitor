@@ -4,7 +4,7 @@ title: Baseline rulesets require a pull request from everyone except the owner, 
 column: todo
 status: tasked
 created: 2026-12-06T14:19:43+0100
-updated: 2026-12-06T14:23:14+0100
+updated: 2026-12-06T14:27:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -40,3 +40,4 @@ Planned change: baseline-pr-and-checks always carries the pull_request rule (req
 ## STATE
 
 2026-12-06: cause of the owner block NOT confirmed. On Emasoft/ai-maestro-janitor the owner already bypasses all three rulesets. Candidates: other repos rulesets (second applier), unprotected repos, this repo local pre-push hook. Builder change waits for the read-only investigation. Only this repo live write is covered without a fleet dry run reported first. Limit: GitHub cannot tell the owner from agents using the owner gh token, so the bypass exempts those agents too. Publish: the newest explicit owner order overrides the drain-first publish gate for this release; TRDD-S6GX1DHN stays open. Derived cards to mint: arm-time apply, periodic drift check, approved custom ruleset, fleet protection of unprotected default branches, skill text fix, golden PRRD rules, release.
+2026-12-06: PRRD 9ae9fc958 set require-pull-request: true, which takes effect at the next apply; no apply on any repo until the investigation reports and workflows pushing with GITHUB_TOKEN are checked. Bypass is by admin role, not person.
