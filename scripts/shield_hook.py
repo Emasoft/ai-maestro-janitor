@@ -10,7 +10,7 @@
 The hook runs the janitor commit-time secret engine, scripts/lib/staged_secret_scan.py, on the index (its report and exit code
 are the hook's: the HEAD baseline, the index-read `.janitor-secret-allow` list, and `--print-allow-entries` to write an entry
 all live there, and nowhere else), then UBS on the staged code files. Nothing printed holds a secret value.
-UBS is bounded by a 300 s timeout; the plugin option precommit_ubs_mode (env CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE) is `block`
+UBS is bounded by a 900 s timeout; the plugin option precommit_ubs_mode (env CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE) is `block`
 (default: a critical finding refuses the commit) or `advisory` (a critical finding is printed, the commit goes through; a UBS
 error, a timeout or a missing ubs still refuse). In a linked worktree UBS is skipped with a printed line (shared module cache).
 

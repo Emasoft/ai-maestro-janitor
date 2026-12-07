@@ -123,7 +123,7 @@
     },
     "worktree_steward": {
       "title": "Worktree steward mode (TRDD-3Q2S97DT)",
-      "description": "Policy for the worktree steward: on | ask-only | off. Unknown or malformed means ask-only. This version only inventories the linked worktrees of the project (non-destructive, written to the janitor state folder) and does not yet read this value.",
+      "description": "Policy for the worktree steward: inventory-only. on | ask-only | off; unknown or malformed means ask-only. The worktree detector does not yet read this value: it only inventories the linked worktrees of the project (non-destructive, written to the janitor state folder) and deletes nothing, whatever the value.",
       "type": "string",
       "default": "ask-only",
       "sensitive": false
