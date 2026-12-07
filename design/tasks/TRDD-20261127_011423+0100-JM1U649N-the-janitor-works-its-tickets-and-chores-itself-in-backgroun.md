@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: dev
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-12-07T02:56:30+0100
+updated: 2026-12-07T03:37:45+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,7 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T01:14:23+0100
-implementation-commits: [6cfef2f4, 55d239242, 5a4595f17, 3b0fea1dd, 20f195e8b, 0755f4d4, 1926bc2c, fe63ebe0, 22c48205]
+implementation-commits: [6cfef2f4, 55d239242, 5a4595f17, 3b0fea1dd, 20f195e8b, 0755f4d4, 1926bc2c, fe63ebe0, 22c48205, 158ccad54]
 ---
 
 # The janitor works its tickets and chores itself in background Claude sessions in worktrees and never loads the main agent
@@ -128,3 +128,4 @@ Ledger census 2026-11-27 (distinct src values against _GROUP_BY_SRC): unmapped w
 ## Build plan 2026-12-07
 
 Agent decisions, open to owner veto. (1) New scripts/lib/ticket_launch.py plus a daemon Task ticket-launch (background=True, 300 s, not pressure_exempt) over the distinct project roots of fleet_scan.gather_fleet; it passes each root's .janitor/state as the state_dir argument of tickets.py. (2) Under ticket_dispatch_lock: save the ticket dispatched, launch, at most one launch per beat, worst severity then oldest first. (3) bg_launch exceptions: LaunchDeferred (kill switch, caps) reopens the ticket and spends nothing; LaunchUncertain (launch timeout) leaves it dispatched and counts the dispatch; any other failure reopens it with backoff, spends no attempt, and makes the daemon task fail so its own streak and quarantine apply. Job id is ticket id plus epoch, so a leftover path or branch never blocks a retry. (4) Caps: 1 live session, 8 launches per rolling day machine-wide (a repair agent measured about 150k tokens). (5) The prompt carries the project root and tells the agent to prefix ticket_cli with CLAUDE_PROJECT_DIR. HARNESS tickets run in a scratch folder and do not edit the checkout; approved PROJECT tickets get a worktree and branch, no merge, no push. (6) needs_human is no longer minted: exhausted tickets are parked with a refusal recorded; ledger-finding-human becomes a dispatched kind; old needs_human tickets get one evaluation, or are parked when their kind has no agent. (7) ticket-dispatch.py keeps only the project proposal reminder; HARNESS tickets print no line. Left for the next increments: memory chores, a consumer for NEEDS-TRDD lines and janitor branches, script remedies before an agent, live proof after release.
+2026-12-07: ticket increment landed in 158ccad54 (daemon chore ticket-launch, needs_human retired, crash-loop ticket launched by the heartbeat). No real launch has run; live only after a release. NEXT: memory chores. Known gaps: open_ticket bumps updated_at on every re-raise, so reclaim_stale can miss a dead agent; a project with no live session waits; the chore shares the daemon bulk lane and is delayed by host pressure.
