@@ -4,7 +4,7 @@ title: The janitor tracks every git worktree on the machine with its purpose and
 column: design
 status: tasked
 created: 2026-11-29T13:29:41+0100
-updated: 2026-11-29T14:25:54+0100
+updated: 2026-12-07T09:59:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,7 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T13:29:41+0100
-eht: [93VV5M1K, MDAVP9AU, B2KLRVDM, S132MFU5, 3Q2S97DT]
+eht: [93VV5M1K, MDAVP9AU, B2KLRVDM, S132MFU5, 3Q2S97DT, G9BEXFX6]
 ---
 
 # The janitor tracks every git worktree on the machine with its purpose and fate and retires idle ones safely

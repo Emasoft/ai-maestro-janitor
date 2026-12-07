@@ -4,7 +4,7 @@ title: Safe worktree retirement and build-output reclaim under an owner-approved
 column: todo
 status: tasked
 created: 2026-11-29T14:10:28+0100
-updated: 2026-12-07T09:51:06+0100
+updated: 2026-12-07T09:59:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,6 +18,7 @@ derived: true
 approval-judge: user
 approval-datetime: 2026-11-29T21:28:05+0100
 implementation-commits: [1810bbfd63d68eee948888ec6f44b248dc30c943, 83afb5b942bab2badb4e0bf484850eb7a88313de, cb8c41421147a66e7ccd40a02fac9ef4bfed96f8, fa73eb6ab15f7a01eb431970822b582ee76428dc]
+eht: []
 ---
 
 # Safe worktree retirement and build-output reclaim under an owner-approved policy
