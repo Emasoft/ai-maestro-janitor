@@ -198,13 +198,13 @@ def test_a_missing_placeholder_does_not_crash_the_heartbeat(project: Path) -> No
 
 
 def test_the_same_finding_every_five_minutes_is_ONE_ticket(project: Path) -> None:
-    """288 fires a day must not become 288 dispatches. The second raise is also SILENT — a nag that
+    """288 fires a day must not become 288 dispatches. Every raise is also SILENT — a nag that
     repeats forever trains its reader to ignore it."""
     first = issue_catalog.raise_issue("MEMGREP-001", scope="local", now=NOW)
     second = issue_catalog.raise_issue("MEMGREP-001", scope="local", now=NOW + 300)
     assert second.ticket_id == first.ticket_id
     assert len(tickets.load_all()) == 1
-    assert first.line and not second.line
+    assert not first.line and not second.line  # the daemon works it; the main agent is never told (TRDD-JM1U649N)
     assert tickets.load(first.ticket_id).seen_count == 2  # type: ignore[union-attr]
 
 

@@ -14,7 +14,8 @@ groups it by (code, src), and for every group that REPEATS and has no card, rais
 
     LEDGER-001  the janitor own machinery   → HARNESS ticket, auto-dispatched (janitor-repair-agent)
     LEDGER-002  the user repo or board      → PROJECT proposal TRDD, the printed command approves it
-    LEDGER-003  only the owner can fix it   → HARNESS record-only ticket, moved to needs_human
+    LEDGER-003  usually a human action      → HARNESS ticket too: one agent looks and closes it with a verdict
+                                              (TRDD-JM1U649N: no ticket waits for a human)
 
 The ownership group comes from the CODE-OWNED table `_GROUP_BY_SRC` below, keyed on the ledger `src`
 (the emitting detector name) and never derived from ledger text, which is attacker-influenceable. An
@@ -172,6 +173,8 @@ def _candidates() -> list[Candidate]:
             continue
         if code in OWN_CODES or code.startswith("TICKETED-") or code in findings_ledger.NEVER_SURFACE_CODES:
             continue
+        if code in tickets.UNFIXABLE_LEDGER_CODES:
+            continue  # no agent can fix it, so a ticket would only cost a launch; it stays in the ledger (TRDD-JM1U649N)
         if _written_by_raise_issue(e, known_uids):
             continue
         groups.setdefault((code, src), []).append(e)
@@ -201,7 +204,7 @@ def _candidates() -> list[Candidate]:
             continue
         # WHY: the src table is coarse (one src, e.g. "daemon", covers findings with different remedies), so the
         # emitting detector can mark one entry human-only (actor="human", janitor#234). Such a group is the owner's
-        # to clear, whatever its src maps to: routing it to a repair agent dispatches work it cannot do.
+        # to clear, whatever its src maps to, so it gets LEDGER-003's text, which tells the agent to look once and close.
         # janitor#379: a code in _HUMAN_ONLY_CODES is human-only even when its (legacy) rows carry no `actor`.
         human_only = code in _HUMAN_ONLY_CODES or any(e.get("actor") == findings_ledger.HUMAN_ONLY_ACTOR for e in counted)
         group = HUMAN if human_only else _group_of(src)
@@ -282,14 +285,6 @@ def main() -> int:
             if r.why.startswith("refused"):
                 continue  # a prior agent PROVED this finding is not a defect; the verdict stands until its evidence changes
             lines.append(_record_error(c, r.why))
-            continue
-        if c.group == HUMAN and r.first_seen:
-            # raise_issue says "the janitor will repair this itself", which is false for a human-only finding.
-            # The kind is record-only (dispatch=False); needs_human is what ticket-dispatch surfaces every fire.
-            t = tickets.load(r.ticket_id)
-            if t is not None:
-                tickets.save(tickets.mark_needs_human(t, now=now, why="only the owner can fix this recurring finding"))
-            lines.append(f"[ticket] {c.code} {r.ticket_id}: {c.ledger_code} from {c.src} keeps recurring ({c.count}x) and only the owner can fix it")
             continue
         if is_project and r.first_seen:
             proposals_today += 1

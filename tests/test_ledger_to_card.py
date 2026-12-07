@@ -97,30 +97,28 @@ def test_a_repeating_janitor_finding_opens_one_ticket_and_the_next_fire_bumps_se
     assert len(live) == 1 and live[0].kind == "ledger-finding-harness" and live[0].status == tickets.OPEN
     assert live[0].dedupe_key == "LEDGER:HOOK-TIMEOUT-SCAN:hook-timeout-scan"
     assert live[0].evidence == ["HOOK-TIMEOUT-SCAN", "hook-timeout-scan"]
-    assert "[ticket] LEDGER-001" in out
+    assert out == "", "the daemon works a harness ticket; the main agent sees no line (TRDD-JM1U649N)"
     _run(project)
     live = tickets.load_all()
     assert len(live) == 1 and live[0].seen_count == 2
 
 
-def test_the_human_group_lands_in_needs_human_and_is_never_dispatched(project: Path) -> None:
-    """LEDGER-003: the ticket is moved to needs_human, so the scheduler can never select it."""
+def test_a_code_no_agent_can_fix_files_no_ticket(project: Path) -> None:
+    """ITERM-AUTOMATION-TCC is a macOS permission: it stays in the ledger and costs no launch (TRDD-JM1U649N)."""
     _seed("ITERM-AUTOMATION-TCC", "iterm-automation-alarm", sev="HIGH")
-    out = _run(project)
-    (t,) = tickets.load_all()
-    assert t.kind == "ledger-finding-human" and t.status == tickets.NEEDS_HUMAN
-    assert "only the owner can fix it" in out and "will repair this itself" not in out
-    assert tickets.select_due([t], now=int(time.time()), per_fire=5, budget_left=5, inflight=0) == []
+    assert _run(project) == ""
+    assert tickets.load_all() == [] and _proposals(project) == []
+    assert {e["code"] for e in findings_ledger.entries()} == {"ITERM-AUTOMATION-TCC"}
 
 
-def test_a_daemon_finding_marked_human_only_is_never_dispatched_to_a_repair_agent(project: Path) -> None:
-    """A finding whose src maps to the janitor group, but whose entries carry actor="human" (a remedy only the owner can perform), is LEDGER-003: needs_human, never dispatched."""
+def test_a_finding_marked_human_only_goes_to_an_agent_with_the_human_card(project: Path) -> None:
+    """A finding whose src maps to the janitor group, but whose entries carry actor="human", is LEDGER-003. No ticket waits for a human (TRDD-JM1U649N): it is open, due and silent."""
     _seed("FLEET-DECLINE-STALL", "daemon", sev="HIGH", actor="human")
-    out = _run(project)
+    assert _run(project) == ""
     (t,) = tickets.load_all()
-    assert t.kind == "ledger-finding-human" and t.status == tickets.NEEDS_HUMAN
-    assert "[ticket] LEDGER-003" in out and "only the owner can fix it" in out
-    assert tickets.select_due([t], now=int(time.time()), per_fire=5, budget_left=5, inflight=0) == []
+    assert t.kind == "ledger-finding-human" and t.status == tickets.OPEN
+    assert t.agent == "janitor-repair-agent"
+    assert tickets.select_due([t], now=int(time.time()), per_fire=5, budget_left=5, inflight=0) == [t]
 
 
 def test_an_unknown_src_is_a_project_finding(project: Path) -> None:
@@ -243,7 +241,7 @@ def test_the_owner_cursor_is_untouched(project: Path) -> None:
 
 def test_every_group_code_is_in_the_catalog_with_the_right_domain() -> None:
     """Fails if a group maps to a code missing from ISSUE_CATALOG (raise_issue would reject it at run time)."""
-    expected = {mod.JANITOR: (tickets.HARNESS, True), mod.PROJECT: (tickets.PROJECT, True), mod.HUMAN: (tickets.HARNESS, False)}
+    expected = {mod.JANITOR: (tickets.HARNESS, True), mod.PROJECT: (tickets.PROJECT, True), mod.HUMAN: (tickets.HARNESS, True)}
     for group, code in mod._CODE_BY_GROUP.items():
         assert code in issue_catalog.ISSUE_CATALOG, f"{group} -> {code} is not in ISSUE_CATALOG"
         domain, dispatches = expected[group]

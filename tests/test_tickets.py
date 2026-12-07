@@ -150,7 +150,7 @@ def test_a_recurring_finding_is_ONE_ticket_not_a_flood(sdir: Path) -> None:
 def test_a_recurrence_bumps_a_stuck_needs_human_ticket_instead_of_a_twin(sdir: Path) -> None:
     """A recurrence of a needs_human finding bumps that ticket and opens no twin."""
     first = _open_ok(sdir, dedupe_key="same-finding")
-    tickets.mark_needs_human(first, now=NOW, why="out of reach here")
+    first.status = tickets.NEEDS_HUMAN
     tickets.save(first, sdir)
     again, why = _open(sdir, dedupe_key="same-finding", now=NOW + 60)
     assert again is not None and again.id == first.id, why
@@ -197,7 +197,7 @@ def test_the_rolling_24h_budget(sdir: Path) -> None:
 
 
 def test_a_failure_backs_off_then_gives_up_EXPLICITLY(sdir: Path) -> None:
-    """A ticket the janitor cannot fix must land in `needs_human`, never go quiet: a silent give-up
+    """A ticket the janitor cannot fix must end in an explicit `parked`, never go quiet: a silent give-up
     is indistinguishable from a fix."""
     t = _open_ok(sdir)
     t.max_attempts = 3
@@ -208,7 +208,7 @@ def test_a_failure_backs_off_then_gives_up_EXPLICITLY(sdir: Path) -> None:
 
     tickets.mark_failed(t, now=NOW, backoff_s=1800)
     tickets.mark_failed(t, now=NOW, backoff_s=1800)
-    assert t.status == tickets.NEEDS_HUMAN
+    assert t.status == tickets.PARKED
     assert tickets.select_due([t], now=NOW + 99999, per_fire=2, budget_left=20, inflight=0) == []
 
 
@@ -230,7 +230,7 @@ def test_a_claimed_then_silent_ticket_keeps_its_own_diagnosis(sdir: Path) -> Non
     t.status = tickets.IN_PROGRESS
     t.dispatched_at = NOW
     tickets.reclaim_stale([t], now=NOW + 3601, stale_s=3600)
-    assert t.status == tickets.NEEDS_HUMAN
+    assert t.status == tickets.PARKED
     assert "claimed by an agent, then silent" in t.resolution
     assert "never claimed" not in t.resolution
 
@@ -247,7 +247,7 @@ def test_a_never_claimed_dispatch_is_re_dispatched_and_never_called_a_dead_agent
     t.status = tickets.DISPATCHED  # the scheduler re-dispatches it, and again no agent claims it
     t.dispatched_at = NOW + 3601
     tickets.reclaim_stale([t], now=NOW + 7202, stale_s=3600)
-    assert t.status == tickets.NEEDS_HUMAN and t.attempts == 2
+    assert t.status == tickets.PARKED and t.attempts == 2
     assert "never claimed" in t.resolution and "died" not in t.resolution
 
 
@@ -265,7 +265,7 @@ def test_a_resolved_ticket_is_archived_not_deleted(sdir: Path) -> None:
 def _archived_needs_human(sdir: Path) -> tickets.Ticket:
     """Seed a needs_human ticket the way the OLD save() left it: in closed/ (the pre-fix archive)."""
     t = _open_ok(sdir)
-    tickets.mark_needs_human(t, now=NOW, why="out of reach here")
+    t.status = tickets.NEEDS_HUMAN
     closed = tickets.closed_dir(sdir)
     closed.mkdir(parents=True, exist_ok=True)
     (closed / f"{t.id}.json").write_text(json.dumps(t.to_json()), encoding="utf-8")
@@ -277,7 +277,7 @@ def test_a_needs_human_ticket_stays_on_the_LIVE_board(sdir: Path) -> None:
     """TRDD-1AD5FF36: needs_human is terminal for the scheduler but archiving it hid it from load_all(),
     so the NEEDS A HUMAN reminder could never fire."""
     t = _open_ok(sdir)
-    tickets.mark_needs_human(t, now=NOW, why="out of reach here")
+    t.status = tickets.NEEDS_HUMAN
     tickets.save(t, sdir)
     assert (tickets.tickets_dir(sdir) / f"{t.id}.json").exists()
     assert not (tickets.closed_dir(sdir) / f"{t.id}.json").exists()
@@ -311,7 +311,7 @@ def test_migrate_skips_corrupt_files_and_leaves_other_closed_tickets_alone(sdir:
 def test_a_live_needs_human_ticket_is_never_dispatched_or_reclaimed(sdir: Path) -> None:
     """Guard: keeping needs_human on the live board must not put it back in the dispatch pool."""
     t = _open_ok(sdir)
-    tickets.mark_needs_human(t, now=NOW, why="out of reach here")
+    t.status = tickets.NEEDS_HUMAN
     tickets.save(t, sdir)
     live = tickets.load_all(sdir)
     assert tickets.select_due(live, now=NOW + 99999, per_fire=2, budget_left=20, inflight=0) == []
@@ -427,7 +427,7 @@ def test_the_refusal_index_is_bounded(sdir: Path) -> None:
 def _stuck_with_twin(sdir: Path, *, twin_opened_at: int, twin_status: str, twin_key: str = "") -> tuple[tickets.Ticket, tickets.Ticket]:
     """A needs_human ticket opened at NOW, plus a saved same-key twin opened at `twin_opened_at`."""
     stuck = _open_ok(sdir, dedupe_key="memcorp:page")
-    tickets.mark_needs_human(stuck, now=NOW, why="out of reach here")
+    stuck.status = tickets.NEEDS_HUMAN
     tickets.save(stuck, sdir)
     twin = tickets.from_json(stuck.to_json())
     twin.id = tickets.new_id()

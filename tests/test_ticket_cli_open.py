@@ -99,11 +99,11 @@ def test_evidence_given_twice_is_stored_as_two_entries(project: Path) -> None:
 
 
 def test_a_record_only_kind_is_refused_and_writes_no_ticket(project: Path) -> None:
-    """`--kind ledger-finding-human` (dispatch=False) exits 2 with the record-only message and leaves the store empty."""
-    code, out, err = _cli(project, "open", "--kind", "ledger-finding-human", "--title", "x")
+    """`--kind memory-corpus` (dispatch=False) exits 2 with the record-only message and leaves the store empty."""
+    code, out, err = _cli(project, "open", "--kind", "memory-corpus", "--title", "x")
     assert code == 2
     assert out == ""
-    assert "`ledger-finding-human` is record-only: no agent works it, so it cannot be opened from the CLI" in err
+    assert "`memory-corpus` is record-only: no agent works it, so it cannot be opened from the CLI" in err
     assert tickets.load_all() == []
     assert not list(tickets.tickets_dir().glob("T-*.json"))
 

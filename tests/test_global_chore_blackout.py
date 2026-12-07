@@ -195,6 +195,9 @@ def test_unabsorbed_chores_are_pinned_by_name() -> None:
         # gone, or unclaimed with no daemon), and this chore satisfies neither arm, so the
         # pin is the only thing making the gap visible.
         "runaway-guard",
+        # `ticket-launch` joined 2026-12-07 (TRDD-JM1U649N): the server has no ticket launcher, so absorbing it
+        # would leave every janitor ticket unworked on a server host.
+        "ticket-launch",
         # user-plugins-update briefly returned here 2026-08-19 (TRDD-TIZHEPNC) and was
         # then RETIRED from GLOBAL_CHORES entirely 2026-08-20 (TRDD-E39YT9G6): the
         # harness self-updates installed plugins, so no sweep exists to be absorbed OR

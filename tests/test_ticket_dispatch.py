@@ -1,18 +1,17 @@
-"""The ticket SCHEDULER (TRDD-CGYMUKO6) — dispatch marker, the needs-human nag, and the reminder.
+"""ticket-dispatch (TRDD-CGYMUKO6) — the reminder for PROJECT findings, and no ticket output (TRDD-JM1U649N).
 
 The reminder is the half that is easy to get wrong, and it was: a PROJECT finding produces a PROPOSAL
 and **no ticket at all**, so the scheduler's "no tickets → return" fast path silently swallowed every
 reminder for exactly the findings the janitor is forbidden to fix by itself. The first test here is
 that bug, written down so it cannot come back.
 
-The detector is run as a SUBPROCESS on purpose: it takes a machine-wide flock and resolves its state
-through `lru_cache`d paths, both of which are process-global. Testing it in-process would test a
-carefully-mocked shape, not the thing that runs on the heartbeat.
+The detector is run as a SUBPROCESS on purpose: it resolves its state through `lru_cache`d paths, which are
+process-global. Testing it in-process would test a carefully-mocked shape, not the thing that runs on the
+heartbeat.
 """
 
 from __future__ import annotations
 
-import json
 import shutil
 import subprocess
 import sys
@@ -112,137 +111,39 @@ def test_the_reminder_is_capped_and_counts_the_rest(project: Path) -> None:
 
 
 
-def _needs_human(title: str, *, age_days: int = 0, closed: bool = False) -> tickets.Ticket:
-    """Seed a needs_human ticket last touched `age_days` ago; `closed` plants it where the OLD save()
-    archived it (closed/), which is what migrate_needs_human must rescue."""
-    t, _ = tickets.open_ticket(kind="index-corruption", title=title, now=int(time.time()))
+def test_an_old_needs_human_ticket_is_not_shown_to_the_main_agent(project: Path) -> None:
+    """TRDD-JM1U649N: the daemon evaluates or parks it, so the heartbeat never names it."""
+    t, _ = tickets.open_ticket(kind="index-corruption", title="a memgrep index fails validation", now=int(time.time()))
     assert t is not None
-    tickets.mark_needs_human(t, now=int(time.time()) - age_days * 86400, why="out of reach here")
-    tickets.save(t)
-    if closed:
-        closed_dir = tickets.closed_dir()
-        closed_dir.mkdir(parents=True, exist_ok=True)
-        (closed_dir / f"{t.id}.json").write_text(json.dumps(t.to_json()), encoding="utf-8")
-        (tickets.tickets_dir() / f"{t.id}.json").unlink()
-    return t
-
-
-def test_a_needs_human_ticket_is_reminded_with_its_age(project: Path) -> None:
-    """TRDD-1AD5FF36: the reminder read only the live dir while save() archived needs_human, so it
-    could never fire. A ticket the janitor gave up on must be named on every fire, with how long ago it was marked."""
-    t = _needs_human("a memgrep index fails validation", age_days=3)
-
-    out = _run(project)
-
-    assert f"[ticket] {t.id} NEEDS A HUMAN" in out
-    assert "(marked 3d ago)" in out
-
-
-def test_a_needs_human_ticket_archived_by_the_old_save_is_migrated_and_reminded(project: Path) -> None:
-    """Tickets already stranded in closed/ must reappear on the next fire, not stay hidden forever."""
-    t = _needs_human("a memgrep index fails validation", closed=True)
-    assert tickets.load_all() == []
-
-    out = _run(project)
-
-    assert f"[ticket] {t.id} NEEDS A HUMAN" in out
-    assert (tickets.tickets_dir() / f"{t.id}.json").exists()
-
-
-def test_closing_a_needs_human_ticket_ends_its_reminder(project: Path) -> None:
-    """The reminder must stop when a human resolves the ticket, or it nags about finished work."""
-    t = _needs_human("a memgrep index fails validation")
-    assert f"{t.id} NEEDS A HUMAN" in _run(project)
-
-    t.status = tickets.RESOLVED
+    t.status = tickets.NEEDS_HUMAN
     tickets.save(t)
 
-    assert f"{t.id} NEEDS A HUMAN" not in _run(project)
+    assert _run(project) == ""
 
 
-def test_a_needs_human_ticket_whose_twin_resolved_is_closed_and_not_reminded(project: Path) -> None:
-    """TRDD-YRK51PGW / issue 361: the twin of a stuck ticket was fixed, and the stuck one kept nagging for weeks."""
-    stuck = _needs_human("a memgrep index fails validation")
-    twin = tickets.from_json(stuck.to_json())
-    twin.id = tickets.new_id()
-    twin.status = tickets.RESOLVED
-    twin.opened_at = stuck.opened_at + 10
-    tickets.save(twin)
-
-    out = _run(project)
-
-    assert stuck.id not in out
-    closed = tickets.load(stuck.id)
-    assert closed is not None and closed.status == tickets.CANCELLED and twin.id in closed.resolution
-
-
-def test_many_needs_human_tickets_collapse_into_ONE_summary_line(project: Path) -> None:
-    """Bounded output: four stuck tickets must not put four lines into every session every fire."""
-    ids = [_needs_human(f"stuck finding number {i}").id for i in range(4)]
-
-    out = _run(project)
-
-    assert "4 tickets NEED A HUMAN" in out
-    assert out.count("NEEDS A HUMAN") == 0
-    assert all(i in out for i in ids)
-    assert "/janitor-support-tickets list" in out
-
-
-
-def test_the_summary_line_names_the_OLDEST_needs_human_tickets_first(project: Path) -> None:
-    """The longest-waiting tickets are the ones worth naming; insertion order must not decide."""
-    young = _needs_human("young one", age_days=1).id
-    oldest = _needs_human("oldest one", age_days=9).id
-    middle = _needs_human("middle one", age_days=5).id
-    youngest = _needs_human("youngest one", age_days=0).id
-
-    out = _run(project)
-
-    assert [out.index(i) for i in (oldest, middle, young, youngest)] == sorted(out.index(i) for i in (oldest, middle, young, youngest))
-
-
-def test_a_needs_human_ticket_with_no_timestamp_says_unknown_not_a_bogus_age(project: Path) -> None:
-    """updated_at 0 means a malformed file; an age computed from it would read as decades."""
-    t = _needs_human("a memgrep index fails validation")
-    tickets.mark_needs_human(t, now=0, why="out of reach here")
-    tickets.save(t)
-
-    out = _run(project)
-
-    assert "(marked: unknown)" in out
-    assert "d ago" not in out
-
-
-def test_an_APPROVED_finding_stops_being_reminded_and_starts_being_DISPATCHED(project: Path) -> None:
-    """The handover. Approval moves a finding from the reminder channel into the queue: the nag stops
-    (the queue owns it now) and the bare marker appears (the only thing that authorizes an agent)."""
+def test_an_APPROVED_finding_stops_being_reminded(project: Path) -> None:
+    """Approval moves a finding from the reminder channel into the queue, which the daemon works (TRDD-JM1U649N):
+    the nag stops and no marker asks the main agent to spawn anything."""
     uid = _propose(project, "a workflow is vulnerable")
     ok, _ = ticket_proposal.approve(uid, project_dir=str(project), now=NOW)
     assert ok
 
-    out = _run(project)
-
-    assert "[janitor-ticket]" in out, "an approved ticket must be dispatched"
-    assert "janitor-security-agent" in out
-    assert "await YOUR approval" not in out, "an approved finding must not still be nagged about"
+    assert _run(project) == ""
+    (t,) = tickets.load_all()
+    assert t.status == tickets.OPEN
 
 
-def test_a_HARNESS_finding_dispatches_with_NO_human_in_the_loop(project: Path) -> None:
-    """The other half of the ownership boundary. When the broken thing is the janitor's OWN machinery,
-    nobody else owns it, the blast radius is its own regeneratable state, and waiting for a human to
-    approve the repair of a corrupt index would just mean the index stays corrupt. So it opens its own
-    ticket and the scheduler dispatches it — no proposal, no approval, no reminder."""
+def test_a_HARNESS_finding_is_never_shown_to_the_main_agent(project: Path) -> None:
+    """TRDD-JM1U649N: the daemon launches an agent for it, so the heartbeat prints nothing and leaves the ticket alone."""
     import issue_catalog
 
     r = issue_catalog.raise_issue("MEMGREP-001", where="local", scope="local", now=NOW)
     assert r.ticket_id and not r.trdd, "a harness incident needs no approving TRDD"
+    assert r.line == ""
 
-    out = _run(project)
-
-    assert "[janitor-ticket]" in out
-    assert r.ticket_id in out
-    assert "janitor-repair-agent" in out
-    assert "await YOUR approval" not in out
+    assert _run(project) == ""
+    t = tickets.load(r.ticket_id)
+    assert t is not None and t.status == tickets.OPEN
 
 
 def test_nothing_pending_nothing_printed(project: Path) -> None:
@@ -286,9 +187,7 @@ def test_a_hung_git_is_one_stderr_line_and_exit_1_not_a_traceback(project: Path,
     """janitor#342 item 2: `git worktree list` hanging past its 5 s timeout used to escape
     `_main_checkout_root` as a TimeoutExpired traceback on the agent-visible stderr. The detector must
     say ONE line on stderr and exit 1 so the dispatcher records error:rc=1 and its 3-strike streak counts
-    (a quiet exit 0 would hide the failure). The needs_human line is built BEFORE `_proposal_reminder`
-    runs in main(), so it must still be printed. Slow (~5 s: the real timeout)."""
-    t = _needs_human("a memgrep index fails validation", age_days=3)
+    (a quiet exit 0 would hide the failure). Slow (~5 s: the real timeout)."""
     env = {
         "PATH": _path_with_fake_git(hanging_git),
         "HOME": str(project / "home"),
@@ -303,7 +202,7 @@ def test_a_hung_git_is_one_stderr_line_and_exit_1_not_a_traceback(project: Path,
     detector_lines = [ln for ln in proc.stderr.splitlines() if ln.startswith("ticket-dispatch:")]
     assert len(detector_lines) == 1, proc.stderr
     assert "git failed resolving the design root" in detector_lines[0]
-    assert f"[ticket] {t.id} NEEDS A HUMAN" in proc.stdout
+    assert proc.stdout == ""
 
 
 def test_a_failed_git_worktree_list_is_one_scrubbed_stderr_line_with_no_machine_path(project: Path) -> None:

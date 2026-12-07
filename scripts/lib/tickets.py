@@ -4,7 +4,7 @@ The janitor DETECTED incidents well and REPAIRED almost none: a finding became a
 main Claude may or may not act on, and if it didn't, the finding recurred forever. A detector that can
 only print is a monitoring system, not a maintenance system — and a nag that recurs forever trains its
 reader to ignore it. This module is the queue that turns detection into maintenance: dedupe, severity
-ordering, backoff, attempt limits, an explicit `needs_human` terminal, and a budget.
+ordering, backoff, attempt limits, an explicit `parked` terminal, and a budget.
 
 THE OWNERSHIP BOUNDARY (the load-bearing rule, enforced HERE in code — not in the ticket's text):
 
@@ -55,7 +55,7 @@ class Kind:
     """What a kind of incident IS. Domain and agent come from HERE, never from a ticket's payload."""
 
     domain: str  # HARNESS (auto) | PROJECT (needs an approved TRDD)
-    agent: str  # the subagent_type the cron turn spawns
+    agent: str  # the agent the daemon launches for it (ticket_launch.py)
     severity: str  # default severity when the producer does not override
     summary: str  # human label for the console
     # False = the ticket is a RECORD only; the scheduler never names an agent for it. janitor#324:
@@ -76,10 +76,9 @@ KIND_REGISTRY: dict[str, Kind] = {
     # TRDD-IP23RNLY R2: a recurring findings-ledger code from the janitor's OWN machinery is carded here, so
     # an advisory the janitor keeps printing becomes work the janitor does itself instead of a nag.
     "ledger-finding-harness": Kind(HARNESS, "janitor-repair-agent", "medium", "a recurring ledger finding in the janitor's own machinery"),
-    # TRDD-IP23RNLY R2: dispatch=False because nothing here can be repaired by an agent (a macOS
-    # automation permission, a stalled worker): the ticket is a RECORD that the detector moves to
-    # needs_human so ticket-dispatch surfaces it on every fire and never schedules it.
-    "ledger-finding-human": Kind(HARNESS, "", "medium", "a recurring ledger finding only the owner can fix", dispatch=False),
+    # TRDD-JM1U649N: dispatched like any other kind. An agent looks once and closes it with a machine verdict;
+    # as a record-only ticket it waited for a human forever. The codes no agent can fix are UNFIXABLE_LEDGER_CODES.
+    "ledger-finding-human": Kind(HARNESS, "janitor-repair-agent", "medium", "a recurring ledger finding whose remedy is usually a human action"),
     # TRDD-JM1U649N: a main agent hands a fault in the janitor's OWN tooling to the janitor (owner order 2026-11-27: "any issue with the wikimem or the 3-pillars tools must be solved by the janitor").
     "agent-reported-tool-fault": Kind(HARNESS, "janitor-repair-agent", "medium", "a main agent hit a fault in the janitor's own tooling (wikimem, trddgrep/prrdgrep/specgrep, hooks, detectors, daemon)"),
     # ---- PROJECT: the USER's repo. PROPOSE ONLY — never dispatched without an approved TRDD. ----
@@ -93,6 +92,10 @@ KIND_REGISTRY: dict[str, Kind] = {
     # TRDD drift...). PROJECT domain, so the janitor may only PROPOSE it; running the printed command approves it.
     "ledger-finding-project": Kind(PROJECT, "janitor-repair-agent", "medium", "a recurring ledger finding about the project's repo or board"),
 }
+
+# Ledger codes NO agent can fix (a macOS permission only the owner can grant): they file no ticket and stay in
+# the findings ledger, so they cost nothing (TRDD-JM1U649N).
+UNFIXABLE_LEDGER_CODES = frozenset({"ITERM-AUTOMATION-TCC"})
 
 SEVERITY_RANK = {"critical": 3, "high": 2, "medium": 1, "low": 0}
 
@@ -113,8 +116,8 @@ INVALID = "invalid"
 # TRDD-JM1U649N (owner order 2026-12-04: no janitor ticket may wait on a human; tickets end with a machine
 # verdict). SUPERSEDED = a later ticket/fix already covers this finding. PARKED = a REAL finding with no
 # software remedy reachable by the janitor; closed silently, never surfaced. Both are terminal for the
-# scheduler and archived to closed/. `needs_human` is retired as a CLI close status (callers of
-# mark_needs_human remain until a later increment).
+# scheduler and archived to closed/. `needs_human` is retired: nothing sets it, and the constant remains
+# only so that files written before the retirement can still be read.
 SUPERSEDED = "superseded"
 PARKED = "parked"
 
@@ -122,8 +125,8 @@ DISPATCHABLE = {OPEN}
 IN_FLIGHT = {DISPATCHED, IN_PROGRESS}
 TERMINAL = {RESOLVED, CANCELLED, NEEDS_HUMAN, INVALID, SUPERSEDED, PARKED}
 # TRDD-1AD5FF36: needs_human is terminal for the SCHEDULER (never dispatched) but must stay on the LIVE
-# board: archiving it hid it from load_all(), so the "NEEDS A HUMAN" reminder and `list` could never
-# see a ticket the janitor gave up on. Only the statuses nobody needs to act on are archived.
+# board: archiving it hid it from load_all(). Nothing sets it any more (TRDD-JM1U649N); staying live is what
+# lets the launcher find an OLD one and triage it (`triage_needs_human`).
 ARCHIVED = TERMINAL - {NEEDS_HUMAN}
 
 TITLE_CAP = 160
@@ -142,6 +145,7 @@ DEFAULTS = {
 
 LEDGER_MAX_LINES = 500  # bounded append site (repo invariant S3/S4)
 REFUSALS_MAX = 200  # bounded: the refusal index is a fast path, the archive is the record
+REFUSAL_EXHAUSTED_TTL_S = 7 * 86400  # a refusal with no agent verdict behind it (attempts ran out) lapses after a week
 DAY_S = 86400
 
 
@@ -211,6 +215,7 @@ class Ticket:
     opened_at: int = 0
     updated_at: int = 0
     dispatched_at: int = 0
+    launch_uncertain: bool = False  # the launch timed out: a stale `dispatched` then costs no attempt (TRDD-JM1U649N)
     trdd: str = ""  # the approving TRDD id (PROJECT domain only)
     reports: list[str] = field(default_factory=list)
     resolution: str = ""
@@ -243,7 +248,7 @@ def from_json(data: dict) -> Ticket:
 
 
 def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Ticket]:
-    """Return the in-flight tickets that went stale, reset to `open` with attempts++ (or `needs_human` at the limit).
+    """Return the in-flight tickets that went stale, reset to `open` with attempts++ (or `parked` at the limit).
 
     Two stale states, each diagnosed by what was actually observed (TRDD-YRK51PGW):
       - `dispatched`: the scheduler sent it and no agent ever claimed it (`ticket_cli start` moves it to
@@ -252,7 +257,11 @@ def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Tick
 
     Both still spend an attempt, and the counter bounds the retries: an unclaimed dispatch that counted for
     nothing would re-enter the queue every stale window with no limit, and each re-dispatch spends the rolling
-    daily budget, starving every other ticket.
+    daily budget, starving every other ticket. ONE exception (TRDD-JM1U649N): a `dispatched` ticket whose launch
+    timed out (`launch_uncertain`) may never have had an agent at all, so it reopens once at no cost.
+
+    At the attempt limit the ticket is `parked` (TRDD-JM1U649N: no ticket waits for a human); the caller saves it
+    and records the refusal (`exhausted=True`).
 
     Without this, an agent killed mid-work (the weekly rate cap did exactly that to a memory agent on
     2026-07-14) strands its ticket in `dispatched` forever, and the queue quietly stops working.
@@ -271,11 +280,19 @@ def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Tick
             if t.status == DISPATCHED
             else "claimed by an agent, then silent"
         )
-        t.attempts += 1
+        free = t.launch_uncertain and t.status == DISPATCHED
+        t.launch_uncertain = False
         t.updated_at = now
+        if free:
+            t.status = OPEN
+            t.not_before = now
+            t.resolution = "the launch timed out and no agent claimed it; re-dispatching"
+            out.append(t)
+            continue
+        t.attempts += 1
         if t.attempts >= t.max_attempts:
-            t.status = NEEDS_HUMAN
-            t.resolution = f"{observed} after {t.attempts} attempts; a human must look"
+            t.status = PARKED
+            t.resolution = f"{observed} after {t.attempts} attempts; parked"
         else:
             t.status = OPEN
             t.not_before = now  # a stale ticket is not a failed fix, so retry promptly
@@ -287,7 +304,7 @@ def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Tick
 def supersede_needs_human(live: list[Ticket], archived: list[Ticket], *, now: int) -> list[Ticket]:
     """Close each `needs_human` ticket whose finding a later same-key ticket already RESOLVED (TRDD-YRK51PGW).
 
-    WHY: `needs_human` stays on the live board and is reminded on every fire until a human closes it. Before
+    WHY: `needs_human` stayed on the live board and was reminded on every fire until a human closed it. Before
     open_ticket bumped it, a recurrence of the finding opened a TWIN with the same dedupe key; the twin was
     fixed and resolved, and the original then nagged forever about a defect that was already fixed (issue 361:
     a 42-day-old reminder for a page whose lint check returned 0 findings).
@@ -335,14 +352,15 @@ def select_due(tickets: list[Ticket], *, now: int, per_fire: int, budget_left: i
 def mark_failed(t: Ticket, *, now: int, backoff_s: int, why: str = "") -> Ticket:
     """A failed attempt: back off and retry, or give up EXPLICITLY.
 
-    `needs_human` is a real terminal state and is surfaced on every fire — a ticket the janitor could
-    not fix must never just go quiet, because a silent give-up is indistinguishable from a fix.
+    At the attempt limit the ticket is `parked`, never `needs_human` (owner order 2026-12-04, TRDD-JM1U649N: no
+    ticket waits for a human). The caller must then record the refusal (`exhausted=True`), or the detector
+    re-opens the same finding on its next fire.
     """
     t.attempts += 1
     t.updated_at = now
     t.resolution = _clean(why, 200)
     if t.attempts >= t.max_attempts:
-        t.status = NEEDS_HUMAN
+        t.status = PARKED
     else:
         t.status = OPEN
         t.not_before = now + backoff_s
@@ -362,18 +380,23 @@ def mark_invalid(t: Ticket, *, now: int, why: str) -> Ticket:
     return t
 
 
-def mark_needs_human(t: Ticket, *, now: int, why: str) -> Ticket:
-    """The finding is REAL but out of reach here: close it, terminally, for a human to act on.
+def triage_needs_human(t: Ticket, *, now: int) -> Ticket:
+    """Take an OLD `needs_human` ticket out of that retired state (TRDD-JM1U649N: no ticket waits for a human).
 
-    Unlike `mark_failed` this does NOT increment attempts and does NOT re-queue — the whole point
-    (issue #213). `needs_human` reached via `mark_failed` only after burning `max_attempts` retries
-    to re-derive a diagnosis already known on attempt 1 (e.g. the fix is owned by another repo, per
-    the cross-project rule). This lets the caller assert the correct terminal state directly, at
-    zero extra dispatch cost. `retry` already re-opens a `needs_human` ticket if the call was wrong.
+    A kind an agent can work goes back to `open` with ONE attempt left, so it gets one evaluation and is then
+    parked. A kind no agent works, or a ledger code no agent can fix, is parked at once. The caller saves the
+    ticket and records the refusal of a parked one.
     """
-    t.status = NEEDS_HUMAN
+    spec = KIND_REGISTRY.get(t.kind)
+    unfixable = any(t.dedupe_key.startswith(f"LEDGER:{code}:") for code in UNFIXABLE_LEDGER_CODES)
     t.updated_at = now
-    t.resolution = _clean(why, 200)
+    if spec is not None and spec.dispatch and not unfixable:
+        t.status = OPEN
+        t.attempts = max(0, t.max_attempts - 1)
+        t.not_before = 0
+    else:
+        t.status = PARKED
+        t.resolution = "parked: no agent can work this kind of ticket"
     return t
 
 
@@ -498,7 +521,7 @@ def load(ticket_id: str, state_dir: Path | None = None) -> Ticket | None:
 def save(t: Ticket, state_dir: Path | None = None) -> None:
     """Persist a ticket. Archived statuses (see ARCHIVED) are moved to closed/, never deleted (RULE 0's
     spirit: the record of what the janitor did to this machine outlives the incident). `needs_human` is
-    NOT archived: it waits for a human on the live board.
+    NOT archived: an old one stays live until the launcher triages it (TRDD-JM1U649N).
 
     A ticket lives in EXACTLY ONE of the two dirs, and the move between them runs BOTH ways: `retry`
     re-opens a closed ticket, and `migrate_needs_human` pulls one back. Unlinking only on the way in
@@ -568,14 +591,21 @@ def _write_refusals(index: dict[str, dict], state_dir: Path | None = None) -> No
     state.atomic_write(p, json.dumps(dict(items), indent=2))
 
 
-def record_refusal(t: Ticket, *, now: int, state_dir: Path | None = None) -> None:
-    """Remember that THIS finding, with THESE inputs, was proven not to be a defect."""
+def record_refusal(t: Ticket, *, now: int, state_dir: Path | None = None, exhausted: bool = False) -> None:
+    """Remember that THIS finding, with THESE inputs, was proven not to be a defect (or was parked).
+
+    `exhausted=True` means no agent gave a verdict: the attempts ran out, or no agent can work the kind. That
+    proves nothing about the finding, so the refusal expires after REFUSAL_EXHAUSTED_TTL_S and a real defect
+    can be filed again (TRDD-JM1U649N). An agent verdict has no expiry."""
     index = read_refusals(state_dir)
-    index[t.dedupe_key] = {
+    entry: dict[str, object] = {
         "ticket": t.id,
         "evidence": evidence_fingerprint(t.evidence),
         "ts": int(now),
     }
+    if exhausted:
+        entry["expires"] = int(now) + REFUSAL_EXHAUSTED_TTL_S
+    index[t.dedupe_key] = entry
     _write_refusals(index, state_dir)
 
 
@@ -586,19 +616,24 @@ def clear_refusal(dedupe_key: str, state_dir: Path | None = None) -> None:
         _write_refusals(index, state_dir)
 
 
-def refusal_for(dedupe_key: str, evidence: list[str] | None, state_dir: Path | None = None) -> str:
+def refusal_for(dedupe_key: str, evidence: list[str] | None, state_dir: Path | None = None, *, now: int | None = None) -> str:
     """The id of the ticket that disproved this exact finding, or `""` if it is not refused.
 
     Two conditions, both required: the dedupe key matches AND the evidence fingerprint is unchanged.
     The archived ticket is then re-read and must STILL be `invalid` or `parked` — a `retry` that un-archived it
     makes the index entry stale, and a stale entry must never suppress live work. A stale one is
-    dropped on the spot so it cannot mislead twice.
+    dropped on the spot so it cannot mislead twice. A refusal recorded with an expiry (see `record_refusal`)
+    holds only until then.
     """
     entry = read_refusals(state_dir).get(dedupe_key)
     if not isinstance(entry, dict):
         return ""
     if entry.get("evidence") != evidence_fingerprint(evidence):
         return ""  # the inputs changed ⇒ a NEW finding, not the refused one
+    expires = entry.get("expires")
+    if isinstance(expires, int) and (int(time.time()) if now is None else now) >= expires:
+        clear_refusal(dedupe_key, state_dir)
+        return ""
     tid = entry.get("ticket", "")
     archived = load(tid, state_dir) if isinstance(tid, str) else None
     # TRDD-JM1U649N: `parked` (real, no reachable remedy) suppresses re-opening exactly like `invalid`, or its detector re-opens it every fire.
@@ -655,7 +690,7 @@ def open_ticket(
     # re-derive the same "no" — the cost that made a false positive worse than a real one. An explicit
     # human approval (`trdd`) overrides: a person deciding to work it anyway outranks a prior verdict.
     if not trdd:
-        refused_by = refusal_for(key, evidence, state_dir)
+        refused_by = refusal_for(key, evidence, state_dir, now=ts)
         if refused_by:
             return None, (
                 f"refused: this finding was proven not to be a defect (or parked: no reachable remedy) in {refused_by}, and its "

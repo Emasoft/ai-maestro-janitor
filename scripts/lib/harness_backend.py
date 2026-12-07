@@ -120,6 +120,9 @@ GLOBAL_CHORES: dict[str, tuple[str, int]] = {
     # runs, and where it is suppressed the readers' own staleness check degrades them to the
     # pre-existing gated poll — the same starvation as before, never a silence worse than it.
     "gh-notify-inbox": ("CLAUDE_PLUGIN_OPTION_DAEMON_GH_NOTIFY_INBOX_INTERVAL", 60),
+    # Deliberately unabsorbed (TRDD-JM1U649N): the server has no ticket launcher, so absorbing it would leave
+    # every janitor ticket unworked on a server host.
+    "ticket-launch": ("CLAUDE_PLUGIN_OPTION_DAEMON_TICKET_LAUNCH_INTERVAL", 300),
     # DELIBERATELY NOT in SERVER_ABSORBED_TASKS (TRDD-ZM5LZ24Y, USER decision #8
     # 2026-08-22). The C3 last-good integrity anchor used to be certified only inside
     # `task_version_update` — and `version-update` IS absorbed, so the moment the server

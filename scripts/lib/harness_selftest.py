@@ -52,10 +52,10 @@ SRC = "harness-selftest"
 _SEV_HIGH = "HIGH"
 _SEV_MEDIUM = "MEDIUM"
 
-# The subagent-spawn marker vocabulary this probe CARRIES. Two sources of truth
-# (ATOM-B0SA-MRKR): the memory markers in detectors/memory-maintenance.py::_MARKERS,
-# AND the literal [janitor-ticket] in detectors/ticket-dispatch.py — the latter is NOT in
-# _MARKERS. Keep this list in sync with both source files (probe 4 asserts exactly that).
+# The subagent-spawn marker vocabulary this probe CARRIES: the memory markers in
+# detectors/memory-maintenance.py::_MARKERS. Keep this list in sync with that file (probe 4
+# asserts it). [janitor-ticket] is RETIRED (TRDD-JM1U649N): probe 4 asserts that
+# detectors/ticket-dispatch.py does not carry it.
 _MEMORY_MARKERS = (
     "[janitor-memory-split]",
     "[janitor-memory-repair]",
@@ -299,9 +299,10 @@ def probe_marker_path(
     contract SHAPE, it cannot prove Claude will spawn the agent (a rule-driven action, not
     a callable).
 
-    Asserts the marker vocabulary this module carries still matches BOTH sources — the six
-    ``[janitor-memory-*]`` markers in detectors/memory-maintenance.py::_MARKERS AND the
-    literal ``[janitor-ticket]`` in detectors/ticket-dispatch.py — AND that
+    Asserts the marker vocabulary this module carries still matches its source — the
+    ``[janitor-memory-*]`` markers in detectors/memory-maintenance.py::_MARKERS — that
+    detectors/ticket-dispatch.py does NOT carry ``[janitor-ticket]`` (TRDD-JM1U649N: the
+    daemon launches tickets, so a marker there would load the main agent again), AND that
     ``state.sanitize_for_drift_line`` still defangs a mimicked ``[janitor-…]`` into
     ``⟦janitor-…⟧`` (the anti-mimicry guarantee dispatch.py's marker protocol relies on).
 
@@ -319,8 +320,8 @@ def probe_marker_path(
             problems.append(f"memory markers absent from memory-maintenance.py: {', '.join(missing)}")
 
     td_text = _read_text(td_path)
-    if td_text is not None and _TICKET_MARKER not in td_text:
-        problems.append(f"{_TICKET_MARKER} absent from ticket-dispatch.py")
+    if td_text is not None and _TICKET_MARKER in td_text:
+        problems.append(f"{_TICKET_MARKER} is back in ticket-dispatch.py")
 
     if state.sanitize_for_drift_line("[janitor-resume]") != "⟦janitor-resume⟧":
         problems.append("sanitize_for_drift_line no longer defangs a mimicked [janitor-…] marker")

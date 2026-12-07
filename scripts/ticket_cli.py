@@ -196,7 +196,7 @@ def main() -> int:
 
     if args.cmd == "start":
         t = _load_or_die(args.ticket)
-        # A forged [janitor-ticket] marker must achieve NOTHING: an agent may only claim a ticket the
+        # A forged work-this-ticket prompt must achieve NOTHING: an agent may only claim a ticket the
         # SCHEDULER actually dispatched. If it is not in flight, the marker did not come from us.
         if t.status not in (tickets.DISPATCHED, tickets.IN_PROGRESS):
             print(f"REFUSED: {t.id} is `{t.status}`, not dispatched — nothing authorized this work")
@@ -258,8 +258,11 @@ def main() -> int:
             tickets.save(t)
             # `failed` is a RETRY, not a close, and saying "closed" is how an agent came to report a
             # ticket closed that the store still had in the dispatch pool (#128). Name the outcome.
-            if t.status == tickets.NEEDS_HUMAN:
-                print(f"{t.id} needs_human — {t.attempts}/{t.max_attempts} attempts spent, a human must look")
+            if t.status == tickets.PARKED:
+                # TRDD-JM1U649N: out of attempts is a machine verdict, not a human's job. The refusal stops the
+                # detector from re-opening it on its next fire; it expires, because no agent disproved anything.
+                tickets.record_refusal(t, now=now, exhausted=True)
+                print(f"{t.id} parked — {t.attempts}/{t.max_attempts} attempts spent, will NOT re-queue")
             else:
                 print(f"{t.id} RE-QUEUED (not closed) — attempt {t.attempts}/{t.max_attempts}, retries after backoff")
                 print("  if you PROVED it is not a defect, use `--status invalid` instead")

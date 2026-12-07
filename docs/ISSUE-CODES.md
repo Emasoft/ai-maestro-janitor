@@ -26,7 +26,7 @@ unattended access to your repository.
 |---|---|---|---|
 | `DAEMON-001` | daemon-supervisor | critical | the global janitor daemon has died and respawned {count} times in the guard window |
 | `LEDGER-001` | ledger-to-card | medium | {where} keeps recurring in the findings ledger and no ticket tracks it |
-| `LEDGER-003` | ledger-to-card | medium | {where} keeps recurring in the findings ledger and only the owner can fix it |
+| `LEDGER-003` | ledger-to-card | medium | {where} keeps recurring in the findings ledger and its remedy may be a human action |
 | `MEMCORP-001` | memory-librarian | medium | a wikimem page in {scope} fails an ERROR-level lint rule: {detail} |
 | `MEMCORP-002` | wikimem-syntax | medium | an atom is over 2x the size budget: {where} |
 | `MEMGREP-001` | memgrep-validate | high | the FTS index in {scope} does not match its content table |
@@ -60,12 +60,12 @@ unattended access to your repository.
 - **Why it matters:** A finding that recurs and is only ever printed trains its reader to ignore it, and the janitor owns this machinery, so nobody else will fix it. Recording it as a ticket turns the nag into work.
 - **Fix attempted:** Find the producer named by the detector in the title, read its latest ledger messages in `Found:`, and fix the condition at its source so the finding stops recurring. If the finding is a false positive, close the ticket as invalid with the proof.
 
-### `LEDGER-003` — {where} keeps recurring in the findings ledger and only the owner can fix it
+### `LEDGER-003` — {where} keeps recurring in the findings ledger and its remedy may be a human action
 
 - **Scanner:** `ledger-to-card` · **Severity:** `medium` · **Kind:** `ledger-finding-human`
-- **What it is:** A finding whose remedy is a human action (a macOS automation permission, a stalled worker session) has been recorded repeatedly in the findings ledger with no ticket behind it. The `Found:` line gives the entry count, the first and last time, and the latest messages.
-- **Why it matters:** No agent can clear this condition, so a dispatched repair would only burn attempts. The ticket goes straight to needs_human and stays on the board, surfaced on every fire, until the owner acts.
-- **Fix attempted:** The owner performs the action named in the latest ledger messages, then closes the ticket.
+- **What it is:** A finding whose remedy is usually a human action (a stalled session, a release made outside the pipeline) has been recorded repeatedly in the findings ledger with no ticket behind it. The `Found:` line gives the entry count, the first and last time, and the latest messages.
+- **Why it matters:** No ticket waits for a human (TRDD-JM1U649N), so one agent looks at the condition once and closes the ticket with a machine verdict instead of leaving a reminder that recurs forever.
+- **Fix attempted:** Read the latest ledger messages in `Found:` and check whether the condition still holds. Gone: close as resolved with what was checked. Fixable without typing into another session, touching credentials, pushing or publishing: fix it. Otherwise close as parked, naming the missing remedy.
 
 ### `MEMCORP-001` — a wikimem page in {scope} fails an ERROR-level lint rule: {detail}
 
@@ -435,7 +435,7 @@ unattended access to your repository.
 |---|---|---|---|---|
 | `LEDGER-001` | MEDIUM | none | janitor:ledger-to-card | {where} keeps recurring in the findings ledger and no ticket tracks it |
 | `LEDGER-002` | MEDIUM | none | janitor:ledger-to-card | {where} keeps recurring in the findings ledger and no ticket or TRDD tracks it |
-| `LEDGER-003` | MEDIUM | none | janitor:ledger-to-card | {where} keeps recurring in the findings ledger and only the owner can fix it |
+| `LEDGER-003` | MEDIUM | none | janitor:ledger-to-card | {where} keeps recurring in the findings ledger and its remedy may be a human action |
 | `LEDGER-004` | HIGH | none | janitor:ledger-to-card | the ledger-to-card detector could not file a recurring finding as a ticket or proposal |
 
 ### MCPSEC

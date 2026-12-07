@@ -228,9 +228,8 @@ class Raised:
 
     The two domains are deliberately NOT symmetric about that line, because only one of them can act:
 
-      HARNESS — announced ONCE, on open. The janitor is about to fix it itself; repeating the line
-                every five minutes would be pure nag, and a nag that recurs forever trains its reader
-                to ignore it.
+      HARNESS — never announced (TRDD-JM1U649N). The daemon launches an agent that fixes it, so a line
+                would only distract the project's main agent, and a nag trains its reader to ignore it.
       PROJECT — re-announced on EVERY raise, until someone approves. Nothing is fixed until the main
                 Claude runs the command, so a reminder that stops is a finding silently dropped — and
                 the one line that WAS printed may well have landed inside a compaction. The user asked
@@ -373,13 +372,14 @@ def raise_issue(
             # birth — the ticket layer already dedupes re-raises) in the affected
             # project's per-project mailbox, ref'd by the ticket id so a later session
             # (or the dashboard) resolves the body on demand. The returned drift line
-            # is deliberately ignored: `line` below is this call's richer surface.
+            # is deliberately ignored: a HARNESS ticket prints nothing (see the return below).
             findings_ledger.record(
                 sev=t.severity, code=code, src=org, msg=title, ref=t.id,
                 project_dir=project_dir, now=now,
             )
-        line = f"[ticket] {code} {t.id} ({t.severity}): {title} — the janitor will repair this itself" if first_time else ""
-        return Raised(code=code, domain=tickets.HARNESS, ok=True, ticket_id=t.id, line=line, why=why, first_seen=first_time)
+        # No line at all (TRDD-JM1U649N): the daemon works a HARNESS ticket by itself, so a line about it would only
+        # distract the project's main agent.
+        return Raised(code=code, domain=tickets.HARNESS, ok=True, ticket_id=t.id, why=why, first_seen=first_time)
 
     proposed = ticket_proposal.propose(
         kind=issue.kind,

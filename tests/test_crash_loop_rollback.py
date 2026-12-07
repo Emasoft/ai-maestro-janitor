@@ -334,9 +334,29 @@ def test_crash_loop_no_fallback_is_failopen_noop(phase_env):
     _trip_breaker(dispatch)
     out = _capture(dispatch._phase_crash_loop_rollback)
     assert "[janitor-rollback]" not in out, "no fallback exists, so nothing may be rolled back"
-    assert "DAEMON-001" in out, "a crash-looping daemon must still be ticketed"
+    # TRDD-JM1U649N: a harness ticket is filed but no longer printed, so look in the ticket store, not at stdout.
+    import tickets
+
+    assert [t.kind for t in tickets.load_all()] == ["daemon-crash-loop"], "a crash-looping daemon must still be ticketed"
     assert dispatch.vu.read_quarantine() == set(), \
         "with no fallback, nothing may be quarantined (fail-open)"
+
+
+def test_crash_loop_launches_an_agent_without_the_daemon(phase_env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """TRDD-JM1U649N: the daemon launches tickets, so the heartbeat must launch the ticket about a daemon that keeps dying."""
+    record = tmp_path / "launched.txt"
+    fake = tmp_path / "fake-claude"
+    fake.write_text(f'#!/bin/sh\n[ "$1" = agents ] && {{ echo "[]"; exit 0; }}\necho "$*" > "{record}.tmp" && mv "{record}.tmp" "{record}"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("JANITOR_CLAUDE_BIN", str(fake))
+    dispatch = _import_dispatch()
+    _trip_breaker(dispatch)
+    assert _capture(dispatch._phase_crash_loop_rollback) == ""
+    deadline = time.time() + 60
+    while not record.exists() and time.time() < deadline:
+        time.sleep(0.1)
+    args = record.read_text()
+    assert "--bg" in args and "janitor-repair-agent" in args and str(phase_env["project"]) in args
 
 
 def test_phase_swallows_exceptions(phase_env):

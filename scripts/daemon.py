@@ -92,6 +92,7 @@ import rules_installer as ri  # noqa: E402  # post-uninstall orphaned-rule clean
 import session_liveness as sl  # noqa: E402  # diagnosis→recovery mapping (TRDD-324223a6)
 import state  # noqa: E402
 import supervisor as oauth_supervisor  # noqa: E402  # scripts/oauth_rotator/supervisor.py
+import ticket_launch  # noqa: E402  # launches due support tickets as background agents (TRDD-JM1U649N); static import so keepalive_stage stages it
 import user_intent  # noqa: E402  # hid_idle_seconds — the typing signal gating ALL injection (TRDD-6Q0OYYYH)
 import version_update_lib as vu  # noqa: E402
 
@@ -269,6 +270,10 @@ _INTERVAL_FLEET_STOP = _env_interval(
 _INTERVAL_GH_NOTIFY_INBOX = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_GH_NOTIFY_INBOX_INTERVAL", 60
 )
+
+_INTERVAL_TICKET_LAUNCH = _env_interval(
+    "CLAUDE_PLUGIN_OPTION_DAEMON_TICKET_LAUNCH_INTERVAL", 300
+)  # 5 min, the cadence the per-session ticket scheduler had (TRDD-JM1U649N)
 
 # 6 h — the C3 last-good re-pin, on its OWN unabsorbed chore (TRDD-ZM5LZ24Y). Same cadence
 # as version-update because it certifies the same thing; the point of the split is WHO runs
@@ -2064,7 +2069,7 @@ def task_session_liveness(fleet: list | None = None) -> None:
                         src="daemon",
                         # WHY: a declined recovery typed nothing, and its remedy is a human action at that pane
                         # (the janitor will not send the keystroke itself). Marked human-only so ledger-to-card
-                        # files it as LEDGER-003 (needs_human), not LEDGER-001 (a repair agent dispatched to a
+                        # files it as LEDGER-003 (one look, then a verdict), not LEDGER-001 (a repair of a
                         # session it must not type into).
                         actor="human",
                         msg=(
@@ -3461,6 +3466,14 @@ def task_gh_notify_inbox() -> None:
         dedupe.emit_forget(seen, k)
     state.log_line("daemon", f"gh-notify-inbox: published {count} notification thread(s)")
 
+def task_ticket_launch() -> None:
+    """Launch due support tickets as background agents, fleet-wide (TRDD-JM1U649N).
+
+    Owner order 2026-11-27: the janitor works its own tickets and never loads a project's main agent with them.
+    The daemon owns it because it is the host's singleton, so the launch caps are machine-wide. It deliberately
+    lets an exception out: a failed run is what feeds the daemon's streak and quarantine."""
+    ticket_launch.run()
+
 
 class Task:
     """One periodic unit of work owned by the daemon.
@@ -3799,6 +3812,10 @@ def _build_tasks() -> list[Task]:
         Task("session-liveness", _INTERVAL_SESSION_LIVENESS, task_session_liveness),
         Task("fleet-stop", _INTERVAL_FLEET_STOP, task_fleet_stop),
         Task("gh-notify-inbox", _INTERVAL_GH_NOTIFY_INBOX, task_gh_notify_inbox),
+        # background: a fleet scan plus a launch that may wait 60 s. Not pressure-exempt: a new agent on a busy
+        # host is exactly what the pressure gate exists to delay (TRDD-JM1U649N).
+        Task("ticket-launch", _INTERVAL_TICKET_LAUNCH, task_ticket_launch,
+             background=True),
         # NOT background: one stat-walk plus at most one `gh` call, and it must not queue
         # behind a 20-minute marketplace refresh in the bulk lane — the whole point is that
         # this chore keeps running when the others are taken away.

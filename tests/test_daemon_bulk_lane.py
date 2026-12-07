@@ -230,6 +230,7 @@ def test_build_tasks_background_split_pins_the_survival_beats_foreground() -> No
         # marketplace refresh retired from the roster (server-absorbed chore removal).
         "fleet-plugins-update", "version-update",
         "github-config-audit",
+        "ticket-launch",  # a fleet scan plus a launch that may wait 60 s (TRDD-JM1U649N)
     }
     assert tasks["oauth-rotator-tick"] is False
     assert tasks["fleet-stop"] is False

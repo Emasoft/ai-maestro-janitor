@@ -104,8 +104,8 @@ def test_kill_switch_refuses_launch(env: dict[str, Path]) -> None:
     assert not (bg_launch.worktree_root(env["repo"]) / "job1").exists()
 
 
-def test_cap_refuses_at_two_live_sessions(env: dict[str, Path]) -> None:
-    """Two live sessions refuse a third; a state outside the finished set counts live; done and foreign names do not."""
+def test_cap_refuses_while_sessions_are_live(env: dict[str, Path]) -> None:
+    """Live sessions refuse a launch (the cap is one); a state outside the finished set counts live; done and foreign names do not."""
     # Checks the rule that any state outside {done, failed, stopped} counts as live. The real
     # active state value has not been observed, so a synthetic one is used on purpose.
     env["agents"].write_text(

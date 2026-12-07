@@ -1220,10 +1220,10 @@ fix = "none"
 gate_floor = false
 emitter = "janitor:ledger-to-card"
 kind = "ledger-finding-human"
-summary = "{where} keeps recurring in the findings ledger and only the owner can fix it"
-what = "A finding whose remedy is a human action (a macOS automation permission, a stalled worker session) has been recorded repeatedly in the findings ledger with no ticket behind it. The `Found:` line gives the entry count, the first and last time, and the latest messages."
-why = "No agent can clear this condition, so a dispatched repair would only burn attempts. The ticket goes straight to needs_human and stays on the board, surfaced on every fire, until the owner acts."
-fix_text = "The owner performs the action named in the latest ledger messages, then closes the ticket."
+summary = "{where} keeps recurring in the findings ledger and its remedy may be a human action"
+what = "A finding whose remedy is usually a human action (a stalled session, a release made outside the pipeline) has been recorded repeatedly in the findings ledger with no ticket behind it. The `Found:` line gives the entry count, the first and last time, and the latest messages."
+why = "No ticket waits for a human (TRDD-JM1U649N), so one agent looks at the condition once and closes the ticket with a machine verdict instead of leaving a reminder that recurs forever."
+fix_text = "Read the latest ledger messages in `Found:` and check whether the condition still holds. Gone: close as resolved with what was checked. Fixable without typing into another session, touching credentials, pushing or publishing: fix it. Otherwise close as parked, naming the missing remedy."
 
 [[issue]]
 code = "LEDGER-004"

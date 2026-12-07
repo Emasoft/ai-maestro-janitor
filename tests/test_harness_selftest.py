@@ -207,7 +207,7 @@ def _detector_fixtures(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def test_marker_green_on_real_sources(tmp_path):
-    """The real detector sources carry all six memory markers + [janitor-ticket], and the
+    """The real detector sources carry every memory marker and no [janitor-ticket], and the
     real sanitize defangs → green."""
     mm, td = _detector_fixtures(tmp_path)
     assert hs.probe_marker_path(memory_maintenance_path=mm, ticket_dispatch_path=td) is None
@@ -221,10 +221,10 @@ def test_marker_red_on_missing_memory_marker(tmp_path):
     assert res is not None and "memory-maintenance" in res[1]
 
 
-def test_marker_red_on_missing_ticket_marker(tmp_path):
-    """[janitor-ticket] gone from ticket-dispatch.py → FAIL (the second SSOT)."""
+def test_marker_red_when_the_ticket_marker_comes_back(tmp_path):
+    """[janitor-ticket] back in ticket-dispatch.py → FAIL: the daemon launches tickets (TRDD-JM1U649N)."""
     mm, td = _detector_fixtures(tmp_path)
-    td.write_text(td.read_text().replace("[janitor-ticket]", "[janitor-GONE]"), encoding="utf-8")
+    td.write_text(td.read_text() + 'print("[janitor-ticket]")\n', encoding="utf-8")
     res = hs.probe_marker_path(memory_maintenance_path=mm, ticket_dispatch_path=td)
     assert res is not None and "ticket-dispatch" in res[1]
 

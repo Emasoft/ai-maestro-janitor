@@ -371,7 +371,7 @@ scheduler dispatches **{spec.agent}** to fix it at the next free heartbeat slot.
 
 ## Verification
 
-The dispatched agent is fail-safe: it fixes what is safe and FLAGS what needs a human (it never
+The dispatched agent is fail-safe: it fixes what is safe and PARKS the rest with the missing remedy (it never
 rotates credentials, never force-pushes, never pushes to `main`). It returns one line plus a report
 path, and closes the ticket with an explicit status.
 

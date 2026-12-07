@@ -11,7 +11,7 @@ and neither was covered by a test until now:
      what the marker design says it must never be.
 
   2. **A TICKET IS NEVER SILENTLY DROPPED.** A failed repair retries, and when the attempts are spent
-     it becomes `needs_human` and is surfaced on every fire. A ticket that quietly disappears is
+     it is `parked`, with the refusal recorded. A ticket that quietly disappears is
      indistinguishable from one that was fixed — the failure mode this whole system was built against.
 
 The CLI is run as a SUBPROCESS on purpose. Its exit code is the contract (the skill's step 1 is "if
@@ -199,9 +199,9 @@ def test_close_resolved_records_what_was_done_and_archives_it(project: Path) -> 
     assert tickets.load_all() == [], "a closed ticket must leave the live queue"
 
 
-def test_close_failed_retries_and_then_ASKS_FOR_A_HUMAN(project: Path) -> None:
+def test_close_failed_retries_and_then_PARKS(project: Path) -> None:
     """The honest give-up. A repair that fails is retried with backoff, and when the attempts are spent
-    the ticket becomes `needs_human` — a real state the heartbeat surfaces on every fire. It must never
+    the ticket is `parked`, a real terminal state with a recorded refusal (TRDD-JM1U649N). It must never
     just go quiet: a ticket that vanishes looks exactly like a ticket that was fixed."""
     t = _ticket(status=tickets.IN_PROGRESS)
     assert t.max_attempts >= 2, "this test assumes at least one retry before giving up"
@@ -217,7 +217,10 @@ def test_close_failed_retries_and_then_ASKS_FOR_A_HUMAN(project: Path) -> None:
             now.status = tickets.IN_PROGRESS  # the scheduler re-dispatches; simulate the next claim
             tickets.save(now)
 
-    assert _reload(t.id).status == tickets.NEEDS_HUMAN
+    assert _reload(t.id).status == tickets.PARKED
+    # Parked without a verdict: the detector must not re-open it on its next fire (TRDD-JM1U649N).
+    assert tickets.refusal_for(t.dedupe_key, t.evidence) == t.id
+    assert "expires" in tickets.read_refusals()[t.dedupe_key]
     assert "the fix did not hold" in _reload(t.id).resolution
 
 

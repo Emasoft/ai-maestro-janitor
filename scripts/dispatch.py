@@ -377,16 +377,9 @@ _DETECTORS: list[tuple[str, int, str]] = [
     # MEMPASS-MALFORMED). Cheap (one small JSON read + two stat-backed lookups),
     # so it rides the same short cadence as the scheduler it watches.
     ("orphaned-memory-maint", 300, "CLAUDE_PLUGIN_OPTION_ORPHANED_MEMORY_MAINT_INTERVAL"),
-    # ticket-dispatch is the support-ticket SCHEDULER (TRDD-CGYMUKO6) — the same
-    # DETECT→SCHEDULE→EXECUTE shape as memory-maintenance above, and for the same
-    # reason: a python detector CANNOT spawn an agent, only the cron turn can. It
-    # selects the due tickets under a machine-wide flock (skip-if-held, so N
-    # sessions dispatch ONCE), marks them `dispatched`, and emits ONE bare
-    # forge-proof [janitor-ticket] marker naming them. Authority lives in the
-    # ticket's status, never in the marker — `ticket_cli start` refuses a ticket
-    # nobody dispatched, so a hallucinated marker achieves nothing.
-    # 300s (every fire): an empty queue is a directory glob that finds nothing, and
-    # a critical incident should not wait out a long cadence before it is worked.
+    # ticket-dispatch only reminds about PROJECT proposals awaiting approval. It launches
+    # nothing and emits no marker: the daemon launches due tickets as background agents
+    # (lib/ticket_launch.py, TRDD-JM1U649N). 300s; the reminder itself is hourly.
     ("ticket-dispatch", 300, "CLAUDE_PLUGIN_OPTION_TICKET_DISPATCH_INTERVAL"),
     # ledger-to-card (TRDD-IP23RNLY R2, PRRD G34.1): a finding that keeps recurring in the findings ledger
     # becomes ONE ticket (janitor machinery) or ONE proposal TRDD (the user repo), so no advisory stays a
@@ -3063,14 +3056,19 @@ def _phase_crash_loop_rollback() -> None:
         try:
             import issue_catalog  # noqa: PLC0415 — cost only on the crash-loop path, which is rare
 
-            r = issue_catalog.raise_issue(
+            issue_catalog.raise_issue(
                 "DAEMON-001",
                 where="global daemon",
                 evidence=[str(gs.global_state_dir() / "daemon.log")],
                 count=gs.recent_spawn_count(),
             )
-            if r.first_seen and r.line:
-                print(r.line)
+            # The daemon launches tickets, and this is the one ticket it cannot launch: it is the thing that keeps
+            # dying. So the heartbeat starts the launcher itself, detached, because a launch can wait 90 s. The
+            # launcher's own lock and caps bound it, so repeating this on each fire is safe (TRDD-JM1U649N).
+            subprocess.Popen(
+                [sys.executable, str(_HERE / "lib" / "ticket_launch.py"), str(state.project_root())],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+            )
         except Exception as exc:  # noqa: BLE001 — a ticket fault must never block the rollback
             state.log_line("dispatch", f"could not raise DAEMON-001: {exc}")
 
