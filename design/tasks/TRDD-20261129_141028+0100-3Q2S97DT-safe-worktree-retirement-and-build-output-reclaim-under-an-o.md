@@ -4,7 +4,7 @@ title: Safe worktree retirement and build-output reclaim under an owner-approved
 column: todo
 status: tasked
 created: 2026-11-29T14:10:28+0100
-updated: 2026-12-05T23:37:40+0100
+updated: 2026-12-07T09:51:06+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -45,6 +45,7 @@ A plain git worktree remove keeps the branch but deletes every ignored file of t
 - 2026-11-29T20:51:06+0100 — OWNER RULING (chat, verbatim): "remember: when you are not sure, asking the main agent of an active session is the only way to go. but it must be the janitor of the very project owning the worktrees that should do it. it must be part of his chores."
 - 2026-11-29T21:28:05+0100 — APPROVED by user (min-approval-requirement: user). owner rulings 2026-11-29 recorded in the Approval log.
 - 2026-11-29T21:28:06+0100 — column → todo by user. design reviewed twice; phase A in dev
+- 2026-12-07T09:51:05+0100 — OWNER ORDER (chat, verbatim): "improve the detection of worktrees and other tempo and outdated files and folders filling the project folder. be sure that the janitor force the merges of the worktrees after they ended and then delete the worktrees. always send a message to the main agent to ask for confirmation if the worktree usage status is not clear." Main agent reading: an ended worktree whose branch is ahead is now MERGED into the branch it came from before removal (this extends policy item 2, which kept unmerged branches); an unclear status is asked by SendMessage, as the 2026-11-29 rulings already say. Card TRDD-G9BEXFX6 carries the merge step.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-11-29
 

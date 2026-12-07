@@ -4,7 +4,7 @@ title: Janitor merges ended janitor worktrees, deletes them, and asks the main a
 column: todo
 status: tasked
 created: 2026-12-07T08:35:52+0100
-updated: 2026-12-07T08:35:52+0100
+updated: 2026-12-07T09:51:08+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -32,3 +32,8 @@ Main agent reading (not the owner words):
 ## Approval log
 
 - 2026-12-07T08:35:52+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Scope correction
+
+- 2026-12-07T09:33:10+0100 main agent: the title narrowed the order. The owner wrote 'the worktrees' filling the project folder, so this covers EVERY linked worktree of a project, not only janitor-made ones. Build on the existing worktree steward (TRDD-3Q2S97DT, option worktree_steward, inventory only today) and issue #387. Status is clear only when: no live Claude session or process has its cwd in the worktree, the worktree is clean, the merge into the branch it came from has no conflict, and it touches no file that is dirty in the main checkout. Anything else is unclear and the main agent is asked; the message channel is to be designed with the mods-expert-developer agent (the owner said mods can intervene directly). Whether janitor-made PROJECT worktrees should exist at all depends on TRDD-9LZHQIJD (project-code tickets refused).
+- 2026-12-07T09:51:07+0100 main agent: this card is the MERGE step of the existing design TRDD-3Q2S97DT (child E of TRDD-H5XZFU8C), whose Approval log holds the owner rulings of 2026-11-29 and this order; build it there, after child A TRDD-93VV5M1K.
