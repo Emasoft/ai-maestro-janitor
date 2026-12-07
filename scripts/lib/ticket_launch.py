@@ -1,8 +1,8 @@
-"""Launch the janitor's due support tickets as `claude --bg` agents (TRDD-JM1U649N).
+"""The launch beat: start the janitor's own work as `claude --bg` agents (TRDD-JM1U649N).
 
 Called by the daemon chore `ticket-launch` (daemon.py). The project's main agent takes no part: no heartbeat
-token, no printed line. Each beat visits every project that has a live Claude session, brings its ticket store
-up to date, and launches at most ONE agent machine-wide, for the worst ticket found.
+token, no printed line. Each beat visits every project that has a live Claude session and launches at most ONE
+agent machine-wide: for the worst due support ticket, else for a due memory chore (memory_launch.py).
 
 Every ticket function is called with the OTHER project's own state dir. The cached `state.state_dir()` names
 the daemon's project, so it must never be used here.
@@ -10,7 +10,6 @@ the daemon's project, so it must never be used here.
 
 from __future__ import annotations
 
-import re
 import shlex
 import shutil
 import sys
@@ -24,10 +23,8 @@ import global_state  # sibling in scripts/lib/
 import state  # sibling in scripts/lib/
 import tickets  # sibling in scripts/lib/
 
-# The job id this module gives a launch: the ticket id plus the launch epoch. Unique per launch, so a leftover
-# path or branch never blocks a retry; and it is what proves a scratch folder was created here.
-_JOB_RE = re.compile(r"T-[0-9A-Z]{8}-(\d{10})")
 _SCRATCH_MAX_AGE_S = 86400
+_BLOCKED_MAX_S = 6 * 3600
 
 
 def _log(msg: str) -> None:
@@ -36,14 +33,22 @@ def _log(msg: str) -> None:
 
 def run() -> None:
     """One beat of the daemon chore. Raises when something failed, so the daemon counts a failed run."""
-    if not tickets.config("TICKETS_ENABLED"):
+    with_tickets = bool(tickets.config("TICKETS_ENABLED"))
+    try:
+        import memory_launch  # noqa: PLC0415 - see _launch_memory
+
+        with_memory = memory_launch.enabled()
+    except Exception:  # noqa: BLE001 - the memory step raises it again, after the tickets had their turn
+        with_memory = True
+    if not with_tickets and not with_memory:
         return
     now = int(time.time())
-    launch_due({inst.project_root for inst in fleet_scan.gather_fleet(now=now) if inst.project_root}, now=now)
+    roots = {inst.project_root for inst in fleet_scan.gather_fleet(now=now) if inst.project_root}
+    launch_due(roots, now=now, with_tickets=with_tickets, with_memory=with_memory)
 
 
-def launch_due(roots: Iterable[str], *, now: int) -> None:
-    """Launch at most one due ticket among the projects at `roots`, then sweep old scratch folders.
+def launch_due(roots: Iterable[str], *, now: int, with_tickets: bool = True, with_memory: bool = False) -> None:
+    """One beat: launch at most one agent for the projects at `roots`, a ticket first, then sweep old scratch folders.
 
     Skip-if-held: the lock also serializes the store updates below against any other launcher. One project's
     broken store, or one failed step, must not stop the others, so errors are collected and raised at the end."""
@@ -51,29 +56,72 @@ def launch_due(roots: Iterable[str], *, now: int) -> None:
     with global_state.ticket_dispatch_lock() as held:
         if not held:
             return
-        due: list[tuple[tickets.Ticket, Path]] = []
-        for root in sorted({Path(r) for r in roots}):
-            state_dir = root / ".janitor" / "state"
-            # A project its user disarmed is left alone entirely: no launch, no store update.
-            if (state_dir / state.DISARMED_FLAG).is_file() or not tickets.tickets_dir(state_dir).is_dir():
-                continue
-            try:
-                due += [(t, root) for t in _due(state_dir, now)]
-            except Exception as exc:  # noqa: BLE001 - collected, re-raised below
-                _log(f"{root}: {exc}")
-                errors.append(exc)
-        due.sort(key=lambda row: (-tickets.SEVERITY_RANK.get(row[0].severity, 0), row[0].opened_at))
-        steps: list[Callable[[], None]] = [lambda: _sweep_scratch(now)]
-        if due:
-            # One launch per beat: each one can cost about 150k tokens.
-            steps.insert(0, lambda: _launch(*due[0], now))
+        # A project its user disarmed is left alone entirely: no launch, no store update.
+        armed = [r for r in sorted({Path(r) for r in roots}) if not (r / ".janitor" / "state" / state.DISARMED_FLAG).is_file()]
+        steps: list[Callable[[], bool]] = []
+        if with_tickets:
+            steps.append(lambda: _launch_ticket(armed, now, errors))
+        if with_memory:
+            steps.append(lambda: _launch_memory(armed, now, errors))
+        launched = blocked = False
         for step in steps:
             try:
-                step()
+                launched = step()
+            except bg_launch.LaunchDeferred as exc:
+                _log(f"waiting: {exc.reason}")
+                blocked = isinstance(exc, bg_launch.LaunchBlocked)
+            except Exception as exc:  # noqa: BLE001 - collected, re-raised below
+                errors.append(exc)
+            # One launch per beat: each one can cost about 150k tokens. And a taken slot is taken for the next step too.
+            if launched or blocked:
+                break
+        for check in (lambda: _check_blocked(blocked, now), lambda: _sweep_scratch(now)):
+            try:
+                check()
             except Exception as exc:  # noqa: BLE001 - collected, re-raised below
                 errors.append(exc)
     if errors:
         raise RuntimeError("; ".join(f"{type(e).__name__}: {e}" for e in errors)) from errors[0]
+
+def _check_blocked(blocked: bool, now: int) -> None:
+    """Raise once launches have been blocked by a session for over 6 h in a row while work was due.
+
+    One such wait is normal. Hours of them means a hang that would otherwise stop all work in silence, so it becomes
+    a failed run, which the daemon reports (TRDD-JM1U649N). A spent cap or a kill switch is not a block."""
+    stamp = global_state.global_state_dir() / "bg-launch-blocked-since.ts"
+    if not blocked:
+        stamp.unlink(missing_ok=True)
+        return
+    since = state.read_int_state(stamp, 0)
+    if not since:
+        state.atomic_write(stamp, str(now))
+    elif now - since > _BLOCKED_MAX_S:
+        raise RuntimeError(f"no launch was possible for {(now - since) // 3600} h: another session holds the slot or cannot be listed")
+
+def _launch_ticket(roots: list[Path], now: int, errors: list[Exception]) -> bool:
+    """Launch the worst due ticket of the projects at `roots`; True if a session may have started."""
+    due: list[tuple[tickets.Ticket, Path]] = []
+    for root in roots:
+        state_dir = root / ".janitor" / "state"
+        if not tickets.tickets_dir(state_dir).is_dir():
+            continue
+        try:
+            due += [(t, root) for t in _due(state_dir, now)]
+        except Exception as exc:  # noqa: BLE001 - reported by the caller at the end of the beat
+            _log(f"{root}: {exc}")
+            errors.append(exc)
+    if not due:
+        return False
+    t, root = min(due, key=lambda row: (-tickets.SEVERITY_RANK.get(row[0].severity, 0), row[0].opened_at))
+    return _launch(t, root, now)
+
+def _launch_memory(roots: list[Path], now: int, errors: list[Exception]) -> bool:
+    """Launch the oldest due memory chore of the projects at `roots`; True if a session may have started."""
+    # Imported only here: it pulls in the memory modules, and a fault in one of them must stop neither the daemon from
+    # starting, nor the tickets, nor the crash-loop launch (__main__), which works only tickets (TRDD-JM1U649N).
+    import memory_launch  # noqa: PLC0415
+
+    return memory_launch.launch_next(roots, now=now, errors=errors)
 
 
 def _save(t: tickets.Ticket, state_dir: Path, now: int) -> None:
@@ -140,7 +188,8 @@ def _prompt(t: tickets.Ticket, root: Path) -> str:
     )
 
 
-def _launch(t: tickets.Ticket, root: Path, now: int) -> None:
+def _launch(t: tickets.Ticket, root: Path, now: int) -> bool:
+    """Launch an agent for `t`; True if a session may have started."""
     state_dir = root / ".janitor" / "state"
     previous = t.dispatched_at
     # Saved BEFORE the launch: the agent's `ticket_cli start` refuses a ticket that is not dispatched. And NOT saved
@@ -152,10 +201,9 @@ def _launch(t: tickets.Ticket, root: Path, now: int) -> None:
         bg_launch.launch(
             root, f"ai-maestro-janitor:{t.agent}", f"{t.id}-{now}", _prompt(t, root), worktree=t.domain == tickets.PROJECT
         )
-    except bg_launch.LaunchDeferred as exc:
+    except bg_launch.LaunchDeferred:
         _reopen(t.id, state_dir, dispatched_at=previous)
-        _log(f"{t.id} waits: {exc.reason}")
-        return
+        raise
     except bg_launch.LaunchUncertain as exc:
         # An agent may be running, so the ticket stays dispatched. If none claims it, reclaim_stale must not charge
         # an attempt for a launch that may never have happened.
@@ -171,6 +219,7 @@ def _launch(t: tickets.Ticket, root: Path, now: int) -> None:
     else:
         _log(f"launched {t.agent} for {t.id} ({t.kind}) of {root}")
     tickets.record_dispatch(t.id, now=now, state_dir=state_dir)
+    return True
 
 
 def _reopen(ticket_id: str, state_dir: Path, *, dispatched_at: int, not_before: int | None = None) -> None:
@@ -192,7 +241,7 @@ def _sweep_scratch(now: int) -> None:
         return
     old: list[Path] = []
     for path in base.iterdir():
-        m = _JOB_RE.fullmatch(path.name)
+        m = bg_launch.JOB_RE.fullmatch(path.name)
         if m is None or path.is_symlink() or not path.is_dir():
             continue
         if now - max(int(m.group(1)), int(path.stat().st_mtime)) > _SCRATCH_MAX_AGE_S:

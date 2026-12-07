@@ -1,6 +1,6 @@
 ---
 name: janitor-memory-relocate
-description: 'RELOCATE executor — the duty-14 pass (TRDD-QDYQLM5V) that moves an OFF-TOPIC atom or page-level lesson to the page that owns its topic, or LINKS it and leaves it in place. MOVE versus LINK is a semantic judgment per candidate: if the general form of the lesson already exists on the methodology/owning page, LINK and leave; otherwise MOVE the whole atom via memgrep migrate-mem-atom (relocation, never deletion — the source retains a [[link]]). Runs on a [janitor-memory-relocate] marker, or "move this atom to the right page", "off-topic memory atom", "this lesson is parked on the wrong page".'
+description: 'RELOCATE executor — the duty-14 pass (TRDD-QDYQLM5V) that moves an OFF-TOPIC atom or page-level lesson to the page that owns its topic, or LINKS it and leaves it in place. MOVE versus LINK is a semantic judgment per candidate: if the general form of the lesson already exists on the methodology/owning page, LINK and leave; otherwise MOVE the whole atom via memgrep migrate-mem-atom (relocation, never deletion — the source retains a [[link]]). Runs when the janitor daemon launches it, or on "move this atom to the right page", "off-topic memory atom", "this lesson is parked on the wrong page".'
 ---
 
 # Janitor memory — RELOCATE (move an off-topic atom to the page that owns its topic)

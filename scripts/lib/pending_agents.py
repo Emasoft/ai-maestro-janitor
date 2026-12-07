@@ -156,7 +156,7 @@ _MAX_DESC_LEN = 120
 # background agent is housekeeping the janitor queued — NOT a time-sensitive wait
 # — so it must be excluded from the heartbeat cadence FAST probe (TRDD-CI6ZTNB9 /
 # issue #89). A controller whose FAST input is a condition it produces itself
-# oscillates for free: dispatch emits a `[janitor-memory-*]` marker → the memory
+# oscillates for free: dispatch emitted a `[janitor-memory-*]` marker (until TRDD-JM1U649N) → the memory
 # agent spawns → the pending count flips the tier to FAST → a re-arm burns a turn,
 # then the agent finishes and another re-arm burns a second — for every memory
 # chore. Keyed on a substring so BOTH the short (`janitor-memory-…`) and the

@@ -202,6 +202,7 @@ def main() -> int:
             print(f"REFUSED: {t.id} is `{t.status}`, not dispatched — nothing authorized this work")
             return 1
         t.status = tickets.IN_PROGRESS
+        t.claimed_at = now
         t.updated_at = now
         tickets.save(t)
         print(f"{t.id} in_progress")

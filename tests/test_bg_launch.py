@@ -10,7 +10,9 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -19,6 +21,7 @@ sys.path.insert(0, str(REPO / "scripts" / "lib"))
 
 import bg_launch  # noqa: E402
 import global_state  # noqa: E402
+import state  # noqa: E402
 from exe_path import exe  # noqa: E402
 
 FAKE_CLAUDE = """#!{python}
@@ -105,41 +108,64 @@ def test_kill_switch_refuses_launch(env: dict[str, Path]) -> None:
 
 
 def test_cap_refuses_while_sessions_are_live(env: dict[str, Path]) -> None:
-    """Live sessions refuse a launch (the cap is one); a state outside the finished set counts live; done and foreign names do not."""
-    # Checks the rule that any state outside {done, failed, stopped} counts as live. The real
-    # active state value has not been observed, so a synthetic one is used on purpose.
-    env["agents"].write_text(
-        json.dumps(
-            [
-                {"kind": "background", "name": "janitor-a", "state": "x-unobserved"},
-                {"kind": "background", "name": "janitor-b", "state": "done"},
-                {"kind": "background", "name": "janitor-c", "state": "x-unobserved"},
-                {"kind": "background", "name": "other", "state": "x-unobserved"},
-            ]
-        )
-    )
-    assert bg_launch.live_sessions() == ["janitor-a", "janitor-c"]
-    with pytest.raises(bg_launch.LaunchRefused):
+    """Our live background sessions refuse a launch (the cap is one); finished, foreign, and non-background ones do not count."""
+    # Any state outside {done, failed, stopped} counts as live, also one never observed.
+    now = int(time.time())
+    ours = [f"janitor-T-AAAAAAAA-{now}", f"janitor-memory-retro-lesson-{now}-0123abcd-{now}"]
+    entries = [
+        {"kind": "background", "name": ours[0], "state": "working"},
+        {"kind": "background", "name": ours[1], "state": "x-unobserved"},
+        {"kind": "background", "name": f"janitor-T-BBBBBBBB-{now}", "state": "done"},
+        {"kind": "interactive", "name": f"janitor-T-CCCCCCCC-{now}", "state": "working"},
+        {"kind": "background", "name": "janitor-a", "state": "working"},
+        {"kind": "background", "name": "other", "state": "working"},
+        {"kind": "background", "state": "working"},
+    ]
+    env["agents"].write_text(json.dumps(entries))
+    assert bg_launch.live_sessions() == ours
+    with pytest.raises(bg_launch.LaunchBlocked):
         bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
     assert not env["record"].exists()
+    env["agents"].write_text(json.dumps(entries[2:]))
+    bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
 
 
-def test_cap_counts_working_sessions_as_live(env: dict[str, Path]) -> None:
-    """Two janitor sessions in the measured live state "working" fill the cap and the launch is refused."""
-    env["agents"].write_text(
-        json.dumps(
-            [
-                {"kind": "background", "name": "janitor-a", "state": "working"},
-                {"kind": "background", "name": "janitor-b", "state": "done"},
-                {"kind": "background", "name": "janitor-c", "state": "working"},
-                {"kind": "background", "name": "other", "state": "working"},
-            ]
-        )
-    )
-    assert bg_launch.live_sessions() == ["janitor-a", "janitor-c"]
-    with pytest.raises(bg_launch.LaunchRefused):
-        bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
-    assert not env["record"].exists()
+@pytest.mark.parametrize(("age_s", "holds"), [(3 * 3600 - 60, True), (3 * 3600 + 60, False)])
+def test_a_session_over_three_hours_old_loses_the_slot(env: dict[str, Path], age_s: int, holds: bool) -> None:
+    """A stuck session must not hold the one slot forever; it is logged and left running."""
+    name = f"janitor-T-AAAAAAAA-{int(time.time()) - age_s}"
+    env["agents"].write_text(json.dumps([{"kind": "background", "name": name, "state": "working"}]))
+    if holds:
+        with pytest.raises(bg_launch.LaunchBlocked):
+            bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
+        return
+    bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
+    assert name in (state.log_dir() / "daemon.log").read_text()
+    assert bg_launch.live_sessions() == [name], "still running, so its folder is still in use"
+
+@pytest.mark.parametrize(
+    ("stamps", "ticket_ok", "memory_ok"),
+    [
+        (["ticket"] * 7, True, True),
+        (["ticket"] * 8, False, False),
+        (["ticket"] * 4 + ["memory"] * 4, False, False),
+        (["memory"] * 4, True, False),
+        (["ticket"] * 3 + ["memory"] * 3, True, True),
+    ],
+)
+def test_memory_may_use_four_of_the_eight_daily_launches(env: dict[str, Path], stamps: list[str], ticket_ok: bool, memory_ok: bool) -> None:
+    path = global_state.init_global_state() / "bg-launch-stamps.txt"
+    text = "".join(f"{int(time.time())} {lane}\n" for lane in stamps)
+    lanes: list[tuple[Literal["ticket", "memory"], bool]] = [("ticket", ticket_ok), ("memory", memory_ok)]
+    for lane, ok in lanes:
+        path.write_text(text)
+        if ok:
+            bg_launch.launch(env["repo"], "a:b", f"job-{lane}", "p", worktree=False, lane=lane)
+            assert path.read_text().splitlines()[-1].endswith(f" {lane}")
+        else:
+            with pytest.raises(bg_launch.LaunchDeferred) as got:
+                bg_launch.launch(env["repo"], "a:b", f"job-{lane}", "p", worktree=False, lane=lane)
+            assert not isinstance(got.value, bg_launch.LaunchBlocked)
 
 
 def test_failed_launch_leaves_no_worktree_or_branch(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:

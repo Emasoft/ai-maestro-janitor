@@ -215,6 +215,7 @@ class Ticket:
     opened_at: int = 0
     updated_at: int = 0
     dispatched_at: int = 0
+    claimed_at: int = 0  # when an agent ran `ticket_cli start`
     launch_uncertain: bool = False  # the launch timed out: a stale `dispatched` then costs no attempt (TRDD-JM1U649N)
     trdd: str = ""  # the approving TRDD id (PROJECT domain only)
     reports: list[str] = field(default_factory=list)
@@ -270,7 +271,10 @@ def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Tick
     for t in tickets:
         if t.status not in IN_FLIGHT:
             continue
-        if now - max(t.dispatched_at, t.updated_at) < stale_s:
+        # Measured from the dispatch or the claim, NOT from updated_at: open_ticket bumps that on every re-raise, so a
+        # detector that kept finding the defect kept a dead agent looking alive forever (TRDD-JM1U649N). A file written
+        # before claimed_at existed falls back to its dispatch time, then to updated_at.
+        if now - (max(t.dispatched_at, t.claimed_at) or t.updated_at) < stale_s:
             continue
         # WHY two wordings: the resolution is the only record of what happened, so it must name the observed
         # state. A never-claimed dispatch and a claimed-then-silent ticket need different fixes, and one shared

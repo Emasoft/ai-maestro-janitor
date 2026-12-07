@@ -1,10 +1,11 @@
-"""Pin the heartbeat rule's prose STATE_DIR recipe to scripts/lib/state.py's real lookup.
+"""Pin the curator agent's prose STATE_DIR recipe to scripts/lib/state.py's real lookup.
 
-rules/janitor-heartbeat-protocol.md re-implements state.py's `_resolve_project_root`
+agents/janitor-memory-subconscious-agent.md re-implements state.py's `_resolve_project_root`
 (CLAUDE_PROJECT_DIR, then a caller override, then `git rev-parse --show-toplevel`,
-then cwd) as a bash one-liner in its `[janitor-memory-*]` row, because a Claude
-session composes STATE_DIR itself before spawning the memory agent — it cannot
-import state.py. Commit ac39cf13 fixed the recipe's else-branch to fall back to
+then cwd) as a bash one-liner, because a Claude session that calls the memory agent
+composes STATE_DIR itself — it cannot import state.py. (Until TRDD-JM1U649N the recipe
+lived in rules/janitor-heartbeat-protocol.md; the daemon now passes STATE_DIR itself.)
+Commit ac39cf13 fixed the recipe's else-branch to fall back to
 cwd (`2>/dev/null || pwd -P`) after a real bug: a no-git workspace root made the
 rule refuse to spawn while state.py itself resolved fine. Nothing enforces that
 the two stay in lock-step; a future edit to either side (e.g. a new project-anchor
@@ -37,7 +38,7 @@ _PROJECT_ROOT = _TESTS_DIR.parent
 _LIB_DIR = _PROJECT_ROOT / "scripts" / "lib"
 # The repo's own shipped source, not whatever happens to be installed under
 # ~/.claude/rules/ on this machine (that copy may lag a plugin update/reinstall).
-_RULE_FILE = _PROJECT_ROOT / "rules" / "janitor-heartbeat-protocol.md"
+_RULE_FILE = _PROJECT_ROOT / "agents" / "janitor-memory-subconscious-agent.md"  # its home since TRDD-JM1U649N
 # The pre-fix recipe (before commit ac39cf13 added the `2>/dev/null || pwd -P`
 # fallback) — proves the recipe/state.py comparison can actually fail: in a
 # no-git folder this diverges from state.state_dir(), which is exactly the bug
@@ -57,7 +58,7 @@ def _extract_recipe() -> str:
     """
     text = _RULE_FILE.read_text()
     match = re.search(
-        r"composition referenced by the memory-chore row above:\s*```bash\n(.*?)\n```",
+        r"the `STATE_DIR` composition \(.*?\):\s*```bash\n(.*?)\n```",
         text,
         re.DOTALL,
     )

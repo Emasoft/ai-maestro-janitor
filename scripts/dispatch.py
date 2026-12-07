@@ -48,10 +48,9 @@ from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE / "lib"))
-# `_HERE` itself (scripts/) — memory_dispatch_claim.py lives there, a sibling of this
-# file rather than under lib/. Explicit, not relying on Python's "script's own dir"
-# auto-insert (this file is always run as __main__ today, but the import must not
-# depend on that staying true).
+# `_HERE` itself (scripts/) for a sibling of this file that is not under lib/. Explicit, not
+# relying on Python's "script's own dir" auto-insert (this file is always run as __main__ today,
+# but an import must not depend on that staying true).
 sys.path.insert(0, str(_HERE))
 
 # The cache-version PARENT — the dir that holds every cached `<version>/` of the
@@ -67,7 +66,6 @@ import dedupe  # noqa: E402
 import findings_ledger  # noqa: E402  -- the quiet heartbeat's pull-model sink
 import global_state as gs  # noqa: E402
 import issue_codes_gen  # noqa: E402  -- registered issue codes + severities (.janitor.toml ignore gate)
-import memory_dispatch_claim  # noqa: E402  -- TRDD-LDSCQ0NU relay-time claim-pool gate
 import memory_scopes  # noqa: E402  -- shared project_slug rule (TRDD-6P0KUSO9 transcript resolution)
 import session_liveness  # noqa: E402  -- SSOT for the `FIRED rearm → iterm` evidence parse
 import state  # noqa: E402
@@ -356,9 +354,8 @@ _DETECTORS: list[tuple[str, int, str]] = [
     # NEAR-FREE per fire: a stat + int-compare on the global last-run stamp via
     # memory_settings.is_due — NO memgrep, no corpus read. When an editorial pass
     # is due it takes a machine-wide flock (skip-if-held so N sessions fire ONCE),
-    # round-robins ONE scope/heartbeat, stamps mark_ran, and emits a single BARE
-    # forge-proof marker ([janitor-memory-*] — split/repair/harvest/consolidate/conflict) the cron
-    # turn silent-executes. Honors editor_enabled() + the edit_project_scope gate
+    # round-robins ONE scope/heartbeat, stamps mark_ran, and writes a pending record; the
+    # daemon launches an agent from it (TRDD-JM1U649N). Honors editor_enabled() + the edit_project_scope gate
     # (PROJECT skipped unless opted in — it's in-repo + unpushable). The detector's
     # OWN per-intervention is_due is the real cadence, so this dispatch cadence is
     # short (300s = every heartbeat) to give the due-check a chance each fire; an
@@ -1333,178 +1330,6 @@ def _dedupe_drift_text(name: str, text: str) -> str:
     return "\n".join(kept) + "\n" if kept else ""
 
 
-_MEMORY_MARKER_RE = re.compile(r"\[janitor-memory-([a-z0-9-]+)\]")
-
-
-def _suppress_stale_memory_markers(text: str, *, force: bool = False) -> str:
-    """Drop a bare `[janitor-memory-<chore>]` line whose claim pool is empty
-    (TRDD-LDSCQ0NU / janitor#300), or every such line unconditionally when `force`.
-
-    This is the RELAY-time gate, not a duplicate of the scheduler's own
-    write-then-verify check in `memory-maintenance.py::_run` — that check reads its
-    own write milliseconds after making it, so it can never see a record a PEER
-    session's agent claims minutes later (issue #300's fire-2: the marker printed
-    again with no unclaimed record left, per the reporter's own read of
-    `global-state/`). The claim pool is PER-PROJECT: `state.state_dir()` resolves
-    to `.janitor/state` under `$CLAUDE_PROJECT_DIR`, else `git rev-parse
-    --show-toplevel` from cwd, else plain cwd (`scripts/lib/state.py:117-136`) — a
-    claim step run from a DIFFERENT project than the one dispatch fired in reads a
-    different pool and this gate cannot see it (tracked as TRDD-N1CPV1QV). This
-    gate only covers the same-project peer-claimed race described above; THIS
-    process re-checking the same-project pool right before the marker leaves the
-    heartbeat is the latest point any machine code can still catch that race,
-    before the session reading this stdout decides to spawn an agent.
-
-    `force=True` is the interrupt-cooldown call site (TRDD-6P0KUSO9 addendum): a fire
-    suppressed for the user's Esc/Ctrl-C must not spawn a memory-chore agent either,
-    regardless of whether the pool is claimable — the disqualifier there is "the user
-    is mid-interaction", not "a peer already claimed it", so the claim-pool lookup is
-    skipped entirely and no MEMORY-MARKER-SUPPRESSED finding is recorded (this is
-    expected behaviour every cooldown fire, not a scheduler/pool disagreement worth a
-    finding).
-
-    Reuses `memory_dispatch_claim.candidates()` + `payload_matches_chore` — the
-    EXACT predicate `claim_one` applies — never a re-implementation of "claimable".
-    Only `[janitor-memory-*]` lines are inspected; everything else in `text`
-    (findings, other markers) passes through unchanged.
-
-    TRDD-7ZMQSXO6 (a): BEFORE the pending-pool check above, also drop the marker
-    while an UNEXPIRED CLAIMED record for the same chore already exists (same scope
-    and root as the oldest pending record; every scope when no pending record exists) — the
-    scheduler re-dispatching a chore whose earlier claim (by this session or a peer)
-    hasn't expired yet must not spawn a second agent onto the same in-flight work.
-    "Unexpired" reuses the EXACT age/threshold math
-    `memory_dispatch_claim.expire_stale_claims` applies with `max_age_s=0` (the value
-    its only real caller, `orphaned-memory-maint.py`, passes) — never a second,
-    driftable definition of "still in flight". `memory_dispatch_claim.py` is owned by
-    another in-flight worker and must not be touched here, so its private
-    `_matching_records`/`CLAIMED_PREFIX`/`_STALE_CLAIM_FLOOR_S` are called directly
-    (module-qualified) instead of adding a new public function there. A drop this way
-    renders the age as `~Nmin` so `_dedupe_drift_text`'s elapsed-time token regex
-    (`_DRIFT_ELAPSED_TOKEN_RE`) matches it and dedup applies via `dedupe.emit_once` —
-    but that dedup is PERMANENT BY KEY, not a rolling window: once THIS chore's
-    deferral has printed once on this project, `emit_once` never lets it print again
-    for any LATER claim of that same chore (an `(Xh Ym)` render was never recognized
-    by that regex, so dedup never triggered at all, which is the bug this fixed —
-    but the fix means only the FIRST deferral is ever visible on stdout). Every
-    deferral after the first is silent on stdout; only the `state.log_line` call
-    below still records each one, so the deferral history survives in the log even
-    though the printed line does not repeat.
-    This is NOT an action: `_decision_fired` is left untouched — `_emit_quiet_if_idle`
-    documents `[janitor-quiet]` as compatible with drift lines, and a deferral has
-    nothing to spawn.
-    """
-    if not text or "[janitor-memory-" not in text:
-        return text
-    import orphaned_memory_maint as omm
-
-    state_dir = state.state_dir()
-    now = int(time.time())
-    out: list[str] = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        m = _MEMORY_MARKER_RE.fullmatch(stripped)
-        if m is None or stripped != line:
-            out.append(line)
-            continue
-        chore = m.group(1)
-        if force:
-            state.log_line(
-                "dispatch",
-                f"memory-dispatch: marker for {chore} suppressed — interrupt cooldown active",
-            )
-            continue
-        deferred_age_s: int | None = None
-        # WHY (janitor#366 / TRDD-7RVC9T6V): a claim blocks only the (scope, root) its spawned
-        # agent would work, never the chore in every scope. The marker names only the chore, so
-        # the target is the record claim_one hands out next (peek_one: oldest first, drained
-        # records skipped). The marker carries no scope, so the target is inferred, and a peer may
-        # claim or supersede it between this read and the dispatch; the claim step remains the
-        # authority, not this target. The scope and root filter, and the expiry bound shared with
-        # expire_stale_claims, live in memory_dispatch_claim so that both paths agree.
-        target: dict | None = None
-        target_path = memory_dispatch_claim.peek_one(state_dir, chore, now)
-        if target_path is not None:
-            try:
-                target = json.loads(target_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError) as exc:  # json.JSONDecodeError is a ValueError
-                # WHY: a half-written or vanished pending file must not crash the heartbeat. The
-                # marker falls back to the any-scope match, and the claim step still decides.
-                state.log_line(
-                    "dispatch",
-                    f"memory-dispatch: pending record for {chore} unreadable ({exc}); matching claims of any scope",
-                )
-                target = None
-        target_scope = "" if target is None else str(target.get("scope") or "")
-        target_root = "" if target is None else str(target.get("root") or "")
-        for _dispatch_id, payload in memory_dispatch_claim.claims_blocking_marker(
-            state_dir, chore, target_scope, target_root
-        ):
-            threshold = memory_dispatch_claim.claim_threshold_s(state_dir, _dispatch_id, payload, now=now)
-            age_s = omm.pending_age_s(payload, now=now)
-            if age_s < threshold:
-                deferred_age_s = age_s
-                break
-        if deferred_age_s is not None:
-            state.log_line(
-                "dispatch",
-                f"memory-dispatch: marker for {chore} deferred — claim in flight ({deferred_age_s}s old)",
-            )
-            out.append(
-                f"deferred [janitor-memory-{chore}]: a {chore} claim is still in "
-                f"flight (~{deferred_age_s // 60}min)"
-            )
-            continue
-        claimable = False
-        for p in memory_dispatch_claim.candidates(state_dir):
-            try:
-                payload = json.loads(p.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue  # unreadable candidate matches no chore — same treatment claim_one gives it
-            if memory_dispatch_claim.payload_matches_chore(payload, chore):
-                claimable = True
-                break
-        if claimable:
-            out.append(line)
-        else:
-            state.log_line(
-                "dispatch",
-                f"memory-dispatch: marker for {chore} suppressed — claim pool empty (janitor#300)",
-            )
-            # SURFACE the disagreement too, not just the log line — a session reading
-            # heartbeat stdout never sees state.log_line, so without this the scheduler
-            # and the claim pool disagreeing is invisible outside /janitor-findings.
-            # Dedup by (chore, local day) — same day-bucket convention as
-            # `_phase_self_cost_alarm` / `_phase_heartbeat_renew` above: one record per
-            # chore per day, not one per fire (the heartbeat can fire every few minutes).
-            # ORDERING: `emit_once` both checks AND marks the key in one call, so marking
-            # before `record()` runs meant a swallowed ledger failure permanently lost the
-            # day's finding (the key was already "seen"). `dedupe.py` has no check-without-
-            # marking primitive, so the day-key membership is read here directly (not
-            # through the lock — worst case under a concurrent writer is one extra
-            # `record()` call the same day, which is harmless); the key is marked seen
-            # only AFTER `record()` returns without raising.
-            today = datetime.now().astimezone().strftime("%Y%m%d")
-            seen_file = state.state_dir() / "memory-marker-suppressed-seen.txt"
-            key = f"{chore}@{today}"
-            already_seen = seen_file.exists() and key in seen_file.read_text(encoding="utf-8").splitlines()
-            if not already_seen:
-                try:
-                    findings_ledger.record(
-                        sev="LOW", code="MEMORY-MARKER-SUPPRESSED", src="dispatch",
-                        msg=f"[janitor-memory-{chore}] suppressed — claim pool empty (janitor#300)",
-                        ref="",
-                    )
-                    dedupe.emit_once(seen_file, key, chore)
-                except Exception:  # noqa: BLE001 - a ledger failure must never break the heartbeat
-                    # why: a ledger failure must never break the heartbeat, so the broad catch stays; stderr reaches the agent every fire, so the skip goes to the log.
-                    try:
-                        state.log_line("dispatch", "memory-marker suppression record skipped")
-                    except (OSError, RuntimeError, ValueError):  # why: log_line can raise RuntimeError (Path.expanduser in log_dir), OSError, or UnicodeEncodeError (a ValueError); a fail-open handler must not raise
-                        pass
-    return "\n".join(out) + ("\n" if text.endswith("\n") else "")
-
-
 # D5 (TRDD-82JRK0CY): one funnel for every machine-authored heartbeat DECISION.
 # `_decision_fired` records whether an ACTION marker (survival OR stacking) was emitted
 # this fire, so _emit_quiet_if_idle can print the explicit [janitor-quiet] token on the
@@ -1678,7 +1503,7 @@ def _record_default_outcome(name: str, outcome: str, started: int) -> None:
     state.record_outcome(name, outcome)
 
 
-def _run_detector(name: str, interval: int, *, cooldown_active: bool = False) -> None:
+def _run_detector(name: str, interval: int) -> None:
     """Run one due detector and route its output according to source identity.
 
     THE DUE CHECK STAYS HERE. The caller's own due-check (the pressure
@@ -1753,8 +1578,6 @@ def _run_detector(name: str, interval: int, *, cooldown_active: bool = False) ->
         return
     if proc.stdout:
         out = _exclude_control_plane_output(name, proc.stdout)
-        if name == "memory-maintenance":
-            out = _suppress_stale_memory_markers(out, force=cooldown_active)
         sys.stdout.write(
             _dedupe_drift_text(
                 name,
@@ -2196,11 +2019,7 @@ def _phase_interrupt_cooldown() -> bool:
     the owner hit Esc must not restart work underneath them — but "work" means the
     CUE-emitting phase (the keep-going nudge), not the whole fire. `main()` skips exactly
     those when this returns True; the detector roster, the presence breadcrumb, and the
-    fire-epoch log line all still run — a cooldown is not blindness. The memory-chore
-    detector still runs too, but `_run_detector` forces every `[janitor-memory-*]`
-    marker in its output off (see `_suppress_stale_memory_markers(force=True)`), since
-    spawning a memory-chore agent is exactly the kind of "work restarting underneath the
-    owner" this cooldown exists to prevent.
+    fire-epoch log line all still run — a cooldown is not blindness.
 
     Does NOT print `[janitor-quiet]` itself any more — that decision is deferred to
     `main()`'s own end-of-fire `_emit_quiet_if_idle()` call, because a detector that
@@ -3065,10 +2884,14 @@ def _phase_crash_loop_rollback() -> None:
             # The daemon launches tickets, and this is the one ticket it cannot launch: it is the thing that keeps
             # dying. So the heartbeat starts the launcher itself, detached, because a launch can wait 90 s. The
             # launcher's own lock and caps bound it, so repeating this on each fire is safe (TRDD-JM1U649N).
-            subprocess.Popen(
-                [sys.executable, str(_HERE / "lib" / "ticket_launch.py"), str(state.project_root())],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-            )
+            # Its output is kept: with the daemon dead this file is the only trace of a launch that failed.
+            state.log_dir().mkdir(parents=True, exist_ok=True)
+            state.rotate_log_if_big("crash-loop-launch", max_bytes=65536)
+            with open(state.log_dir() / "crash-loop-launch.log", "a") as log:
+                subprocess.Popen(
+                    [sys.executable, str(_HERE / "lib" / "ticket_launch.py"), str(state.project_root())],
+                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+                )
         except Exception as exc:  # noqa: BLE001 — a ticket fault must never block the rollback
             state.log_line("dispatch", f"could not raise DAEMON-001: {exc}")
 
@@ -4449,7 +4272,6 @@ def _run_one_detector(
     *,
     in_harness: bool,
     fire_pressure: Any,
-    cooldown_active: bool = False,
 ) -> str:
     """Run ONE detector of this fire's roster, under the host-pressure gate.
 
@@ -4485,7 +4307,7 @@ def _run_one_detector(
         # and runs at the next calm beat instead of being skipped for its
         # whole interval.
         return _VERDICT_DEFERRED
-    _run_detector(name, interval, cooldown_active=cooldown_active)
+    _run_detector(name, interval)
     return _VERDICT_RUN
 
 
@@ -4755,7 +4577,6 @@ def main() -> int:
                 env_var,
                 in_harness=in_harness,
                 fire_pressure=fire_pressure,
-                cooldown_active=cooldown_active,
             )
             == _VERDICT_DEFERRED
         ):

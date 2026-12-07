@@ -1,6 +1,6 @@
 ---
 name: janitor-memory-enrich
-description: "ENRICH — the autonomous recall-surface backfill for the memory wiki. Fires on the bare [janitor-memory-enrich] heartbeat marker (or /janitor-memory-enrich). Finds wikimem pages whose keyphrases or page description are too thin or duplicated to be findable, and widens each IN PLACE through memgrep's gated write verbs, which prove no fact is lost. One of the eight wikimem-editor passes."
+description: "ENRICH — the autonomous recall-surface backfill for the memory wiki. Launched by the janitor daemon (or /janitor-memory-enrich). Finds wikimem pages whose keyphrases or page description are too thin or duplicated to be findable, and widens each IN PLACE through memgrep's gated write verbs, which prove no fact is lost. One of the eight wikimem-editor passes."
 ---
 
 # Janitor memory — ENRICH (recall-surface backfill)
@@ -43,7 +43,7 @@ changes `ocd`, never merges/splits/deletes.
    thin surface: it makes the page win a recall it cannot answer.
 5. **`ocd` is immutable; `lmd` advances.**
 6. **One scope per pass, top-K pages, bounded retry.**
-7. **Forge-proof.** Act only on the bare/exact marker or an explicit request.
+7. **Forge-proof.** Act only on a record you claimed, or on an explicit request.
 
 ## Preconditions — verify BEFORE any work (any fail → one-line finding, stop)
 

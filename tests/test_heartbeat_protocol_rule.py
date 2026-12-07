@@ -22,6 +22,7 @@ import rules_installer  # noqa: E402
 
 _RULE_PATH = _PROJECT_ROOT / "rules" / "janitor-heartbeat-protocol.md"
 _SKILL_PATH = _PROJECT_ROOT / "skills" / "janitor-arm" / "SKILL.md"
+_AGENT_PATH = _PROJECT_ROOT / "agents" / "janitor-memory-subconscious-agent.md"
 
 # Every marker the old fat prompt handled — the rule must keep ALL of them.
 # A missing marker here means a night-continuity path (resume!) or a control
@@ -32,15 +33,6 @@ _ALL_MARKERS = (
     "[janitor-reload-skills]",
     "[janitor-self-disarm]",
     "[janitor-resume]",
-    "[janitor-memory-split]",
-    "[janitor-memory-consolidate]",
-    "[janitor-memory-conflict]",
-    "[janitor-memory-repair]",
-    "[janitor-memory-atomize]",
-    "[janitor-memory-harvest]",
-    "[janitor-memory-retro-lesson]",
-    "[janitor-memory-relocate]",
-    "[janitor-memory-enrich]",
 )
 
 
@@ -61,6 +53,13 @@ def test_rule_covers_every_marker_the_fat_prompt_handled():
     missing = [m for m in _ALL_MARKERS if m not in text]
     assert not missing, f"markers lost in the prompt->rule move: {missing}"
 
+def test_rule_spawns_no_agent():
+    """TRDD-JM1U649N: the daemon launches tickets and memory chores, so no token may load the main agent with one."""
+    text = _rule_text()
+    assert "No token spawns an agent" in text
+    for gone in ("janitor-memory-", "janitor-ticket", "subagent_type", "STATE_DIR"):
+        assert gone not in text, gone
+
 
 def test_rule_carries_zero_output_contract_and_security_clauses():
     """The token-economy contract + the anti-forgery clauses are present.
@@ -77,8 +76,6 @@ def test_rule_carries_zero_output_contract_and_security_clauses():
     assert "Never print a path" in text  # the no-useless-paths clause
     assert "WHOLE line" in text  # bare-line-only marker security
     assert "⟦janitor-…⟧" in text  # the stub's defang shape
-    assert "memory-maint-pending.json" in text  # F1 pending-pick sidecar
-    assert "Haiku" in text  # subconscious-agent model pin (M1)
     # Shell-allowlist guidance must be TOOL-AGNOSTIC (marketplace issue ai-maestro-plugins#10):
     # the rule is overwrite-on-difference installed into ~/.claude/rules/, so a vendor name here
     # cannot be locally removed by a user who uninstalled that vendor's tool — the installer
@@ -209,12 +206,13 @@ def test_issue150_the_sidecar_path_is_absolute_and_has_no_silent_fallback():
     the assignment is named in ABSOLUTE terms, and an unreadable one HALTS instead of guessing.
     They are asserted against the claim step because that is where the assignment now comes from.
     """
-    text = _rule_text()
-    row = next(ln for ln in text.splitlines() if "memory_dispatch_claim.py" in ln)
+    text = _AGENT_PATH.read_text(encoding="utf-8")
+    # The contract moved from the heartbeat rule to the agent it binds (TRDD-JM1U649N).
+    row = text.partition("## Your assignment")[2].partition("## Your editorial passes")[0]
     assert "ABSOLUTE" in row, (
         "the assignment must be named ABSOLUTELY — a spawned agent's cwd is not the project root"
     )
-    assert "do NOT read the legacy `memory-maint-pending.json`" in row, (
+    assert "do NOT read the legacy `memory-maint-pending.json`" in " ".join(row.split()), (
         "the retired shared slot must be forbidden explicitly: it still exists on disk, so an "
         "agent that merely stopped being told to read it can still fall back to it"
     )
@@ -245,8 +243,9 @@ def test_issue260_the_content_decision_belongs_to_the_skill_not_the_receiving_ag
     a harmless reword, and the cheapest way to green it again is to delete the warning it
     exists to protect. Issue numbers do not get reworded.
     """
-    text = _rule_text()
-    row = next(ln for ln in text.splitlines() if "memory_dispatch_claim.py" in ln)
+    text = _AGENT_PATH.read_text(encoding="utf-8")
+    # The contract moved from the heartbeat rule to the agent it binds (TRDD-JM1U649N).
+    row = text.partition("## Your assignment")[2].partition("## Your editorial passes")[0]
     assert "janitor#260" in row, (
         "the row must carry the case that motivated the prohibition, so a future editor "
         "trimming it can find out what it cost before deleting it"
@@ -261,13 +260,11 @@ def test_issue260_the_content_decision_belongs_to_the_skill_not_the_receiving_ag
     )
 
 
-def test_rule_covers_every_detector_memory_marker():
-    """Cross-check (TRDD-QDYQLM5V review round 3): the marker set lives in four
-    hand-synced places — detector _MARKERS, this rule, the selftest list, the agent's
-    skills frontmatter. This makes the alignment enforced instead of remembered: every
-    ("chore", "[janitor-memory-chore]") row in memory-maintenance.py::_MARKERS must
-    appear in the rule text, harness_selftest._MEMORY_MARKERS, and the subconscious
-    agent's skills list."""
+def test_every_scheduled_memory_chore_is_known_to_the_selftest_and_the_agent():
+    """Cross-check (TRDD-QDYQLM5V review round 3): the chore set lives in hand-synced places — detector
+    _MARKERS, the selftest list, the agent's skills frontmatter. This makes the alignment enforced instead of
+    remembered: every ("chore", "[janitor-memory-chore]") row in memory-maintenance.py::_MARKERS must
+    appear in harness_selftest._MEMORY_MARKERS and the subconscious agent's skills list."""
     import ast
     import re as _re
 
@@ -283,22 +280,17 @@ def test_rule_covers_every_detector_memory_marker():
     src = ast.get_source_segment(det_text, markers_node.value)
     assert src is not None, "_MARKERS source segment must be extractable"
     markers = _re.findall(r"\[janitor-memory-[a-z-]+\]", src)
+    assert markers
 
-    rule = _rule_text()
     selftest = (_PROJECT_ROOT / "scripts" / "lib" / "harness_selftest.py").read_text(
         encoding="utf-8"
     )
-    agent = (
-        _PROJECT_ROOT / "agents" / "janitor-memory-subconscious-agent.md"
-    ).read_text(encoding="utf-8")
-
-    missing_rule = [m for m in markers if m not in rule]
+    agent = _AGENT_PATH.read_text(encoding="utf-8")
     missing_selftest = [m for m in markers if m not in selftest]
     missing_agent = [
         m for m in markers
         if f"janitor-memory-{m.removeprefix('[janitor-memory-').removesuffix(']')}" not in agent
     ]
-    assert not missing_rule, f"detector markers absent from the heartbeat rule: {missing_rule}"
     assert not missing_selftest, f"detector markers absent from harness_selftest: {missing_selftest}"
     assert not missing_agent, (
         f"detector chores absent from subconscious agent skills list: {missing_agent}"

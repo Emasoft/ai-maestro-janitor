@@ -222,6 +222,24 @@ def test_a_dead_agents_ticket_is_reclaimed(sdir: Path) -> None:
     got = tickets.reclaim_stale([t], now=NOW + 3601, stale_s=3600)
     assert got and t.status == tickets.OPEN and t.attempts == 1
 
+@pytest.mark.parametrize(
+    ("dispatched", "claimed", "age", "reclaimed"),
+    [
+        (0, 0, 3601, False),  # no times at all (an old file): the re-raise is the only time there is
+        (NOW, 0, 3601, True),
+        (NOW, NOW + 600, 3601, False),  # the claim restarts the clock
+        (NOW, NOW + 600, 4201, True),
+    ],
+)
+def test_a_re_raise_does_not_hide_a_dead_agent(sdir: Path, dispatched: int, claimed: int, age: int, reclaimed: bool) -> None:
+    """TRDD-JM1U649N: open_ticket bumps updated_at, so a detector that keeps finding the defect kept a dead agent alive."""
+    t = _open_ok(sdir)
+    t.status, t.dispatched_at, t.claimed_at = tickets.IN_PROGRESS, dispatched, claimed
+    tickets.save(t, sdir)
+    again = _open_ok(sdir, now=NOW + age - 1)
+    assert again.id == t.id and again.updated_at == NOW + age - 1, "precondition: the same ticket, raised again"
+    assert bool(tickets.reclaim_stale([again], now=NOW + age, stale_s=3600)) is reclaimed
+
 
 def test_a_claimed_then_silent_ticket_keeps_its_own_diagnosis(sdir: Path) -> None:
     """A ticket an agent claimed and then left silent is reported as silent, never as a dispatch nobody claimed."""

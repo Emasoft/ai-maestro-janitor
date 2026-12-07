@@ -3908,7 +3908,7 @@ def test_main_still_runs_a_due_non_memory_detector_during_the_interrupt_cooldown
     monkeypatch.setattr(dispatch, "_detector_is_due", lambda name, interval: True)
     ran: list[str] = []
 
-    def _fake_run_detector(name: str, interval: int, *, cooldown_active: bool = False) -> None:
+    def _fake_run_detector(name: str, interval: int) -> None:
         ran.append(name)
         print(f"[URGENT] fake finding from {name}")
 
@@ -3918,40 +3918,6 @@ def test_main_still_runs_a_due_non_memory_detector_during_the_interrupt_cooldown
 
     assert ran == ["fake-detector"], f"the due detector must still run inside the cooldown, got {ran!r}"
     assert "fake finding from fake-detector" in out, f"its output must still reach stdout, got {out!r}"
-
-
-def test_run_detector_filters_a_memory_chore_marker_when_cooldown_active(
-    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """(TRDD-6P0KUSO9 addendum) `_run_detector("memory-maintenance", ..., cooldown_active=True)`
-    must strip a `[janitor-memory-*]` marker from the detector's stdout unconditionally —
-    spawning a memory-chore agent is exactly the "work restarting underneath the owner"
-    the cooldown exists to stop, even though the detector process itself still runs (a
-    detector never producing any OTHER output line here, so the whole stdout is filtered
-    to nothing)."""
-    dispatch = _import_dispatch()
-
-    class _FakeCompleted:
-        returncode = 0
-        stdout = "[janitor-memory-consolidate]\n"
-        stderr = ""  # _run_detector now reads proc.stderr (TRDD-5SDNA4RL)
-
-    def _fake_run(*args: object, **kwargs: object) -> _FakeCompleted:
-        return _FakeCompleted()
-
-    script = dispatch._HERE / "detectors" / "memory-maintenance.py"
-    assert script.is_file(), f"expected the real detector script to exist at {script}"
-
-    with __import__("unittest.mock", fromlist=["patch"]).patch.object(
-        dispatch.subprocess, "run", _fake_run
-    ):
-        out = _capture_stdout(
-            lambda: dispatch._run_detector("memory-maintenance", 1, cooldown_active=True)
-        )
-
-    assert "[janitor-memory-consolidate]" not in out, (
-        f"a memory-chore marker must be filtered during the cooldown, got {out!r}"
-    )
 
 
 def test_keep_going_nudge_leads_with_the_owners_last_message_from_the_transcript(

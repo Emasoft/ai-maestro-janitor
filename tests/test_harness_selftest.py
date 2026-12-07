@@ -228,6 +228,13 @@ def test_marker_red_when_the_ticket_marker_comes_back(tmp_path):
     res = hs.probe_marker_path(memory_maintenance_path=mm, ticket_dispatch_path=td)
     assert res is not None and "ticket-dispatch" in res[1]
 
+def test_marker_red_when_the_memory_marker_is_printed_again(tmp_path):
+    """A printed memory marker would make the main agent spawn the curator again (TRDD-JM1U649N)."""
+    mm, td = _detector_fixtures(tmp_path)
+    mm.write_text(mm.read_text() + "print(marker, flush=True)\n", encoding="utf-8")
+    res = hs.probe_marker_path(memory_maintenance_path=mm, ticket_dispatch_path=td)
+    assert res is not None and "prints its marker" in res[1]
+
 
 def test_marker_red_when_sanitize_stops_defanging(tmp_path, monkeypatch):
     """sanitize_for_drift_line that no longer maps [→⟦ → FAIL (anti-mimicry broke)."""

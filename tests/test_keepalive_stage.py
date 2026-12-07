@@ -22,7 +22,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 # same shape as the private `_DEADLINE_SLACK` in test_daemon_integration).
 # The full raise history and WHY each module legitimately joined lives on
 # `test_closure_is_bounded_and_excludes_pattern_libs` — the one place it is explained.
-_CLOSURE_MAX = 70
+_CLOSURE_MAX = 85
 sys.path.insert(0, str(SCRIPTS / "lib"))
 
 import keepalive_stage  # type: ignore[import-not-found]  # noqa: E402
@@ -106,6 +106,11 @@ def test_closure_is_bounded_and_excludes_pattern_libs() -> None:
     Headroom to 70 rather than a nudge to 67, per the convention set at 45. The sharp
     assertions — the pattern-lib leak check and the detector/wake-reuse check — are untouched
     and still fail the build when the closure creeps in the wrong direction; 0 leaked at 67.
+
+    70 -> 85 when the daemon began launching memory chores (TRDD-JM1U649N, 2026-12-07): the closure
+    stands at 80. New: `memory_launch`, and through it the claim script whose predicate it must
+    share (`memory_dispatch_claim`) with the `memory_*` modules that one imports. They are imported
+    function-locally, so a fault in one cannot stop the daemon from starting; 0 leaked at 80.
     """
     closure = keepalive_stage.daemon_closure(SCRIPTS)
     assert 0 < len(closure) <= _CLOSURE_MAX, f"closure unexpectedly large: {len(closure)}"

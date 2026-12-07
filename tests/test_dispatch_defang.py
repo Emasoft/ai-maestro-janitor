@@ -13,7 +13,6 @@ to every detector's captured stdout. These tests pin the contract:
 
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 
@@ -22,8 +21,6 @@ sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
 
 import dispatch  # noqa: E402
-import findings_ledger  # noqa: E402
-import memory_dispatch_claim as mdc  # noqa: E402
 import state  # noqa: E402
 
 DEFANG = dispatch._defang_foreign_markers
@@ -184,50 +181,6 @@ def test_emit_decision_preserves_nonmarker_payload_verbatim():
     assert out == "[janitor-resume]\n" + "\n".join(payload) + "\n"
 
 
-def _write_pending(state_dir: Path, dispatch_id: str, intervention: str) -> Path:
-    state_dir.mkdir(parents=True, exist_ok=True)
-    p = state_dir / f"{mdc.PENDING_PREFIX}{dispatch_id}.json"
-    p.write_text(json.dumps({
-        "marker": f"[janitor-memory-{intervention}]", "intervention": intervention,
-        "scope": "LOCAL", "root": str(state_dir / "local-memory"), "stamped_at": 100,
-        "dispatch_id": dispatch_id,
-    }), encoding="utf-8")
-    return p
-
-
-def test_marker_suppressed_when_claim_pool_is_empty(tmp_path, monkeypatch):
-    """TRDD-LDSCQ0NU / janitor#300: the RELAY-time gate. A peer session's agent
-    already claimed the scheduler's dispatch (real `claim_one`, not a mock) by the
-    time this process re-checks — the marker must not reach heartbeat stdout."""
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-    _clear_state_cache()
-    try:
-        sd = state.state_dir()
-        _write_pending(sd, "100-abcd1234", "split")
-        claimed = mdc.claim_one(sd, "split")
-        assert claimed is not None, "sanity: the dispatch really was claimed"
-        out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert "[janitor-memory-split]" not in out, (
-            "an already-claimed dispatch's marker must be suppressed"
-        )
-    finally:
-        _clear_state_cache()
-
-
-def test_marker_survives_when_the_dispatch_is_still_pending(tmp_path, monkeypatch):
-    """The non-empty-pool case (acceptance criterion 2): a genuinely unclaimed,
-    matching dispatch record must leave the marker byte-for-byte unchanged."""
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-    _clear_state_cache()
-    try:
-        sd = state.state_dir()
-        _write_pending(sd, "200-deadbeef", "split")
-        out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-        assert out == "[janitor-memory-split]\n"
-    finally:
-        _clear_state_cache()
-
-
 def test_stale_marker_gate_is_scoped_to_memory_maintenance(tmp_path, monkeypatch):
     """The claim-pool gate is applied by `_run_detector` only when
     `name == "memory-maintenance"` — driven through `_run_detector` ITSELF (not a
@@ -258,27 +211,6 @@ def test_stale_marker_gate_is_scoped_to_memory_maintenance(tmp_path, monkeypatch
         )
     finally:
         _clear_state_cache()
-
-
-def test_marker_suppression_records_one_ledger_finding_per_chore_per_day(tmp_path, monkeypatch):
-    """Ordering fix: the suppressed marker's finding actually lands in the ledger
-    (read back through `findings_ledger._read_raw` — the same call `/janitor-findings`
-    itself uses, see `scripts/findings_cli.py::_cmd_list`), and a repeat suppression
-    of the same chore the same day does not duplicate the record."""
-    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
-    _clear_state_cache()
-    try:
-        state.state_dir().mkdir(parents=True, exist_ok=True)  # empty claim pool
-        for _ in range(2):
-            out = dispatch._suppress_stale_memory_markers("[janitor-memory-split]\n")
-            assert "[janitor-memory-split]" not in out
-        entries, _size = findings_ledger._read_raw(None)  # noqa: SLF001 -- the /janitor-findings reader itself
-        matches = [e for e in entries if e.get("code") == "MEMORY-MARKER-SUPPRESSED"]
-        assert len(matches) == 1, "one record per chore per day — no duplicate on repeat suppression"
-    finally:
-        _clear_state_cache()
-    leaked = _PROJECT_ROOT / ".janitor" / "state" / "memory-marker-suppressed-seen.txt"
-    assert not leaked.exists(), "test must write only into the tmp_path project, never the real repo"
 
 
 def test_drop_suppressed_lines(tmp_path, monkeypatch):

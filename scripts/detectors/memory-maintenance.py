@@ -7,27 +7,15 @@
 This is the SCHEDULE half of the wikimem editor (the plan's four layers:
 DETECT → SCHEDULE → EXECUTE → VERIFY). The DETECT layer (`memory-librarian`)
 SURFACES reorg candidates; this detector decides WHEN an editorial pass is due,
-deduplicates it MACHINE-WIDE, and emits a single forge-proof marker the cron turn
-acts on. It NEVER reads the corpus, never runs memgrep, never mutates a page — it
-only EMITS one of eight bare markers:
+deduplicates it MACHINE-WIDE, and writes a pending record for it in this project's state dir.
+It NEVER reads the corpus, never runs memgrep, never mutates a page, and prints nothing about
+the pass it scheduled.
 
-    [janitor-memory-split]        → dispatch a background Haiku agent: /janitor-memory-split
-    [janitor-memory-repair]       → dispatch a background Haiku agent: /janitor-memory-repair
-    [janitor-memory-atomize]      → dispatch a background Haiku agent: /janitor-memory-atomize
-    [janitor-memory-harvest]      → dispatch a background Haiku agent: /janitor-memory-harvest
-    [janitor-memory-retro-lesson] → dispatch a background Haiku agent: /janitor-memory-retro-lesson
-    [janitor-memory-consolidate]  → dispatch a background Haiku agent: /janitor-memory-consolidate
-    [janitor-memory-conflict]     → dispatch a background Haiku agent: /janitor-memory-conflict
-    [janitor-memory-enrich]       → dispatch a background Haiku agent: /janitor-memory-enrich
-
-The cron turn (the EXECUTE layer) interprets the marker; this detector cannot
-spawn agents — the "a python detector cannot spawn agents, only the main loop can"
-contract holds through CC 2.1.181. (TRDD-b4b9e27c STATE block.) Per TRDD-aebedbff the
-cron turn does NOT run the editorial pass in its own context: it spawns exactly ONE
-background Haiku agent (Agent tool, run_in_background — pinned to Haiku per the
-USER decision 2026-10-10) that reads & executes the matching
-`janitor-memory-<name>` skill on the due scope and returns, fire-and-forget — so the
-complex, verify-gated pass never burdens whatever main session fired the heartbeat.
+The EXECUTE layer is the daemon (lib/memory_launch.py, TRDD-JM1U649N): it launches ONE background
+Haiku agent (pinned to Haiku per the USER decision 2026-10-10) for the record, and that agent claims
+it and runs the matching `janitor-memory-<name>` skill on the due scope. The main session takes no
+part. Until TRDD-JM1U649N this detector printed a `[janitor-memory-<name>]` marker that made the main
+session spawn that agent; the name survives in `_MARKERS` and in the record, which other readers use.
 
 Three load-bearing safety properties, each from a CRITICAL correction in the plan:
 
@@ -43,14 +31,14 @@ Three load-bearing safety properties, each from a CRITICAL correction in the pla
     are keyed per (intervention × scope × concrete-root) under `global_state_dir()`,
     so LOCAL/USER dedupe globally while PROJECT keeps a per-repo cadence.
 
-  * ROUND-ROBIN one scope per heartbeat — at most ONE marker per fire. A persisted
+  * ROUND-ROBIN one scope per heartbeat — at most ONE record per fire. A persisted
     rotation cursor rotates which scope gets first dibs across heartbeats so no scope
     starves; within the chosen scope the first DUE intervention (in a stable cost
     order) fires and ONLY that one is stamped (the rest stay due for a later fire =
     natural fairness). If the cursor's scope has nothing due, the cursor advances and
     the next scope is tried, so an idle scope-of-the-turn never wastes the heartbeat.
 
-Gating (honored before anything is emitted):
+Gating (honored before anything is scheduled):
 
   * `memory_txn.editor_enabled()` — the master kill gate (janitor kill-switch OR
     `CLAUDE_PLUGIN_OPTION_WIKIMEM_EDITOR_ENABLED=off`). Off → total no-op.
@@ -59,17 +47,9 @@ Gating (honored before anything is emitted):
     unless `memory_settings.get("edit_project_scope")` is on.
   * a frequency of 0 (DISABLED) makes that intervention never due (`is_due` is False).
 
-SECURITY — forge-proof marker. The marker is acted on by the cron turn ONLY when it
-appears BARE/EXACT on its own line in the heartbeat STUB's OWN stdout (the cron
-prompt's silent-execute clause keys on "a line of exactly `[janitor-memory-…]`").
-This detector therefore emits the marker as a bare line and NOTHING ELSE on that
-line, mirroring dispatch.py's marker-mimicry defense (`state.sanitize_for_drift_line`
-defangs `[`/`]` and bidi controls in any UNTRUSTED text, so a forged
-`[janitor-memory-*]` embedded in a TRDD title / note / directive file is rendered
-`⟦janitor-memory-*⟧` and never matches the clause). Because emitting is the SOLE
-side effect that can trigger a fan-out, and it only happens AFTER the flock + the
-`is_due` check + `mark_ran`, a forged marker that did not go through this gate
-cannot trigger a pass. (TRDD-b4b9e27c — "a forged marker does NOT trigger".)
+SECURITY — the record, not any text, is the authority. This detector prints no marker, so a forged
+`[janitor-memory-*]` line in a note or a TRDD can trigger nothing. Writing the pending record is the SOLE side
+effect that can start an agent, and it only happens AFTER the flock + the `is_due` check + `mark_ran`.
 
 Graceful no-op (never crashes the heartbeat): editor disabled, no scope roots,
 nothing due, the flock held by a peer session, or any unexpected error → exit 0 with
@@ -103,8 +83,8 @@ import memory_settings  # noqa: E402
 import memory_txn  # noqa: E402
 import state  # noqa: E402
 
-# intervention -> the exact bare marker the cron turn's silent-execute clause keys
-# on. Order is the round-robin priority WITHIN a chosen scope: split first (cheap,
+# intervention -> the name of its pass, kept in the record for its other readers (no longer
+# printed, TRDD-JM1U649N). Order is the round-robin priority WITHIN a chosen scope: split first (cheap,
 # size-triggered), then repair (page-shape/metadata backfill), then harvest
 # (incorporate stray MEMORY.md / loose .md memories into the wiki, once/day), then
 # retro-lesson (backfill lesson form onto already-superseded atoms, TRDD-J3ZH3RSI —
@@ -739,15 +719,13 @@ def _run() -> int:
         marker = dict(_MARKERS)[intervention]
         state.log_line(
             "memory-maintenance",
-            f"due: {intervention} @ {scope_label} ({root}) — emitting {marker}",
+            f"due: {intervention} @ {scope_label} ({root}) — writing its pending record",
         )
-        # F1 (wikimem audit runtime): the marker is bare/constant by contract, so
-        # by itself the fanned-out agent cannot know WHICH (scope, root) this
-        # scheduler just stamped — mark_ran already advanced the stamp, so "due"
-        # is underivable downstream, and the agent could act on scope B while
-        # scope A was stamped (A then skips a full cadence). This sidecar pins
-        # the pick; the chore skills read it and process exactly this scope.
-        # Written BEFORE the marker prints so the agent can never race it.
+        # F1 (wikimem audit runtime): the record tells the launched agent WHICH (scope, root)
+        # this scheduler just stamped — mark_ran already advanced the stamp, so "due" is
+        # underivable downstream, and an agent that guessed could act on scope B while scope A
+        # was stamped (A then skips a full cadence). The chore skills claim it and process
+        # exactly this scope.
         #
         # janitor#242: the fixed-path sidecar alone is a single slot the NEXT
         # dispatch overwrites unconditionally, even while a previous dispatch's
@@ -775,36 +753,26 @@ def _run() -> int:
         # predicate (`memory_dispatch_claim.is_claimable`), not a new heuristic, so
         # the two can never disagree about what "claimable" means. Under normal
         # execution this is always True (atomic_write already raised on any real
-        # write failure, and nothing else can rename this dispatch_id away before
-        # we have even printed the marker) — it is a belt-and-suspenders read-back,
-        # not the primary defence. It exists so a marker is NEVER printed for a
-        # dispatch that is not, in fact, sitting in the claim pool: every prior
+        # write failure, and nothing else can rename this dispatch_id away in this
+        # instant) — it is a belt-and-suspenders read-back, not the primary defence: a
+        # record no agent can claim must not be stamped in flight, because every prior
         # incident of this cost (issue #300) was a spawned agent paying a full
         # ~326k-token turn only to learn the pool was empty. mark_ran/the cursor/
         # the fingerprint stamp above already advanced, so skipping here simply
-        # leaves this intervention due again at its next cadence — the identical
-        # "no marker this fire" contract an idle fire already has.
+        # leaves this intervention due again at its next cadence, like an idle fire.
         if not memory_dispatch_claim.is_claimable(state.state_dir(), dispatch_id, intervention):
             state.log_line(
                 "memory-maintenance",
                 f"not claimable after write: {intervention} @ {scope_label} ({root}) "
-                f"dispatch {dispatch_id} — suppressing marker (janitor#300)",
+                f"dispatch {dispatch_id} — not stamped in flight (janitor#300)",
             )
             return 0
         # Record the in-flight gate under the SAME dispatch_id just persisted above, so
         # the payload and the stamp can never disagree about which dispatch is holding
         # this root (the scheduler checks this stamp before picking the same root again).
         global_state.record_memory_root_inflight(str(root), dispatch_id=dispatch_id, now=now)
-        # The marker MUST be bare/exact on its own line (the cron clause keys on
-        # that). NEVER routed through sanitize_for_drift_line — that is for UNTRUSTED
-        # text; this is our own trusted, constant marker, and defanging it would
-        # break the silent-execute clause. The forge-proofing lives in the cron
-        # prompt (act only on a bare line in the stub's OWN stdout) + the fact that
-        # this emit is the sole fan-out trigger and only fires post-flock/post-stamp.
-        # flush=True (F5): stdout is a pipe under dispatch (block-buffered) — if the
-        # 120s timeout / an OOM kill lands after mark_ran but before the exit flush,
-        # the marker is lost and the pass silently skips a full cadence.
-        print(marker, flush=True)
+        # No output: the marker used to make the main agent spawn the curator. The daemon now launches it from the
+        # pending record (lib/memory_launch.py), so the main agent is never loaded with it (TRDD-JM1U649N).
     finally:
         _release_dispatch_lock(fd)
     return 0

@@ -139,7 +139,7 @@ def test_a_deferred_launch_costs_the_ticket_nothing(env: Env, monkeypatch: pytes
     t = _open(root, now=env.now)
     gstate = global_state.init_global_state()
     if why == "live":
-        env.agents.write_text(json.dumps([{"name": "janitor-a", "state": "working"}]))
+        env.agents.write_text(json.dumps([{"kind": "background", "name": f"janitor-T-AAAAAAAA-{env.now}", "state": "working"}]))
     elif why == "daily":
         (gstate / "bg-launch-stamps.txt").write_text(f"{env.now}\n" * 8)
     elif why == "kill":
@@ -162,9 +162,41 @@ def test_the_daily_cap_counts_launches_and_expires(env: Env) -> None:
     stamps = global_state.init_global_state() / "bg-launch-stamps.txt"
     stamps.write_text(f"{env.now - 2 * 86400}\n" + f"{env.now}\n" * 7)
     env.beat(root)
-    assert len(env.launches()) == 1 and len(stamps.read_text().split()) == 8
+    assert len(env.launches()) == 1 and len(stamps.read_text().splitlines()) == 8
     env.beat(root)
     assert len(env.launches()) == 1
+
+@pytest.mark.parametrize(("blocked_h", "raises"), [(5, False), (7, True)])
+def test_a_slot_taken_for_hours_fails_the_chore(env: Env, blocked_h: int, raises: bool) -> None:
+    """A hang must not stop every launch in silence: over 6 h of waiting on a session raises."""
+    root = env.project("p")
+    _open(root, now=env.now)
+    env.agents.write_text(json.dumps([{"kind": "background", "name": f"janitor-T-AAAAAAAA-{env.now}", "state": "working"}]))
+    env.beat(root)
+    later = env.now + blocked_h * 3600
+    if raises:
+        with pytest.raises(RuntimeError, match="no launch was possible for 7 h"):
+            env.beat(root, now=later)
+    else:
+        env.beat(root, now=later)
+    env.agents.write_text("[]")
+    env.beat(root)
+    assert len(env.launches()) == 1
+    assert not (global_state.global_state_dir() / "bg-launch-blocked-since.ts").exists(), "a launch ends the streak"
+
+
+@pytest.mark.parametrize("why", ["daily", "kill"])
+def test_a_spent_cap_or_the_kill_switch_never_fails_the_chore(env: Env, why: str) -> None:
+    root = env.project("p")
+    _open(root, now=env.now)
+    gstate = global_state.init_global_state()
+    if why == "daily":
+        (gstate / "bg-launch-stamps.txt").write_text(f"{env.now}\n" * 8)
+    else:
+        global_state.set_kill_switch("test")
+    env.beat(root)
+    env.beat(root, now=env.now + 9 * 3600)
+    assert env.launches() == []
 
 
 @pytest.mark.no_timeout_scale
@@ -178,7 +210,7 @@ def test_a_launch_timeout_stays_dispatched_and_is_free_once(env: Env, monkeypatc
     got = _load(t, root)
     assert got.status == tickets.DISPATCHED and got.launch_uncertain
     assert tickets.read_ledger(_sdir(root)) == [env.now]
-    assert len((global_state.global_state_dir() / "bg-launch-stamps.txt").read_text().split()) == 1
+    assert len((global_state.global_state_dir() / "bg-launch-stamps.txt").read_text().splitlines()) == 1
 
     global_state.set_kill_switch("keep the reclaimed ticket from being launched again")
     env.beat(root, now=env.now + 3601)
@@ -340,12 +372,13 @@ def test_a_disarmed_project_is_left_alone(env: Env) -> None:
     assert t.id in run["argv"][-1]
 
 
-def test_tickets_disabled_does_not_even_scan(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_with_tickets_and_memory_off_it_does_not_even_scan(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     def scanned(**_k: object) -> list:
         raise AssertionError("scanned")
 
     monkeypatch.setattr(ticket_launch.fleet_scan, "gather_fleet", scanned)
     monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_TICKETS_ENABLED", "0")
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WIKIMEM_EDITOR_ENABLED", "off")
     ticket_launch.run()
 
 
@@ -363,6 +396,7 @@ def test_only_old_finished_scratch_folders_made_here_are_removed(env: Env) -> No
     done = folder(f"T-AAAAAAAA-{old}")
     gone = folder(f"T-BBBBBBBB-{old}")
     live = folder(f"T-CCCCCCCC-{old}")
+    gone_memory = folder(f"memory-retro-lesson-{old}-0123abcd-{old}")
     young = folder(f"T-DDDDDDDD-{env.now - 3600}", env.now - 3600)
     touched = folder(f"T-EEEEEEEE-{old}", env.now - 60)
     foreign = folder("live1")
@@ -378,9 +412,11 @@ def test_only_old_finished_scratch_folders_made_here_are_removed(env: Env) -> No
         env.beat()
     assert done.is_dir(), "no successful listing, so nothing may be removed"
 
-    env.agents.write_text(json.dumps([{"name": f"janitor-{done.name}", "state": "done"}, {"name": f"janitor-{live.name}", "state": "working"}]))
+    # `live` is two days old: too old to hold the launch slot, but still running, so its folder stays.
+    sessions = [(done, "done"), (live, "working"), (gone_memory, "done")]
+    env.agents.write_text(json.dumps([{"kind": "background", "name": f"janitor-{p.name}", "state": s} for p, s in sessions]))
     env.beat()
-    assert not done.exists() and not gone.exists()
+    assert not done.exists() and not gone.exists() and not gone_memory.exists()
     for kept in (live, young, touched, foreign, worktree):
         assert kept.is_dir(), kept
     assert link.is_symlink() and (outside / "keep").exists()

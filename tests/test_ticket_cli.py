@@ -126,6 +126,7 @@ def test_start_claims_a_ticket_the_scheduler_DID_dispatch(project: Path) -> None
     assert rc == 0
     assert "in_progress" in out
     assert _reload(t.id).status == tickets.IN_PROGRESS
+    assert _reload(t.id).claimed_at > 0, "reclaim_stale measures a working agent from its claim (TRDD-JM1U649N)"
 
 
 def test_start_lets_a_working_agent_re_claim_its_own_ticket(project: Path) -> None:

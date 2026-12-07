@@ -4,8 +4,8 @@ decision layer.
 The memory-maintenance SCHEDULER (`scripts/detectors/memory-maintenance.py`) stamps
 `memory_settings.mark_ran(intervention, scope, root, now)` and, in the SAME instant,
 writes `.janitor/state/memory-maint-pending.json` with that identical `now` as
-`stamped_at`, then prints a bare `[janitor-memory-<chore>]` marker for the cron turn to
-act on. Nothing DELETES that file when the dispatched agent finishes — there is no
+`stamped_at`; the daemon launches an agent from the record (TRDD-JM1U649N; a printed
+marker did that before). Nothing DELETES that file when the dispatched agent finishes — there is no
 "consumed" flag the way `resume-after-compact.flag` has one. So an old pending file is
 not by itself proof of anything: MOST of the time it is simply the record of the last
 dispatch, quietly aging until the next one is due.

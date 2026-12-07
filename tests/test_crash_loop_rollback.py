@@ -357,6 +357,7 @@ def test_crash_loop_launches_an_agent_without_the_daemon(phase_env, tmp_path: Pa
         time.sleep(0.1)
     args = record.read_text()
     assert "--bg" in args and "janitor-repair-agent" in args and str(phase_env["project"]) in args
+    assert (phase_env["project"] / ".janitor" / "logs" / "crash-loop-launch.log").is_file(), "a failed launch must leave a trace"
 
 
 def test_phase_swallows_exceptions(phase_env):

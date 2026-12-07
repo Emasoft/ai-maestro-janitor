@@ -300,7 +300,8 @@ def probe_marker_path(
     a callable).
 
     Asserts the marker vocabulary this module carries still matches its source — the
-    ``[janitor-memory-*]`` markers in detectors/memory-maintenance.py::_MARKERS — that
+    ``[janitor-memory-*]`` markers in detectors/memory-maintenance.py::_MARKERS, which that
+    detector records but no longer PRINTS (TRDD-JM1U649N) — that
     detectors/ticket-dispatch.py does NOT carry ``[janitor-ticket]`` (TRDD-JM1U649N: the
     daemon launches tickets, so a marker there would load the main agent again), AND that
     ``state.sanitize_for_drift_line`` still defangs a mimicked ``[janitor-…]`` into
@@ -318,6 +319,8 @@ def probe_marker_path(
         missing = [m for m in _MEMORY_MARKERS if m not in mm_text]
         if missing:
             problems.append(f"memory markers absent from memory-maintenance.py: {', '.join(missing)}")
+        if "print(marker" in mm_text:
+            problems.append("memory-maintenance.py prints its marker again")
 
     td_text = _read_text(td_path)
     if td_text is not None and _TICKET_MARKER in td_text:

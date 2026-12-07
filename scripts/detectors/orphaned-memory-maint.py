@@ -5,11 +5,11 @@
 """orphaned-memory-maint — notice a memory-maintenance pass that was scheduled and
 never ran (janitor#238, TRDD-2112XCKO).
 
-The scheduler (`memory-maintenance.py`) stamps a pending dispatch and prints a bare
-`[janitor-memory-<chore>]` marker for the cron turn to hand to a background agent. When
+The scheduler (`memory-maintenance.py`) stamps a pending dispatch, and the daemon launches
+a background agent for it (TRDD-JM1U649N; a printed marker did that before). When
 that hand-off fails — a partially-installed plugin registry (#232's shape: skills
-present, zero `ai-maestro-janitor:*` agents enumerable), a session that dies between
-marker and spawn — the pending record just sits there. Nothing else notices: a dropped
+present, zero `ai-maestro-janitor:*` agents enumerable), a launch that never happens
+— the pending record just sits there. Nothing else notices: a dropped
 pass and a completed one look identical from the janitor's side.
 
 Confirmed live on #238 (four consecutive drops in one session, three of them LOCAL):

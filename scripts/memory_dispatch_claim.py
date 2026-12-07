@@ -4,8 +4,8 @@
 # ///
 """Claim one memory-maintenance dispatch — the CONSUMED flag the system never had (janitor#242).
 
-`memory-maintenance` emits a bare `[janitor-memory-<chore>]` marker and records the
-assignment on disk. The agent then has to find out WHICH assignment is its own, and until
+`memory-maintenance` records the assignment on disk (until TRDD-JM1U649N it also printed a bare
+`[janitor-memory-<chore>]` marker). The agent then has to find out WHICH assignment is its own, and until
 now it was told to read `memory-maint-pending.json` — a single fixed slot the NEXT dispatch
 overwrites unconditionally. Measured on a peer host: a `consolidate` dispatch overwrote an
 in-flight `repair`'s authority 367 s later on the same root, while `pending-agents.json`
@@ -49,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import re
 import subprocess  # noqa: E402 (module-level statements above force this out of top-of-file order)
 
+import bg_session  # noqa: E402
 import memory_candidates_cli  # noqa: E402
 import memory_settings  # noqa: E402
 import orphaned_memory_maint as omm  # noqa: E402
@@ -180,7 +181,7 @@ def is_claimable(state_dir: Path, dispatch_id: str, chore: str) -> bool:
     return payload_matches_chore(payload, chore)
 
 
-def peek_one(state_dir: Path, chore: str, now: int | None = None) -> Path | None:
+def peek_one(state_dir: Path, chore: str, now: int | None = None, *, exclude_scope: str = "") -> Path | None:
     """Read-only: the oldest unclaimed dispatch `claim_one(state_dir, chore)` would claim.
 
     janitor#319: `--peek` printed `candidates()[0]` — chore-blind — so a peek of
@@ -197,11 +198,21 @@ def peek_one(state_dir: Path, chore: str, now: int | None = None) -> Path | None
             continue  # unreadable matches no chore — same treatment claim_one gives it
         if not payload_matches_chore(payload, chore):
             continue
+        if exclude_scope and payload.get("scope") == exclude_scope:
+            continue
         well_formed, _malformed = omm.read_record(path)
         if well_formed is not None and is_drained(well_formed, now):
             continue
         return path
     return None
+
+def excluded_scope() -> str:
+    """The scope this session may not claim: PROJECT in a session the janitor launched itself, else "" (none).
+
+    PROJECT memory is files in the owner's checkout, and nobody watches a background session (TRDD-JM1U649N). The
+    launcher skips those records, and this stops its agent from taking one that sits before the record it was
+    launched for, because a claim is oldest-first. Such a record stays pending."""
+    return "PROJECT" if bg_session.is_janitor_bg_session() else ""
 
 
 def _matching_records(
@@ -492,12 +503,20 @@ class StateDirMismatch(Exception):
             f"not {expected!r} — refusing the claim"
         )
 
+def names_other_state_dir(payload: dict, expected_state_dir: Path) -> bool:
+    """True iff the record names a state dir other than `expected_state_dir` (resolved): a claim of it is refused.
+    Shared with the launcher, so it never starts an agent whose claim must fail."""
+    recorded = payload.get("state_dir")
+    return bool(recorded) and Path(str(recorded)).expanduser().resolve() != expected_state_dir
+
 
 def claim_one(
     state_dir: Path,
     chore: str,
     expected_state_dir: Path | None = None,
     now: int | None = None,
+    *,
+    exclude_scope: str = "",
 ) -> dict | None:
     """Atomically claim the oldest unclaimed dispatch matching `chore`, else None.
 
@@ -529,7 +548,7 @@ def claim_one(
         # agent that can actually run it, which is the whole point. Shared with
         # `is_claimable` (TRDD-LDSCQ0NU) so a read-only check and a real claim never
         # disagree about what counts as claimable.
-        if not payload_matches_chore(payload, chore):
+        if not payload_matches_chore(payload, chore) or (exclude_scope and payload.get("scope") == exclude_scope):
             continue
         # TRDD-N1CPV1QV (e): a record with no `state_dir` field at all predates this
         # field (older cached plugin version) — absence is a version gap, not evidence
@@ -542,7 +561,7 @@ def claim_one(
                     f"dispatch {payload.get('dispatch_id', '?')} has no state_dir field "
                     "(older payload) — accepted",
                 )
-            elif Path(recorded).expanduser().resolve() != expected_state_dir:
+            elif names_other_state_dir(payload, expected_state_dir):
                 raise StateDirMismatch(
                     payload.get("dispatch_id", "?"), str(expected_state_dir), recorded
                 )
@@ -1073,7 +1092,7 @@ def main() -> int:
     if args.peek:
         # janitor#319: filter by --chore like the claim below (see `peek_one`); no match
         # exits 2 exactly as a claim of that chore would.
-        nxt = peek_one(state_dir, args.chore)
+        nxt = peek_one(state_dir, args.chore, exclude_scope=excluded_scope())
         if nxt is None:
             print("no claimable dispatch", file=sys.stderr)
             return 2
@@ -1081,7 +1100,9 @@ def main() -> int:
         return 0
 
     try:
-        payload = claim_one(state_dir, args.chore, expected_state_dir=expected_state_dir)
+        payload = claim_one(
+            state_dir, args.chore, expected_state_dir=expected_state_dir, exclude_scope=excluded_scope()
+        )
     except StateDirMismatch as exc:
         print(f"memory_dispatch_claim: {exc}", file=sys.stderr)
         return 5

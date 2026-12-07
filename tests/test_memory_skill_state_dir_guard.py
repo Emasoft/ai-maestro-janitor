@@ -4,9 +4,8 @@ absolute state dir instead of resolving it from its own (unreliable) cwd.
 Two grep-based checks:
 - every `janitor-memory-*` SKILL.md that invokes the claim step passes `--state-dir`,
   sourced from a `$STATE_DIR` that a `: "${STATE_DIR:?...}"` guard fails loudly on if unset
-- the heartbeat rule's memory-agent spawn text carries the `STATE_DIR` placeholder that
-  makes the path travel INSIDE the prompt, not on stdout (the rejected alternative in the
-  card's "Rejected alternatives" section)
+- the memory agent stops when its prompt carries no `STATE_DIR` (the path travels INSIDE the
+  prompt, not on stdout: the rejected alternative in the card's "Rejected alternatives" section)
 
 Only the 8 memory chores that actually call `memory_dispatch_claim.py` are in scope —
 `janitor-memory-bootstrap/frequency/recall/record-recent/update/write` never call it and
@@ -19,7 +18,6 @@ from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _SKILLS_DIR = _PROJECT_ROOT / "skills"
-_RULE_PATH = _PROJECT_ROOT / "rules" / "janitor-heartbeat-protocol.md"
 
 
 def _claim_skill_paths() -> list[Path]:
@@ -106,23 +104,14 @@ def test_retro_lesson_claim_step_uses_a_fenced_code_block():
     assert "memory_dispatch_claim.py" in fenced_block
 
 
-def test_heartbeat_rule_spawn_prompt_carries_the_state_dir_placeholder():
-    """The spawning session must compose STATE_DIR and hand it to the spawned agent INSIDE
-    the prompt text — never as a stdout payload line (the heartbeat "no unsolicited paths"
-    contract; see the card's "Rejected alternatives" section)."""
-    text = _RULE_PATH.read_text(encoding="utf-8")
-    row = next(ln for ln in text.splitlines() if "memory_dispatch_claim.py" in ln)
-    assert "STATE_DIR=<path>" in row or "STATE_DIR=" in row, (
-        "the row must show the spawn prompt carrying STATE_DIR=<path> as prompt text"
-    )
-    assert '--state-dir "$STATE_DIR"' in row, (
-        "the row must instruct the claim step to be invoked with the prompt-supplied "
-        "$STATE_DIR, never resolved from the receiving agent's own cwd"
-    )
-    assert "do NOT spawn the memory agent" in row, (
-        "an unresolvable STATE_DIR must abort the spawn rather than spawn an agent that "
-        "will silently resolve the wrong project's pool"
-    )
+def test_the_agent_stops_without_a_state_dir_and_tells_a_caller_how_to_compose_it():
+    """The path travels INSIDE the prompt: the daemon writes it there (test_memory_launch.py), a main session
+    composes it. Without it the agent must stop, never resolve the pool from its own cwd."""
+    text = (_PROJECT_ROOT / "agents" / "janitor-memory-subconscious-agent.md").read_text(encoding="utf-8")
+    section = text.partition("## Your assignment")[2].partition("## Your editorial passes")[0]
+    assert "STATE_DIR=<path>" in section
+    assert "With no such line, STOP" in section
+    assert '--state-dir "$STATE_DIR"' in section
 
 
 def test_relocate_skill_records_empty_survey_and_handles_already_exists():

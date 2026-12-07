@@ -3,8 +3,8 @@
 
 This detector is the SCHEDULE half of the wikimem editor: it decides WHEN an
 editorial pass is due, deduplicates it machine-wide under a flock, round-robins
-ONE scope per heartbeat, and emits a single BARE forge-proof marker
-(`[janitor-memory-{split|consolidate|conflict}]`) the cron turn silent-executes.
+ONE scope per heartbeat, and writes a pending record the daemon launches an agent
+from. It prints no `[janitor-memory-*]` marker (TRDD-JM1U649N; `_run` asserts it).
 It NEVER reads the corpus, never runs memgrep, never mutates a page.
 
 Real I/O, no mocks: each case builds a temp HOME + scope dir and runs the detector
@@ -14,7 +14,7 @@ dispatch flock + round-robin cursor), JANITOR_MEMORY_SETTINGS_DIR (the frequency
 store) — so the real plugin-DATA / global-state dirs are never touched.
 
 Covers the acceptance:
-  * due  -> emits exactly the right bare marker (per-intervention mapping).
+  * due  -> schedules exactly the right pass (per-intervention mapping).
   * not-due (just stamped) -> silent.
   * the dispatch flock held by a peer -> the detector skips (silent) even when due.
   * every frequency 0 (DISABLED) -> nothing is ever due -> silent.
@@ -216,15 +216,20 @@ def _env(home: Path, project: Path, gstate: Path, settings: Path, **extra: str) 
 
 
 def _run(env: dict) -> str:
-    """Run the detector as a subprocess; assert it never exits non-zero (the
-    heartbeat path must be a graceful no-op, never a crash), return its stdout."""
+    """Run the detector as a subprocess; assert it never exits non-zero (the heartbeat path must be a graceful
+    no-op, never a crash) and never prints a pass marker (TRDD-JM1U649N: the daemon launches the pass from its
+    record). Return its stdout plus one line per record it wrote: the `marker` naming the pass it scheduled."""
+    state_dir = Path(env["CLAUDE_PROJECT_DIR"]) / ".janitor" / "state"
+    before = set(state_dir.glob("memory-maint-pending-*.json"))
     res = subprocess.run(
         [sys.executable, str(DETECTOR), "--one-shot"],
         capture_output=True, text=True, env=env, timeout=60,
     )
     if res.returncode != 0:
         raise AssertionError(f"detector exited {res.returncode}; stderr:\n{res.stderr}")
-    return res.stdout
+    assert "[janitor-memory-" not in res.stdout, res.stdout
+    new = sorted(set(state_dir.glob("memory-maint-pending-*.json")) - before)
+    return res.stdout + "".join(json.loads(p.read_text(encoding="utf-8"))["marker"] + "\n" for p in new)
 
 
 @pytest.fixture

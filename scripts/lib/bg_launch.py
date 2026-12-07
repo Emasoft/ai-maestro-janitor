@@ -17,9 +17,11 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from typing import Literal
 
 import global_state  # sibling in scripts/lib/; kill switch + global-state dir
 import launchd_keepalive  # sibling in scripts/lib/; data_dir() honors JANITOR_DATA_DIR
+import state  # sibling in scripts/lib/; the daemon log
 from bg_session import ENV_VAR  # sibling in scripts/lib/; the recursion-guard env var
 from exe_path import exe  # sibling in scripts/lib/; resolves git on the call's own PATH (bandit B607)
 
@@ -27,9 +29,14 @@ from exe_path import exe  # sibling in scripts/lib/; resolves git on the call's 
 # 150k tokens, so an unattended queue needs a hard spending limit (TRDD-JM1U649N).
 MAX_CONCURRENT = 1
 MAX_LAUNCHES_PER_DAY = 8
+MAX_MEMORY_LAUNCHES_PER_DAY = 4  # of those 8
+SLOT_MAX_AGE_S = 3 * 3600
 SESSION_PREFIX = "janitor-"
 
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# The job ids the janitor makes: `<ticket id>-<epoch>` and `memory-<chore>-<dispatch id>-<epoch>`. The epoch is the
+# launch time; it makes each launch unique and gives the age of the session and of its scratch folder.
+JOB_RE = re.compile(r"(?:T-[0-9A-Z]{8}|memory-[a-z-]+-\d{10}-[0-9a-f]{8})-(\d{10})")
 LAUNCH_TIMEOUT_S = 60  # read at call time so a test can shorten it
 _AGENTS_TIMEOUT_S = 30
 _DAY_S = 86400
@@ -57,6 +64,10 @@ class LaunchRefused(Exception):
 class LaunchDeferred(LaunchRefused):
     """Nothing is wrong and nothing was started (kill switch, a cap, a slow session listing): try again
     later, at no cost to the job. Subclassed so a caller can tell it from a failed launch (TRDD-JM1U649N)."""
+
+class LaunchBlocked(LaunchDeferred):
+    """Deferred because of another session: one holds the slot, or the listing timed out. Normal for a while, but a
+    sign of a hang when it lasts for hours, which is why it is told apart from a spent cap (TRDD-JM1U649N)."""
 
 
 class LaunchUncertain(LaunchRefused):
@@ -117,6 +128,13 @@ def scratch_dir(job_id: str) -> Path:
     _check_job_id(job_id)
     return scratch_root() / job_id
 
+def _session_epoch(name: object) -> int:
+    """The launch time in the name of a session this launcher made, or 0 for any other name."""
+    if not isinstance(name, str) or not name.startswith(SESSION_PREFIX):
+        return 0
+    m = JOB_RE.fullmatch(name[len(SESSION_PREFIX) :])
+    return int(m.group(1)) if m else 0
+
 
 def make_worktree(project_root: Path, job_id: str) -> Path:
     """Create branch janitor/<job_id> and its worktree at HEAD; return the worktree path."""
@@ -160,11 +178,12 @@ def _discard_worktree(project_root: Path, job_id: str, wt: Path) -> Path | None:
 
 
 def live_sessions() -> list[str]:
-    """Names starting with SESSION_PREFIX among the sessions `claude agents --json` reports live.
+    """Names of the running background sessions THIS launcher made, as `claude agents --json` reports them.
 
-    Raises on a failed command or unparseable JSON: returning [] on error would read as "no
-    live sessions" and bypass the cap (TRDD-JM1U649N). A timeout raises LaunchDeferred: the listing
-    is slow on a loaded host, so it is a reason to wait, not a fault."""
+    Only a `background` entry whose name is one of our job ids counts: any other session named "janitor-..." would
+    hold the one slot for nothing (TRDD-JM1U649N). Raises on a failed command or unparseable JSON: returning [] on
+    error would read as "no live sessions" and bypass the cap (TRDD-JM1U649N). A timeout raises LaunchBlocked: the
+    listing is slow on a loaded host, so it is a reason to wait, not a fault."""
     try:
         result = subprocess.run(
             [_claude_bin(), "agents", "--json"],
@@ -173,41 +192,49 @@ def live_sessions() -> list[str]:
             timeout=_AGENTS_TIMEOUT_S,
         )
     except subprocess.TimeoutExpired as exc:
-        raise LaunchDeferred(f"claude agents --json timed out after {_AGENTS_TIMEOUT_S}s") from exc
+        raise LaunchBlocked(f"claude agents --json timed out after {_AGENTS_TIMEOUT_S}s") from exc
     if result.returncode != 0:
         raise RuntimeError(f"claude agents --json failed (exit {result.returncode}): {result.stderr.strip()}")
     entries = json.loads(result.stdout)
     if not isinstance(entries, list):
         raise ValueError(f"claude agents --json returned {type(entries).__name__}, expected a list")
-    names: list[str] = []
-    for entry in entries:
-        name = entry.get("name")
-        if isinstance(name, str) and name.startswith(SESSION_PREFIX) and entry.get("state") not in _FINISHED_STATES:
-            names.append(name)
-    return names
+    return [
+        entry["name"]
+        for entry in entries
+        if entry.get("kind") == "background" and _session_epoch(entry.get("name")) and entry.get("state") not in _FINISHED_STATES
+    ]
 
-def _recent_launches(stamps: Path, now: int) -> list[int]:
-    """Launch times of the last 24 h, machine-wide. Call only while holding the launch flock.
+def _recent_launches(stamps: Path, now: int) -> list[tuple[int, str]]:
+    """(time, lane) of each launch of the last 24 h, machine-wide. Call only while holding the launch flock.
 
-    A line that is not a number counts as a launch made now: reading it as "no launch" would bypass the
-    cap, and the next write replaces it, so it expires with the window (TRDD-JM1U649N). A time in the
-    future (clock change) is clamped to now for the same reason."""
+    A line is `<epoch>` or `<epoch> <lane>`. One that does not start with a number counts as a launch made now:
+    reading it as "no launch" would bypass the cap, and the next write replaces it, so it expires with the window
+    (TRDD-JM1U649N). A time in the future (clock change) is clamped to now for the same reason."""
     try:
         lines = stamps.read_text(encoding="utf-8", errors="replace").splitlines()
     except FileNotFoundError:
         return []
-    times = [min(int(x), now) if x.strip().isascii() and x.strip().isdigit() else now for x in lines if x.strip()]
-    return [ts for ts in times if now - ts < _DAY_S]
+    out: list[tuple[int, str]] = []
+    for line in lines:
+        head, _, lane = line.strip().partition(" ")
+        if not head:
+            continue
+        ts = min(int(head), now) if head.isascii() and head.isdigit() else now
+        if now - ts < _DAY_S:
+            out.append((ts, lane or "ticket"))
+    return out
 
-def _record_launch(stamps: Path, now: int) -> None:
+def _record_launch(stamps: Path, now: int, lane: str) -> None:
     """Append `now` to the 24 h window; only that window is kept, so the file stays bounded."""
-    recent = [*_recent_launches(stamps, now), now][-MAX_LAUNCHES_PER_DAY:]
+    recent = [*_recent_launches(stamps, now), (now, lane)][-MAX_LAUNCHES_PER_DAY:]
     tmp = stamps.with_name(f"{stamps.name}.tmp.{os.getpid()}")
-    tmp.write_text("".join(f"{ts}\n" for ts in recent), encoding="utf-8")
+    tmp.write_text("".join(f"{ts} {name}\n" for ts, name in recent), encoding="utf-8")
     os.replace(tmp, stamps)
 
 
-def launch(project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool) -> dict[str, object]:
+def launch(
+    project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool, lane: Literal["ticket", "memory"] = "ticket"
+) -> dict[str, object]:
     """Start one `claude --bg` session for job_id; return {"name", "cwd", "returncode"}.
 
     LaunchDeferred: nothing was started and nothing is wrong (kill switch, a cap, a slow listing).
@@ -224,12 +251,23 @@ def launch(project_root: Path, agent: str, job_id: str, prompt: str, *, worktree
     lock_fd = os.open(str(state_dir / "bg-launch.lock"), os.O_RDWR | os.O_CREAT, 0o644)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        recent = len(_recent_launches(stamps, int(time.time())))
-        if recent >= MAX_LAUNCHES_PER_DAY:
-            raise LaunchDeferred(f"{recent} janitor background launches in the last 24 h, cap is {MAX_LAUNCHES_PER_DAY}")
-        live = live_sessions()
+        now = int(time.time())
+        recent = _recent_launches(stamps, now)
+        if len(recent) >= MAX_LAUNCHES_PER_DAY:
+            raise LaunchDeferred(f"{len(recent)} janitor background launches in the last 24 h, cap is {MAX_LAUNCHES_PER_DAY}")
+        # Memory chores are always waiting, so without their own limit they would use up the day before a ticket came.
+        if lane == "memory" and sum(1 for _ts, name in recent if name == "memory") >= MAX_MEMORY_LAUNCHES_PER_DAY:
+            raise LaunchDeferred(f"memory chores used their {MAX_MEMORY_LAUNCHES_PER_DAY} of the {MAX_LAUNCHES_PER_DAY} launches of the last 24 h")
+        # A session that old is stuck, not working. It no longer holds the one slot, or one hang would stop every
+        # launch for good. It is never killed: it may hold work, and only its owner can tell (TRDD-JM1U649N).
+        live = []
+        for session in live_sessions():
+            if now - _session_epoch(session) > SLOT_MAX_AGE_S:
+                state.log_line("daemon", f"bg-launch: session {session} is over {SLOT_MAX_AGE_S // 3600} h old, so it no longer holds the slot")
+            else:
+                live.append(session)
         if len(live) >= MAX_CONCURRENT:
-            raise LaunchDeferred(f"{len(live)} janitor background sessions live, cap is {MAX_CONCURRENT}")
+            raise LaunchBlocked(f"{len(live)} janitor background sessions live, cap is {MAX_CONCURRENT}")
         if worktree:
             cwd = make_worktree(project_root, job_id)
         else:
@@ -258,7 +296,7 @@ def launch(project_root: Path, agent: str, job_id: str, prompt: str, *, worktree
             # worktree is KEPT: removing it under a live session is destructive (TRDD-JM1U649N).
             # It may also be spending tokens, so it counts toward the 24 h cap.
             with contextlib.suppress(OSError):  # an unwritable stamp must not hide the uncertain outcome
-                _record_launch(stamps, int(time.time()))
+                _record_launch(stamps, int(time.time()), lane)
             raise LaunchUncertain(f"claude --bg timed out after {LAUNCH_TIMEOUT_S}s, session state unknown; cwd left in place: {cwd}") from exc
         except OSError:
             # The binary could not be started (e.g. FileNotFoundError): no session exists, so the
@@ -274,7 +312,7 @@ def launch(project_root: Path, agent: str, job_id: str, prompt: str, *, worktree
                     raise LaunchRefused(f"claude --bg exited {proc.returncode}; {exc.reason}") from exc
             raise LaunchRefused(f"claude --bg exited {proc.returncode}, see {log_path}")
         try:
-            _record_launch(stamps, int(time.time()))
+            _record_launch(stamps, int(time.time()), lane)
         except OSError as exc:
             # The session IS running: reporting a plain failure would make the caller launch it twice.
             raise LaunchUncertain(f"session {name} started, but its launch stamp could not be written: {exc}") from exc

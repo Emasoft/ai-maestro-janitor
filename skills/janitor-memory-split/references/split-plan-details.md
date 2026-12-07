@@ -71,7 +71,7 @@ memory-maintenance state at all (`$STATE_DIR` is wrong); **4** = `$STATE_DIR` wa
 empty; **5** = the dispatch was recorded for a different state dir, so the claim
 was refused. Any of these, an unreadable result, or a printed chore name other than
 `split` means STOP and report — never pick a scope yourself, never re-derive what
-is due (the stamp already advanced when the marker was emitted), and never read the
+is due (the stamp already advanced when the record was written), and never read the
 legacy `memory-maint-pending.json` slot.
 
 ## Why never guess the scope

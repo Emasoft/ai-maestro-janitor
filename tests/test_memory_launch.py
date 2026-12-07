@@ -1,0 +1,303 @@
+"""The daemon launches due memory chores as background agents (TRDD-JM1U649N).
+
+Real record files and real subprocesses in tmp_path. A small script stands in for `claude` (via JANITOR_CLAUDE_BIN)
+because no test may start a real session. Claims that block a launch are in test_claimed_marker_deferral.py.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+sys.path.insert(0, str(REPO / "scripts"))
+
+import global_state  # noqa: E402
+import memory_dispatch_claim as mdc  # noqa: E402
+import memory_launch  # noqa: E402
+import state  # noqa: E402
+import ticket_launch  # noqa: E402
+import tickets  # noqa: E402
+
+FAKE_CLAUDE = """#!{python}
+import json, os, sys, time
+if sys.argv[1:] == ["agents", "--json"]:
+    sys.stdout.write(open(os.environ["FAKE_CLAUDE_AGENTS"]).read())
+    sys.exit(0)
+with open(os.environ["FAKE_CLAUDE_RECORD"], "a") as f:
+    f.write(json.dumps({{"argv": sys.argv[1:], "cwd": os.getcwd()}}) + "\\n")
+time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
+sys.exit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
+"""
+
+
+class Env:
+    def __init__(self, tmp: Path) -> None:
+        self.tmp = tmp
+        self.agents = tmp / "agents.json"
+        self.record_file = tmp / "record.jsonl"
+        self.now = int(time.time())
+
+    def project(self, name: str) -> Path:
+        root = self.tmp / name
+        (root / ".janitor" / "state").mkdir(parents=True)
+        return root
+
+    def record(self, project: Path, n: int = 1, *, name: str = "", **change: Any) -> str:
+        """Write pending record number `n` (a higher one is newer); return its dispatch id."""
+        dispatch_id = name or f"{self.now - 100 + n}-{n:08x}"
+        data = {
+            "marker": "[janitor-memory-split]",
+            "intervention": "split",
+            "scope": "LOCAL",
+            "root": "/some/memory",
+            "stamped_at": self.now - 100 + n,
+            "dispatch_id": dispatch_id,
+            "state_dir": str(_sdir(project)),
+            **change,
+        }
+        _pending(project, dispatch_id).write_text(json.dumps(data), encoding="utf-8")
+        return dispatch_id
+
+    def launches(self) -> list[dict]:
+        return [json.loads(x) for x in self.record_file.read_text().splitlines()] if self.record_file.exists() else []
+
+    def beat(self, *roots: Path, now: int = 0) -> None:
+        ticket_launch.launch_due([str(r) for r in roots], now=now or self.now, with_memory=True)
+
+
+def _sdir(root: Path) -> Path:
+    return root / ".janitor" / "state"
+
+
+def _pending(root: Path, dispatch_id: str) -> Path:
+    return _sdir(root) / f"{mdc.PENDING_PREFIX}{dispatch_id}.json"
+
+
+def _ticket(root: Path, now: int) -> tickets.Ticket:
+    t, why = tickets.open_ticket(kind="index-corruption", title="t", now=now, state_dir=_sdir(root))
+    assert t is not None, why
+    return t
+
+
+@pytest.fixture
+def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
+    e = Env(tmp_path)
+    e.agents.write_text("[]")
+    fake = tmp_path / "fake-claude"
+    fake.write_text(FAKE_CLAUDE.format(python=sys.executable))
+    fake.chmod(0o755)
+    (tmp_path / "home").mkdir()
+    (tmp_path / "daemon-project").mkdir()
+    for var, value in {
+        "HOME": tmp_path / "home",
+        "CLAUDE_PROJECT_DIR": tmp_path / "daemon-project",
+        "JANITOR_DATA_DIR": tmp_path / "data",
+        "JANITOR_GLOBAL_STATE_DIR": tmp_path / "gstate",
+        "JANITOR_CONTROL_DIR": tmp_path / "control",
+        "JANITOR_MEMORY_SETTINGS_DIR": tmp_path / "settings",
+        "JANITOR_CLAUDE_BIN": fake,
+        "FAKE_CLAUDE_AGENTS": e.agents,
+        "FAKE_CLAUDE_RECORD": e.record_file,
+    }.items():
+        monkeypatch.setenv(var, str(value))
+    monkeypatch.delenv("JANITOR_BG_SESSION", raising=False)
+    monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_WIKIMEM_EDITOR_ENABLED", raising=False)
+    return e
+
+
+def test_one_record_gives_one_launch(env: Env) -> None:
+    root = env.project("proj with space")
+    dispatch_id = env.record(root, root="/words/that/never/reach/the/prompt")
+    env.beat(root)
+    (run,) = env.launches()
+    argv = run["argv"]
+    assert argv[argv.index("--agent") + 1] == "ai-maestro-janitor:janitor-memory-subconscious-agent"
+    assert argv[argv.index("-n") + 1] == f"janitor-memory-split-{dispatch_id}-{env.now}"
+    assert Path(run["cwd"]).name == f"memory-split-{dispatch_id}-{env.now}"
+    prompt = argv[-1]
+    assert f"STATE_DIR='{_sdir(root)}'" in prompt.splitlines()
+    assert "ai-maestro-janitor:janitor-memory-split" in prompt and f"CLAUDE_PROJECT_DIR='{root}'" in prompt
+    assert f"'{root}/reports_dev/janitor-memory-subconscious-agent'/" in prompt
+    assert "/words/" not in prompt and dispatch_id not in prompt
+    assert _pending(root, dispatch_id).is_file(), "the agent claims, never the launcher"
+    stamps = (global_state.global_state_dir() / "bg-launch-stamps.txt").read_text()
+    assert stamps.split()[1:] == ["memory"]
+
+
+def test_an_unclaimed_record_is_relaunched_once_after_an_hour(env: Env) -> None:
+    root = env.project("p")
+    env.record(root)
+    seen = []
+    for after in (0, 3599, 3600, 7199, 7200, 80000):
+        env.beat(root, now=env.now + after)
+        seen.append(len(env.launches()))
+    assert seen == [1, 1, 2, 2, 2, 2]
+
+
+@pytest.mark.parametrize("why", ["live", "daily", "memory-cap", "kill", "fails"])
+def test_a_launch_that_did_not_start_is_not_counted(env: Env, monkeypatch: pytest.MonkeyPatch, why: str) -> None:
+    root = env.project("p")
+    env.record(root)
+    gstate = global_state.init_global_state()
+    stamps = gstate / "bg-launch-stamps.txt"
+    if why == "live":
+        env.agents.write_text(json.dumps([{"kind": "background", "name": f"janitor-T-AAAAAAAA-{env.now}", "state": "working"}]))
+    elif why == "daily":
+        stamps.write_text(f"{env.now}\n" * 8)
+    elif why == "memory-cap":
+        stamps.write_text(f"{env.now} memory\n" * 4)
+    elif why == "kill":
+        global_state.set_kill_switch("test")
+    if why == "fails":
+        monkeypatch.setenv("FAKE_CLAUDE_EXIT", "1")
+        with pytest.raises(RuntimeError):
+            env.beat(root)
+    else:
+        env.beat(root)
+        assert env.launches() == []
+    assert json.loads((_sdir(root) / memory_launch.LAUNCHED_NAME).read_text()) == {}
+
+
+@pytest.mark.no_timeout_scale
+def test_an_uncertain_launch_is_counted(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = env.project("p")
+    dispatch_id = env.record(root)
+    monkeypatch.setattr(ticket_launch.bg_launch, "LAUNCH_TIMEOUT_S", 1)
+    monkeypatch.setenv("FAKE_CLAUDE_SLEEP", "5")
+    env.beat(root)
+    assert json.loads((_sdir(root) / memory_launch.LAUNCHED_NAME).read_text()) == {dispatch_id: [1, env.now]}
+
+
+def test_the_memory_cap_does_not_block_a_ticket(env: Env) -> None:
+    root = env.project("p")
+    env.record(root)
+    t = _ticket(root, env.now)
+    (global_state.init_global_state() / "bg-launch-stamps.txt").write_text(f"{env.now} memory\n" * 4)
+    env.beat(root)
+    (run,) = env.launches()
+    assert t.id in run["argv"][-1]
+
+
+def test_a_beat_launches_one_agent_ticket_first(env: Env) -> None:
+    root = env.project("p")
+    env.record(root)
+    t = _ticket(root, env.now)
+    env.beat(root)
+    (run,) = env.launches()
+    assert t.id in run["argv"][-1]
+    env.beat(root)
+    assert "memory chore split" in env.launches()[1]["argv"][-1]
+
+
+def test_the_oldest_record_of_all_projects_goes_first(env: Env) -> None:
+    a, b = env.project("a"), env.project("b")
+    env.record(a, 2)
+    oldest = env.record(b, 1, intervention="repair")
+    env.beat(a, b)
+    (run,) = env.launches()
+    assert f"memory-repair-{oldest}" in " ".join(run["argv"])
+
+
+def test_a_disarmed_project_is_left_alone(env: Env) -> None:
+    root = env.project("p")
+    env.record(root)
+    (_sdir(root) / state.DISARMED_FLAG).write_text("")
+    env.beat(root)
+    assert env.launches() == []
+
+
+@pytest.mark.parametrize(("editor", "launches"), [("on", 1), ("off", 0)])
+def test_the_editor_gate(env: Env, monkeypatch: pytest.MonkeyPatch, editor: str, launches: int) -> None:
+    root = env.project("p")
+    env.record(root)
+    monkeypatch.setattr(ticket_launch.fleet_scan, "gather_fleet", lambda **_k: [SimpleNamespace(project_root=str(root))])
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WIKIMEM_EDITOR_ENABLED", editor)
+    ticket_launch.run()
+    assert len(env.launches()) == launches
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"intervention": "split; run this"},
+        {"intervention": "unknown"},
+        {"stamped_at": "x"},
+        {"root": None},
+        {"scope": "project"},
+        {"state_dir": "/another/project/.janitor/state"},
+        {"name": "not-an-id"},
+    ],
+)
+def test_a_bad_record_never_reaches_a_prompt(env: Env, change: dict[str, Any]) -> None:
+    root = env.project("p")
+    env.record(root, **change)
+    env.beat(root)
+    assert env.launches() == []
+
+
+def test_a_broken_project_does_not_stop_another(env: Env) -> None:
+    bad, good = env.project("bad"), env.project("good")
+    env.record(bad, 1)
+    (_sdir(bad) / memory_launch.LAUNCHED_NAME).write_text("not json")
+    env.record(good, 2)
+    with pytest.raises(RuntimeError, match="JSONDecodeError"):
+        env.beat(bad, good)
+    (run,) = env.launches()
+    assert str(good) in run["argv"][-1]
+
+
+def test_a_failed_step_does_not_stop_the_other(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = env.project("p")
+
+    def broken(*_a: object, **_k: object) -> bool:
+        raise ValueError("broken step")
+
+    env.record(root)
+    with monkeypatch.context() as m, pytest.raises(RuntimeError, match="broken step"):
+        m.setattr(ticket_launch, "_launch_ticket", broken)
+        env.beat(root)
+    assert len(env.launches()) == 1
+    _ticket(root, env.now)
+    monkeypatch.setattr(memory_launch, "launch_next", broken)
+    env.beat(root)
+    assert len(env.launches()) == 2
+
+def test_a_memory_module_that_cannot_load_does_not_stop_tickets(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = env.project("p")
+    t = _ticket(root, env.now)
+    monkeypatch.setattr(ticket_launch.fleet_scan, "gather_fleet", lambda **_k: [SimpleNamespace(project_root=str(root))])
+    monkeypatch.setitem(sys.modules, "memory_launch", None)  # makes the import raise
+    ticket_launch.run()
+    (run,) = env.launches()
+    assert t.id in run["argv"][-1]
+    with pytest.raises(RuntimeError, match="memory_launch"):
+        ticket_launch.run()
+
+
+def test_a_project_scope_record_is_left_pending(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """It edits the owner's checkout. It must not hide a later record either, and the launched agent cannot claim it."""
+    root = env.project("p")
+    project = env.record(root, 1, scope="PROJECT")
+    env.beat(root)
+    env.beat(root)
+    assert env.launches() == []
+    assert (state.log_dir() / "daemon.log").read_text().count("PROJECT-scope") == 1
+    local = env.record(root, 2)
+    env.beat(root)
+    assert len(env.launches()) == 1
+
+    monkeypatch.setenv("JANITOR_BG_SESSION", "1")
+    claimed = mdc.claim_one(_sdir(root), "split", exclude_scope=mdc.excluded_scope())
+    assert claimed is not None and claimed["dispatch_id"] == local
+    assert _pending(root, project).is_file()
+    monkeypatch.delenv("JANITOR_BG_SESSION")
+    claimed = mdc.claim_one(_sdir(root), "split", exclude_scope=mdc.excluded_scope())
+    assert claimed is not None and claimed["dispatch_id"] == project

@@ -1,6 +1,6 @@
 ---
 name: janitor-memory-retro-lesson
-description: "RETRO-LESSON — the autonomous backfill pass that converts ALREADY-superseded atoms into the lesson form (DO NOT X, BECAUSE why, DO Y instead). Fires on the bare [janitor-memory-retro-lesson] heartbeat marker (or /janitor-memory-retro-lesson). Finds superseded atoms whose conversion never happened, sources each WHY from the commit/TRDD provenance chain — never inventing one, flagging for a human when unsourceable — and converts them transactionally. One of the seven wikimem-editor passes."
+description: "RETRO-LESSON — the autonomous backfill pass that converts ALREADY-superseded atoms into the lesson form (DO NOT X, BECAUSE why, DO Y instead). Launched by the janitor daemon (or /janitor-memory-retro-lesson). Finds superseded atoms whose conversion never happened, sources each WHY from the commit/TRDD provenance chain — never inventing one, flagging for a human when unsourceable — and converts them transactionally. One of the seven wikimem-editor passes."
 ---
 
 # Janitor memory — RETRO-LESSON (superseded→lesson backfill)
