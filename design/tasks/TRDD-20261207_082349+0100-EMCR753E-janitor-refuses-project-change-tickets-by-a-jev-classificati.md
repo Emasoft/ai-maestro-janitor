@@ -4,7 +4,7 @@ title: Janitor refuses project-change tickets by a jev classification and only i
 column: todo
 status: tasked
 created: 2026-12-07T08:23:49+0100
-updated: 2026-12-07T08:23:49+0100
+updated: 2026-12-07T08:26:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-07T08:23:49+0100
+eht: [9LZHQIJD, 9AW3L4QA]
 ---
 
 # Janitor refuses project-change tickets by a jev classification and only its background agents may write design files
@@ -34,3 +35,7 @@ Parent context: TRDD-JM1U649N.
 ## Approval log
 
 - 2026-12-07T08:23:49+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Scope and derived cards
+
+- 2026-12-07T08:26:29+0100 main agent corrections after review. (a) The design-folder ban covers EVERY subagent, not only janitor agents: the owner wrote 'subagents are never allowed to write in the design folder' and 'no exceptions'. The only writers are main agents and janitor background sessions (mods, cron). The user rule delegation-and-orchestration.md already carries the ban (owner order 2026-12-07, written by another session); it does not yet name the janitor background exception. (b) jev classifies only free-text ticket requests opened through ticket_cli; tickets that janitor detectors raise have code-owned kinds and are not classified. (c) Refusing a ticket when jev is unavailable is the main agent's proposal, not the owner's words; the alternative is to queue it unclassified. (d) Only the request's title, kind and a redacted summary go to jev: no paths, ledger text or secret-like content. (e) JANITOR_BG_SESSION can be set by any Bash call, so it cannot prove a background session; the guard needs an origin signal a subagent cannot set, or this stays a known gap. (f) Item 3 (ticket agents fix TRDD lint directly) is part of the NEEDS-TRDD consumer work of TRDD-JM1U649N. (g) The uncommitted STATE block that ticket agent T-UN1P9JCD wrote into TRDD-IRAZ965A on 2026-12-05 is such a forbidden write: saved to reports_dev/main-agent/20261207-IRAZ965A-ticket-agent-state-block.diff and to be reverted once the git guard can checkpoint the untracked proposal cards.
