@@ -4,7 +4,7 @@ title: Janitor cleans unneeded temp files and rebuildable build output automatic
 column: todo
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-06T23:41:16+0100
+updated: 2026-12-07T23:07:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -36,3 +36,4 @@ Scope: (1) remove rebuildable output and temp files after a safe idle period; (2
 ## Progress
 
 2026-12-06: the owner approved deleting the four target folders ("1 - yes, clean the targets"). Removing them returned only about 1.4 GB, so their 116 GB were most likely blocks shared with other copies (APFS clones): du overstates what a cleanup returns, so a cleanup must report free space measured before and after.
+2026-12-07: owner (verbatim): "the janitor is supposed to clean all those temp files. why is not doing it? itermbug is been killed a long time ago. it does not exist aymore. clean up after it." Measured: /tmp reached 157 GB from per-build CARGO_TARGET_DIR=/tmp/<tag>-target dirs of the tldr-code session (about 72 GB) and gomodel-codex-replay Go caches of the dead itermbug session (about 20 GB); $TMPDIR held 16 more gomodel-* dirs of itermbug, deleted by the main agent. No janitor detector sweeps /tmp or $TMPDIR today: scope item (1) must cover both, keyed on idle age plus no open handle (lsof) plus no live owning session.
