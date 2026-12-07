@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: dev
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-07T09:56:18+0100
+updated: 2026-12-07T12:37:15+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -228,3 +228,7 @@ trddgrep lint reports ERROR TERMINAL-WITHOUT-CHECKLIST on complete cards that ha
 ## Release plan 2026-12-07
 
 - 2026-12-07T09:56:18+0100 Owner order 2026-12-07 (verbatim, also on TRDD-G9BEXFX6): "complete the plan, implement all TRDDs, read the issues on github and fix them all. ensure the plugin is finally executing the tickets by itself in background without disturbing the main agent at all. and improve the detection of worktrees and other tempo and outdated files and folders filling the project folder. be sure that the janitor force the merges of the worktrees after they ended and then delete the worktrees. always send a message to the main agent to ask for confirmation if the worktree usage status is not clear." Plan (advisor-reviewed): release 1 as soon as the launcher is sound, then drain. Release 1 blockers: JM1U649N follow-up (memory launch, orphan rule), quarantine alert to a ticket instead of a human, load-gating measurement of ticket-launch, one real ticket and one real memory launch by hand, clean tree (N7IR67DX, Q84TTKZI moved out of tracked proposals, IRAZ965A block reverted), the session plan (DLU7IZG2 #400 and the staged-scanner temp root), QQZP2L16 push gate. In parallel: 59 GitHub issues triaged into FIXED/COVERED/OPEN dispositions; worktree detector child A 93VV5M1K and #387. After release 1: MX696QSX cleanup, 3Q2S97DT with the G9BEXFX6 merge step, EMCR753E/9LZHQIJD/9AW3L4QA, the NEEDS-TRDD consumer, remaining issues and cards.
+
+## Issue dispositions 2026-12-07
+
+- 2026-12-07T12:37:14+0100 60 open issues. Triage report reports/sonnet-worker/20261207_100047+0100-issue-triage.md covers 59 (my earlier 57 was a miscount); #422 was filed after it. FIXED on HEAD, close after the release check: 400 (DLU7IZG2, worker finishing), 397 (MZJSXCI2), 392 (GZLK6BFH), 381 (XUPFWQQI), 379, 376, 373, 375 (V4DQJ1NV), 417. DUPLICATE: 377 of 381, 411 of 394. COVERED by existing cards: 30 (table in the report; partials 398 393 394 363 361 358 354 348 342 370). New cards by the main agent: 421 CG7NZFMT, 420 BQBQUXH1, 419 HZUV1NCX, 418 PW4QBCKC, 416 KAW6UVAM, 415 14EMVE6Y, 414 D331RCHQ, 412 EXVUY0VP, 410 UCPUWS0H, 409 2A0JR044, 408 6L07EE4E, 407 4F0CIP4T, 405 BWJBL5N6, 404 K1AIYC3I, 403 I934Q2AP, 402 JD7QVZQJ, 401 and 369 8F8TCZR5, 422 4QGSYX35. FIXED verdicts were checked by the triage worker against code; the main agent has not reread them yet. Stale-column cards (code landed, card todo): MZJSXCI2, XUPFWQQI, DLU7IZG2.
