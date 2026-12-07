@@ -4,7 +4,7 @@ title: The janitor works its tickets and chores itself in background Claude sess
 column: dev
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-12-07T04:40:14+0100
+updated: 2026-12-07T12:32:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,7 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T01:14:23+0100
-implementation-commits: [6cfef2f4, 55d239242, 5a4595f17, 3b0fea1dd, 20f195e8b, 0755f4d4, 1926bc2c, fe63ebe0, 22c48205, 158ccad54]
+implementation-commits: [6cfef2f4, 55d239242, 5a4595f17, 3b0fea1dd, 20f195e8b, 0755f4d4, 1926bc2c, fe63ebe0, 22c48205, 158ccad54, acb1ae735, 4e38a4a0f, d14a3eda]
 ---
 
 # The janitor works its tickets and chores itself in background Claude sessions in worktrees and never loads the main agent
@@ -131,3 +131,4 @@ Agent decisions, open to owner veto. (1) New scripts/lib/ticket_launch.py plus a
 2026-12-07: ticket increment landed in 158ccad54 (daemon chore ticket-launch, needs_human retired, crash-loop ticket launched by the heartbeat). No real launch has run; live only after a release. NEXT: memory chores. Known gaps: open_ticket bumps updated_at on every re-raise, so reclaim_stale can miss a dead agent; a project with no live session waits; the chore shares the daemon bulk lane and is delayed by host pressure.
 Step 2 spec, memory chores (2026-12-07): memory-maintenance.py keeps scheduling and writing pending records but prints no marker. scripts/lib/memory_launch.py, in the same daemon beat, launches the memory agent in a scratch folder for the oldest claimable LOCAL or USER record; the agent claims it. PROJECT records are not launched, because they edit the checkout. A record is relaunched once, after 1 h unclaimed. One daily cap of 8 for tickets and memory together, memory at most 4. A session older than 3 h stops holding the single slot; 6 h of deferrals with work due fails the chore so the stall is reported. reclaim_stale measures from dispatch or claim time. The heartbeat rule loses its agent-spawning rows. Order after this: TRDD-MX696QSX, TRDD-QQZP2L16, release; before release resolve the two untracked proposal cards and the three modified files.
 - 2026-12-07T04:40:14+0100 Step 2 built, checkpoint acb1ae735. CORRECTION to step 2: PROJECT-scope memory records ARE launched when edit_project_scope is on (owner directive 2026-08-27); the exclusion in acb1ae735 is being removed. Orphan rule: a pending record still waiting its turn is not reported; only one launched twice and never claimed is, because MEMPASS-ORPHANED rows become HARNESS tickets that spend the same 8 daily launches. Addition D: the crash-loop launcher logs to .janitor/logs/crash-loop-launch.log. Esc no longer delays memory chores, which now run outside the owner's session. Still unproven: a real background agent running a chore. Open: the daemon notifies a human at quarantine (_notify_quarantine), against the owner rule. Related cards to check for closing: SGC53HK2, XUPFWQQI, YRK51PGW, 1AD5FF36, A56E22AL. Memory pages owed a lesson on needs_human removal: janitor-ticket-lifecycle, ledger-to-card-detector, janitor-resource-alert-ownership.
+- 2026-12-07T12:32:29+0100 d14a3eda: step 2 follow-up committed (PROJECT records launch when edit_project_scope is on; orphan only after MAX_LAUNCHES; MEMPASS-WAITING weekly row in NEVER_SURFACE_CODES, which ledger-to-card.py:174 skips; exhausted records skipped by peek_one and claim_one; per-chore --effort). 12 guard mutations each failed a named test (reports_dev/smart-worker/mut-log2.txt). Open: a real claude --bg launch with --effort is untested; a legacy record with no dispatch_id is never reported orphaned; unreadable launch marks give the detector no verdict (the launcher fails). UBS flags bg_launch.py 103/188/286 as command-taint critical (pre-existing, advisory). NEXT: one real ticket launch and one real memory launch by hand (release-1 blocker).

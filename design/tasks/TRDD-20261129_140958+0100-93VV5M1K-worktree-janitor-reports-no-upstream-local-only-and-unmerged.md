@@ -1,10 +1,10 @@
 ---
 trdd-id: 93VV5M1K
 title: worktree-janitor reports no-upstream, local-only and unmerged worktrees and never prints a destructive command
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T14:09:58+0100
-updated: 2026-11-29T14:12:53+0100
+updated: 2026-12-07T12:32:41+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,6 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T14:09:58+0100
 parent-trdd: H5XZFU8C
 derived: true
+implementation-commits: [d14a3eda]
 ---
 
 # worktree-janitor reports no-upstream, local-only and unmerged worktrees and never prints a destructive command
@@ -44,3 +45,4 @@ Fix scripts/detectors/worktree-janitor.py so it reports the worktrees it misses 
 ## Approval log
 
 - 2026-11-29T14:09:58+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-07T12:32:29+0100 — code committed in d14a3eda by main-agent (worker report reports/sonnet-worker/20261207_101256+0100-worktree-detector-93VV5M1K.md; tests/test_worktree_inventory.py passed per that report). Acceptance boxes stay unticked until the main agent reads each test. Open: whether dirty/unmerged should leave the report key to stop repeated reports.
