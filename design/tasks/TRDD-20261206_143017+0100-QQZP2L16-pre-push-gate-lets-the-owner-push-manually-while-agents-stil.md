@@ -1,10 +1,10 @@
 ---
 trdd-id: QQZP2L16
 title: Pre-push gate lets the owner push manually while agents still go through publish.py
-column: dev
+column: todo
 status: tasked
 created: 2026-12-06T14:30:17+0100
-updated: 2026-12-07T00:35:44+0100
+updated: 2026-12-07T02:56:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
