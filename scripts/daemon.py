@@ -3602,29 +3602,70 @@ class Task:
 
     @staticmethod
     def _notify_quarantine(name: str, fails: int) -> None:
-        """Human push (TRDD-4649ZLE0 derived case a): a daemon task ENTERING quarantine
-        is a machine-level failure only a human can investigate, and the daemon has no
-        project session to surface it into. Fires exactly ONCE per failure streak (at
-        the quarantine threshold, not on every failure — later failures change the
-        message text, which would defeat notify's content-hash dedupe and buzz until
-        the daily cap). Best-effort, never breaks the reap/run path."""
+        """Open a HARNESS ticket when a daemon task ENTERS quarantine (TRDD-JM1U649N).
+
+        WHY a ticket and not a human push: owner rule — janitor issues never reach a human or a
+        main agent; a background agent resolves them. A task in quarantine is a fault in the
+        janitor's own machinery, which is exactly what a HARNESS ticket (DAEMON-002) is for. The
+        ticket names the task and the failure count only, never log text: the agent reads
+        daemon.log itself.
+
+        Fires exactly ONCE per failure streak (at the quarantine threshold, not on every failure),
+        so a task that keeps failing cannot open a ticket per run; the ticket layer dedupes on the
+        task name as well. Best-effort: a fault here is logged and never breaks the reap/run path.
+
+        When the quarantined task is `ticket-launch` itself the daemon cannot launch the ticket it
+        just raised, so it starts the launcher detached, the same way the heartbeat does for
+        DAEMON-001. The ticket lands in the DAEMON's own project state dir (`state.state_dir()`),
+        and the launcher is handed that same project root."""
         if fails != _TASK_BACKOFF_AFTER_FAILS:
             return
         try:
-            outcome = notify.push(
-                sev="HIGH", code="TASK-QUARANTINE", project="janitor-daemon",
-                summary=(
-                    f"daemon task '{name}' failed {fails}x consecutively and entered "
-                    f"quarantine (exponential backoff) — inspect daemon.log"
-                ),
-                hint="/janitor-show-global-status",
+            import issue_catalog  # noqa: PLC0415 — only when a task enters quarantine, which is rare
+
+            raised = issue_catalog.raise_issue(
+                "DAEMON-002",
+                task=name,
+                count=fails,
+                where=f"daemon task {name}",
+                evidence=[str(gs.global_state_dir() / "daemon.log")],
+                dedupe_key=f"daemon-task-quarantine:{name}",
             )
-            state.log_line("daemon", f"  notify[TASK-QUARANTINE:{name}]: {outcome}")
-        # WHY (TRDD-SWQXCIOS): notify.push can raise (config reads, the sent-ledger and stamp files).
-        # The quarantine push is best-effort, so the failure is logged by exception type and the
+            state.log_line(
+                "daemon",
+                f"  ticket[DAEMON-002:{name}]: {'opened' if raised.ok else 'refused'} ({raised.why})",
+            )
+            if raised.ok and name == "ticket-launch":
+                Task._launch_tickets_detached()
+        # WHY (TRDD-SWQXCIOS): the ticket path can raise (state dir, ticket store, catalog import).
+        # The quarantine ticket is best-effort, so the failure is logged by exception type and the
         # task bookkeeping goes on.
-        except Exception as exc:  # noqa: BLE001 -- the push must never break task bookkeeping
-            _log_swallowed("notify[TASK-QUARANTINE]", exc)
+        except Exception as exc:  # noqa: BLE001 -- the ticket must never break task bookkeeping
+            _log_swallowed("quarantine-ticket[DAEMON-002]", exc)
+
+    @staticmethod
+    def _launch_tickets_detached() -> None:
+        """Run `ticket_launch.py <project_root>` detached, its output kept in a bounded log: with the
+        `ticket-launch` chore itself quarantined, this file is the only trace of a launch that failed.
+        The launcher's own lock and caps bound it (same shape as dispatch._phase_crash_loop_rollback).
+
+        Skipped while the host is over the pressure bar (the same `host_pressure` reading the chore gate
+        uses): a new agent on a busy host is what the gate exists to delay. A skip is NOT retried by this
+        path: `_notify_quarantine` fires once per streak, so the ticket then waits for another launch, i.e.
+        the `ticket-launch` chore recovering on its own backoff retry (it launches due tickets). If that
+        chore never recovers, the ticket stays unlaunched. `state.project_root()` is the project that holds
+        the ticket, because `raise_issue` writes to `state.state_dir()` == `project_root()/.janitor/state`;
+        whether that project has a live session is not checked here."""
+        if host_pressure.read_pressure().over:
+            state.log_line("daemon", "  quarantine-launch: skipped, host under pressure")
+            return
+        state.log_dir().mkdir(parents=True, exist_ok=True)
+        state.rotate_log_if_big("quarantine-launch", max_bytes=65536)
+        with open(state.log_dir() / "quarantine-launch.log", "a") as log:
+            subprocess.Popen(
+                [sys.executable, str(ticket_launch.__file__), str(state.project_root())],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            )
 
     def poll_background(self) -> None:
         """Reap a finished detached child: stamp last-run + failcount exactly as a

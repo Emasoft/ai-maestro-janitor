@@ -500,6 +500,146 @@ def test_task_success_resets_streak(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert t._backoff_penalty(t._failcount()) == 0
 
 
+_PUSHES_SEEN: list[tuple] = []
+
+
+def _quarantine_setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """A daemon with state in tmp, plus a notify.push that records its calls in `_PUSHES_SEEN`.
+    The push only RECORDS, because the daemon swallows a raised error and would hide a failing assert."""
+    daemon = _daemon_isolated(tmp_path, monkeypatch)
+    _isolate_project_paths(tmp_path, monkeypatch, daemon)
+    import notify  # noqa: PLC0415
+
+    _PUSHES_SEEN.clear()
+
+    def _record(*a, **k) -> None:
+        _PUSHES_SEEN.append((a, k))
+
+    monkeypatch.setattr(notify, "push", _record)
+    return daemon
+
+
+def test_quarantine_entry_opens_one_harness_ticket_and_no_push(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Owner rule (TRDD-JM1U649N): janitor issues never reach a human. A task that ENTERS quarantine
+    raises DAEMON-002 exactly once for the streak (not once per later failure), naming the task and the
+    count only, and never calls notify.push."""
+    daemon = _quarantine_setup(tmp_path, monkeypatch)
+    import issue_catalog  # noqa: PLC0415
+    import tickets  # noqa: PLC0415
+
+    calls: list[str] = []
+    real = issue_catalog.raise_issue
+
+    def _spy(code: str, **kw):
+        calls.append(code)
+        return real(code, **kw)
+
+    monkeypatch.setattr(issue_catalog, "raise_issue", _spy)
+
+    def boom() -> None:
+        raise RuntimeError("secret-looking-log-text")
+
+    t = daemon.Task("bad-task", 1000, boom)
+    for _ in range(daemon._TASK_BACKOFF_AFTER_FAILS + 2):  # two failures PAST the threshold
+        t.run()
+
+    assert calls == ["DAEMON-002"], "the ticket is raised once, at the threshold, not on every later failure"
+    opened = tickets.load_all()
+    assert len(opened) == 1
+    assert opened[0].kind == "daemon-crash-loop"
+    assert "bad-task" in opened[0].title and str(daemon._TASK_BACKOFF_AFTER_FAILS) in opened[0].title
+    assert "secret-looking-log-text" not in opened[0].title + opened[0].detail, "no log text in the ticket"
+    assert _PUSHES_SEEN == [], "no human notification"
+
+
+def test_quarantine_below_threshold_opens_no_ticket(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Failures below the quarantine threshold raise nothing."""
+    daemon = _quarantine_setup(tmp_path, monkeypatch)
+    import tickets  # noqa: PLC0415
+
+    def boom() -> None:
+        raise RuntimeError("x")
+
+    t = daemon.Task("bad-task", 1000, boom)
+    for _ in range(daemon._TASK_BACKOFF_AFTER_FAILS - 1):
+        t.run()
+    assert tickets.load_all() == []
+
+
+def test_quarantined_ticket_launch_task_starts_the_launcher_itself(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The `ticket-launch` chore cannot launch the ticket about its own failure, so the daemon starts the
+    launcher detached — once. Any other task's quarantine does not."""
+    daemon = _quarantine_setup(tmp_path, monkeypatch)
+    launched: list[int] = []
+    monkeypatch.setattr(daemon.Task, "_launch_tickets_detached", staticmethod(lambda: launched.append(1)))
+
+    def boom() -> None:
+        raise RuntimeError("x")
+
+    other = daemon.Task("bad-task", 1000, boom)
+    for _ in range(daemon._TASK_BACKOFF_AFTER_FAILS):
+        other.run()
+    assert launched == []
+
+    own = daemon.Task("ticket-launch", 1000, boom)
+    for _ in range(daemon._TASK_BACKOFF_AFTER_FAILS + 1):
+        own.run()
+    assert launched == [1]
+
+def _fake_subprocess(spawned: list):
+    """Stand-in for the `subprocess` module the daemon sees: records Popen calls, spawns nothing."""
+    import types  # noqa: PLC0415
+
+    return types.SimpleNamespace(
+        Popen=lambda argv, **kw: spawned.append(argv), DEVNULL=-3, STDOUT=-2,
+    )
+
+
+@pytest.mark.parametrize(("over", "expected_spawns"), [(True, 0), (False, 1)])
+def test_detached_ticket_launch_skips_under_host_pressure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, over: bool, expected_spawns: int,
+) -> None:
+    """The self-launch is a new agent, so it waits while the host is over the pressure bar; on a calm
+    host it starts `ticket_launch.py <project_root>` exactly once."""
+    import types  # noqa: PLC0415
+
+    daemon = _quarantine_setup(tmp_path, monkeypatch)
+    spawned: list = []
+    monkeypatch.setattr(daemon, "subprocess", _fake_subprocess(spawned))
+    monkeypatch.setattr(daemon.host_pressure, "read_pressure", lambda: types.SimpleNamespace(over=over))
+
+    daemon.Task._launch_tickets_detached()
+
+    assert len(spawned) == expected_spawns
+    if expected_spawns:
+        assert spawned[0][-1] == str(daemon.state.project_root())
+
+
+def test_a_raising_ticket_path_never_breaks_task_bookkeeping(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If raising the ticket fails, the failure streak is still recorded and the daemon survives."""
+    daemon = _quarantine_setup(tmp_path, monkeypatch)
+    import issue_catalog  # noqa: PLC0415
+
+    def _raises(*_a, **_k):
+        raise OSError("ticket store unwritable")
+
+    monkeypatch.setattr(issue_catalog, "raise_issue", _raises)
+
+    def boom() -> None:
+        raise RuntimeError("x")
+
+    t = daemon.Task("bad-task", 1000, boom)
+    for _ in range(daemon._TASK_BACKOFF_AFTER_FAILS):
+        t.run()
+    assert t._failcount() == daemon._TASK_BACKOFF_AFTER_FAILS
+
+
 def _workload_spawn_spy(daemon, captured: list, workload: list[str]):  # noqa: ANN001
     """Capture only the WORKLOAD's child spawns, delegating (and ignoring) all others.
 

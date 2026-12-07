@@ -170,6 +170,20 @@ why = "The daemon owns every user-scope mutation — plugin updates, OAuth keepa
 fix_text = "Read the daemon log for the exception, reproduce it, and fix the crash. If the cause is a bad plugin version, the last-good rollback is already available — verify it engaged."
 
 [[issue]]
+code = "DAEMON-002"
+name = "the-daemon-task-failed-times-in-a-row-and-entered-quarantine"
+family = "DAEMON"
+severity = "HIGH"
+fix = "none"
+gate_floor = false
+emitter = "janitor:daemon-supervisor"
+kind = "daemon-crash-loop"
+summary = "the daemon task {task} failed {count} times in a row and entered quarantine"
+what = "One chore of the machine-wide daemon has failed on every run of a streak, so the daemon has put it on exponential backoff. The daemon itself is alive; only this task is not running."
+why = "Each daemon chore owns a piece of the janitor's own upkeep. A quarantined chore is silent: nothing else reports that its work has stopped, and the backoff keeps it from recovering on its own."
+fix_text = "Read the daemon log for the lines of this task's failed runs, find the exception, reproduce it, and fix the cause. Do not clear the failure counter by hand before the cause is fixed: it would only restart the streak."
+
+[[issue]]
 code = "SELFINT-001"
 name = "a-janitor-file-failed-attestation-against-the-shipped-manifest"
 family = "SELFINT"

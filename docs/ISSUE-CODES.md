@@ -20,11 +20,12 @@ unattended access to your repository.
 
 ## HARNESS — the janitor repairs itself (automatic)
 
-21 code(s).
+22 code(s).
 
 | Code | Scanner | Severity | Issue |
 |---|---|---|---|
 | `DAEMON-001` | daemon-supervisor | critical | the global janitor daemon has died and respawned {count} times in the guard window |
+| `DAEMON-002` | daemon-supervisor | high | the daemon task {task} failed {count} times in a row and entered quarantine |
 | `LEDGER-001` | ledger-to-card | medium | {where} keeps recurring in the findings ledger and no ticket tracks it |
 | `LEDGER-003` | ledger-to-card | medium | {where} keeps recurring in the findings ledger and its remedy may be a human action |
 | `MEMCORP-001` | memory-librarian | medium | a wikimem page in {scope} fails an ERROR-level lint rule: {detail} |
@@ -52,6 +53,13 @@ unattended access to your repository.
 - **What it is:** The machine-wide singleton keeps exiting shortly after spawn. The crash-loop breaker is tripped, so the janitor has stopped trying to restart it.
 - **Why it matters:** The daemon owns every user-scope mutation — plugin updates, OAuth keepalive, the fleet guardian. With it dead, unattended sessions stop recovering from rate limits.
 - **Fix attempted:** Read the daemon log for the exception, reproduce it, and fix the crash. If the cause is a bad plugin version, the last-good rollback is already available — verify it engaged.
+
+### `DAEMON-002` — the daemon task {task} failed {count} times in a row and entered quarantine
+
+- **Scanner:** `daemon-supervisor` · **Severity:** `high` · **Kind:** `daemon-crash-loop`
+- **What it is:** One chore of the machine-wide daemon has failed on every run of a streak, so the daemon has put it on exponential backoff. The daemon itself is alive; only this task is not running.
+- **Why it matters:** Each daemon chore owns a piece of the janitor's own upkeep. A quarantined chore is silent: nothing else reports that its work has stopped, and the backoff keeps it from recovering on its own.
+- **Fix attempted:** Read the daemon log for the lines of this task's failed runs, find the exception, reproduce it, and fix the cause. Do not clear the failure counter by hand before the cause is fixed: it would only restart the streak.
 
 ### `LEDGER-001` — {where} keeps recurring in the findings ledger and no ticket tracks it
 
@@ -364,7 +372,7 @@ unattended access to your repository.
 
 ## All codes by family
 
-96 code(s) across every emitter.
+97 code(s) across every emitter.
 
 ### AICTX
 
@@ -399,6 +407,7 @@ unattended access to your repository.
 | Code | Severity | Fix | Emitter | Summary |
 |---|---|---|---|---|
 | `DAEMON-001` | CRITICAL | none | janitor:daemon-supervisor | the global janitor daemon has died and respawned {count} times in the guard window |
+| `DAEMON-002` | HIGH | none | janitor:daemon-supervisor | the daemon task {task} failed {count} times in a row and entered quarantine |
 
 ### DEP
 
