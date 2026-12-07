@@ -92,7 +92,10 @@ SURFACE_BUDGET_BYTES = 1024
 # cursor (so a filtered entry never re-accumulates into a permanent unread backlog); they
 # are only excluded from the SessionStart `surface_block()` injection. Add a code here when
 # a future detector's findings are useful on-demand but must never be auto-pushed.
-NEVER_SURFACE_CODES = frozenset({"WINDOW-BURN"})
+# ledger-to-card skips these codes too, which MEMPASS-WAITING needs: its queue waits for an agent launch, and a ticket
+# would spend one of the very launches it waits for (TRDD-JM1U649N).
+# WORKTREE-IDLE (TRDD-93VV5M1K): a per-class daily record for the owner to read on demand, never pushed into a session.
+NEVER_SURFACE_CODES = frozenset({"WINDOW-BURN", "MEMPASS-WAITING", "WORKTREE-IDLE"})
 
 
 def _enabled() -> bool:

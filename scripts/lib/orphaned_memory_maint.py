@@ -49,6 +49,15 @@ PENDING_NAME = "memory-maint-pending.json"
 DEFAULT_FACTOR = 3
 LOCAL_FACTOR = 1
 
+# The daemon's launches of a record (TRDD-JM1U649N). They live here, not in memory_launch.py, because the claim step
+# and the orphan detector must judge a record exactly as the launcher does.
+LAUNCHED_NAME = "memory-launched.json"
+RELAUNCH_AFTER_S = 3600
+MAX_LAUNCHES = 2  # per dispatch id: an agent that twice failed to claim it will not do so the third time
+
+# Waiting for a turn is no fault (one launch at a time, a daily cap), but a week of it means the queue does not move.
+WAITING_REPORT_S = 7 * 86400
+
 
 def factor_for_scope(scope: str, *, default: int = DEFAULT_FACTOR, local: int = LOCAL_FACTOR) -> int:
     """The staleness factor (in cadences) for `scope`. See module docstring."""
@@ -103,11 +112,31 @@ def read_pending(state_dir: Path) -> tuple[dict | None, bool]:
     """The legacy pending payload for `state_dir`. See `read_record`."""
     return read_record(Path(state_dir) / PENDING_NAME)
 
+def read_launched(state_dir: Path) -> dict[str, tuple[int, int]]:
+    """dispatch id -> (launches, time of the last one), as the daemon's launcher marked them (memory_launch.py).
+
+    Raises on a corrupt file: read as empty, it would make the launcher launch every record again."""
+    path = Path(state_dir) / LAUNCHED_NAME
+    if not path.exists():
+        return {}
+    return {str(k): (int(count), int(last)) for k, (count, last) in json.loads(path.read_text(encoding="utf-8")).items()}
+
+def is_exhausted(mark: tuple[int, int], *, now: int) -> bool:
+    """True iff the last launch allowed for this record was made, and its agent had RELAUNCH_AFTER_S to claim it."""
+    count, last = mark
+    return count >= MAX_LAUNCHES and now - last >= RELAUNCH_AFTER_S
+
 
 def pending_age_s(payload: dict, *, now: int) -> int:
     """Seconds since this pending record was stamped. Never negative — a clock skew (or
     a fixture built against a frozen test clock) must not manufacture a negative age."""
     return max(0, now - int(payload["stamped_at"]))
+
+def waiting_age_s(payload: dict, *, now: int) -> int:
+    """Seconds this work has waited for an agent: `pending_age_s`, plus the age of the unclaimed records this one
+    replaced. The scheduler replaces an unclaimed record at each cadence, so a record alone never gets old."""
+    since = payload.get("waiting_since")
+    return max(pending_age_s(payload, now=now), now - since if isinstance(since, int) else 0)
 
 
 def pending_is_current(payload: dict, *, last_run: int) -> bool:
@@ -156,23 +185,11 @@ def format_stale_claim(intervention: str, scope: str, age_s: int, cadence_s: flo
 
 
 def format_finding(intervention: str, scope: str, age_s: int, cadence_s: float) -> str:
-    """One ledger-ready line. LOCAL gets its own wording (#238) so the reader restarts
-    the session instead of waiting for a rescue that cannot come."""
+    """One ledger-ready line for a record the daemon launched an agent for as often as it may."""
     hours = age_s / 3600.0
     age = f"{hours:.1f}h" if hours < 48 else f"{hours / 24:.1f}d"
     cadence_h = "disabled" if not math.isfinite(cadence_s) else f"{cadence_s / 3600:.1f}h"
-    if (scope or "").strip().upper() == "LOCAL":
-        stranding = (
-            "no other session can recover this LOCAL scope — restart this project's "
-            "session (or run /janitor-arm in it) so the heartbeat re-dispatches it"
-        )
-    else:
-        stranding = (
-            "another healthy session sharing this scope should have picked it up by "
-            "now — if none exists, run /janitor-arm in a session of this or any "
-            "project sharing this scope"
-        )
     return (
-        f"memory-maintenance pass '{intervention}' ({scope}) was dispatched {age} ago "
-        f"(cadence {cadence_h}) and never re-fired: {stranding}."
+        f"memory-maintenance pass '{intervention}' ({scope}) was scheduled {age} ago (cadence {cadence_h}): "
+        f"the daemon launched an agent for it {MAX_LAUNCHES} times and none claimed it."
     )

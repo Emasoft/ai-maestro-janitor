@@ -233,7 +233,7 @@ def _record_launch(stamps: Path, now: int, lane: str) -> None:
 
 
 def launch(
-    project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool, lane: Literal["ticket", "memory"] = "ticket"
+    project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool, lane: Literal["ticket", "memory"] = "ticket", effort: str = ""
 ) -> dict[str, object]:
     """Start one `claude --bg` session for job_id; return {"name", "cwd", "returncode"}.
 
@@ -284,7 +284,7 @@ def launch(
         try:
             with open(log_path, "w") as log:
                 proc = subprocess.run(
-                    [_claude_bin(), "--bg", "--dangerously-skip-permissions", "--agent", agent, "-n", name, prompt],
+                    [_claude_bin(), "--bg", "--dangerously-skip-permissions", "--agent", agent, *(["--effort", effort] if effort else []), "-n", name, prompt],
                     cwd=cwd,
                     env=env,
                     stdout=log,

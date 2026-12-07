@@ -49,7 +49,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 import re
 import subprocess  # noqa: E402 (module-level statements above force this out of top-of-file order)
 
-import bg_session  # noqa: E402
 import memory_candidates_cli  # noqa: E402
 import memory_settings  # noqa: E402
 import orphaned_memory_maint as omm  # noqa: E402
@@ -181,7 +180,7 @@ def is_claimable(state_dir: Path, dispatch_id: str, chore: str) -> bool:
     return payload_matches_chore(payload, chore)
 
 
-def peek_one(state_dir: Path, chore: str, now: int | None = None, *, exclude_scope: str = "") -> Path | None:
+def peek_one(state_dir: Path, chore: str, now: int | None = None) -> Path | None:
     """Read-only: the oldest unclaimed dispatch `claim_one(state_dir, chore)` would claim.
 
     janitor#319: `--peek` printed `candidates()[0]` — chore-blind — so a peek of
@@ -191,14 +190,13 @@ def peek_one(state_dir: Path, chore: str, now: int | None = None, *, exclude_sco
     `claim_one` would drain (`is_drained`, TRDD-K5F7US68) is skipped here for the same reason.
     """
     now = int(datetime.now().timestamp()) if now is None else now
+    exhausted = exhausted_records(state_dir, now)
     for path in candidates(state_dir):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue  # unreadable matches no chore — same treatment claim_one gives it
-        if not payload_matches_chore(payload, chore):
-            continue
-        if exclude_scope and payload.get("scope") == exclude_scope:
+        if not payload_matches_chore(payload, chore) or path in exhausted:
             continue
         well_formed, _malformed = omm.read_record(path)
         if well_formed is not None and is_drained(well_formed, now):
@@ -206,13 +204,19 @@ def peek_one(state_dir: Path, chore: str, now: int | None = None, *, exclude_sco
         return path
     return None
 
-def excluded_scope() -> str:
-    """The scope this session may not claim: PROJECT in a session the janitor launched itself, else "" (none).
+def exhausted_records(state_dir: Path, now: int) -> set[Path]:
+    """The pending records the daemon launched for as often as it may, and that no agent claimed.
 
-    PROJECT memory is files in the owner's checkout, and nobody watches a background session (TRDD-JM1U649N). The
-    launcher skips those records, and this stops its agent from taking one that sits before the record it was
-    launched for, because a claim is oldest-first. Such a record stays pending."""
-    return "PROJECT" if bg_session.is_janitor_bg_session() else ""
+    A claim is oldest-first, so one such record would hold back every newer record of its chore. `peek_one` and
+    `claim_one` both pass over it, so the launcher and its agent agree; it stays pending, for the orphan detector to
+    report (TRDD-JM1U649N). An unreadable mark file must not stop a claim: nothing is passed over then. The launcher
+    and the orphan detector both report that fault."""
+    try:
+        launched = omm.read_launched(state_dir)
+    except Exception as exc:  # noqa: BLE001 - see above
+        state.log_line("memory_dispatch_claim", f"{omm.LAUNCHED_NAME} is unreadable: {exc}")
+        return set()
+    return {state_dir / f"{PENDING_PREFIX}{i}.json" for i, mark in launched.items() if omm.is_exhausted(mark, now=now)}
 
 
 def _matching_records(
@@ -515,8 +519,6 @@ def claim_one(
     chore: str,
     expected_state_dir: Path | None = None,
     now: int | None = None,
-    *,
-    exclude_scope: str = "",
 ) -> dict | None:
     """Atomically claim the oldest unclaimed dispatch matching `chore`, else None.
 
@@ -538,7 +540,9 @@ def claim_one(
     Drains the pool FIRST (`expire_drained`, TRDD-K5F7US68): aged-out records whose
     candidates are already gone are moved to the expired pool, so they are never handed out.
     """
-    expire_drained(state_dir, int(datetime.now().timestamp()) if now is None else now)
+    now = int(datetime.now().timestamp()) if now is None else now
+    expire_drained(state_dir, now)
+    exhausted = exhausted_records(state_dir, now)
     for path in candidates(state_dir):
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
@@ -548,7 +552,7 @@ def claim_one(
         # agent that can actually run it, which is the whole point. Shared with
         # `is_claimable` (TRDD-LDSCQ0NU) so a read-only check and a real claim never
         # disagree about what counts as claimable.
-        if not payload_matches_chore(payload, chore) or (exclude_scope and payload.get("scope") == exclude_scope):
+        if not payload_matches_chore(payload, chore) or path in exhausted:
             continue
         # TRDD-N1CPV1QV (e): a record with no `state_dir` field at all predates this
         # field (older cached plugin version) — absence is a version gap, not evidence
@@ -1092,7 +1096,7 @@ def main() -> int:
     if args.peek:
         # janitor#319: filter by --chore like the claim below (see `peek_one`); no match
         # exits 2 exactly as a claim of that chore would.
-        nxt = peek_one(state_dir, args.chore, exclude_scope=excluded_scope())
+        nxt = peek_one(state_dir, args.chore)
         if nxt is None:
             print("no claimable dispatch", file=sys.stderr)
             return 2
@@ -1100,9 +1104,7 @@ def main() -> int:
         return 0
 
     try:
-        payload = claim_one(
-            state_dir, args.chore, expected_state_dir=expected_state_dir, exclude_scope=excluded_scope()
-        )
+        payload = claim_one(state_dir, args.chore, expected_state_dir=expected_state_dir)
     except StateDirMismatch as exc:
         print(f"memory_dispatch_claim: {exc}", file=sys.stderr)
         return 5

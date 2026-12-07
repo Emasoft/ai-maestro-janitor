@@ -17,6 +17,7 @@ import types
 from pathlib import Path
 from typing import Any, Optional
 
+import findings_ledger
 import pytest
 import state
 import worktree_inventory as wi
@@ -25,6 +26,7 @@ from exe_path import exe
 _ROOT = Path(__file__).resolve().parent.parent
 _DETECTOR = _ROOT / "scripts" / "detectors" / "worktree-janitor.py"
 _MIN_IDLE = 3600.0
+_REAL_TIME = time.time  # captured before any test patches `time.time`
 
 
 def _g(*args: str, cwd: Path) -> str:
@@ -259,7 +261,8 @@ def test_detector_writes_inventory_atomically_and_prints_one_line(
     assert len(lines) == 1
     assert lines[0] == (
         "[worktree-janitor] 6 idle worktree(s) in this project: 1 finished by evidence, 0 merged, "
-        "1 with no commits ahead, 1 unmerged, 1 dirty, 1 detached, 1 prunable, 0 unknown "
+        "1 with no commits ahead, 1 unmerged, 1 dirty, 1 detached, 1 prunable, 0 unknown; "
+        "none hold ignored files; no removal is suggested, see TRDD-3Q2S97DT "
         "(inventory in the janitor state folder)"
     )
     assert "--force" not in out and "worktree remove" not in out
@@ -829,3 +832,210 @@ def test_detector_ignores_inherited_git_dir(
     assert detector.main() == 0
     after = {e["path"]: e["class"] for e in json.loads(inv_path.read_text())["worktrees"]}
     assert after == before
+
+
+# --- TRDD-93VV5M1K: report state, never a removal command ------------------------------------------
+
+
+def _solo_repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, default: str = "main") -> tuple[Path, Path]:
+    """A repo on `default` with NO remote at all, plus an empty folder for linked worktrees."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    main = tmp_path / "proj"
+    main.mkdir()
+    _g("init", "-b", default, cwd=main)
+    _commit(main, "base.txt")
+    wts = tmp_path / "wts"
+    wts.mkdir()
+    return main, wts
+
+
+def _land_by_cherry_pick(main: Path, wts: Path, name: str) -> Path:
+    """A branch whose own commit reaches the default branch under a NEW id (squash/rebase shape)."""
+    _g("worktree", "add", "-b", name, str(wts / name), cwd=main)
+    sha = _commit(wts / name, f"{name}.txt")
+    _commit(main, f"main-after-{name}.txt")  # main moves on, so the cherry-pick gets a new commit id
+    _g("cherry-pick", sha, cwd=main)
+    return wts / name
+
+
+def _detector_for(main: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+    det = _load_detector()
+    monkeypatch.setattr(state, "project_root", lambda *a, **k: main)
+    monkeypatch.setattr(state, "log_line", lambda *a, **k: None)
+    monkeypatch.setattr(state, "rotate_log_if_big", lambda *a, **k: None)
+    monkeypatch.setattr(wi, "process_snapshot", lambda: _fake_snapshot())
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_STEWARD_MIN_IDLE_HOURS", "0")
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_JANITOR_INTERVAL", "0")
+    return det
+
+
+def test_agent_branch_without_upstream_fully_in_main_is_reported_zero_ahead_is_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Acceptance 1: no upstream anywhere; a worktree-agent-* branch whose patches are all in main is
+    # reported as finished, a plain merge as merged, and a branch with no commit of its own is neither.
+    main, wts = _solo_repo(tmp_path, monkeypatch)
+    _land_by_cherry_pick(main, wts, "worktree-agent-fin")
+    _g("worktree", "add", "-b", "worktree-agent-mrg", str(wts / "worktree-agent-mrg"), cwd=main)
+    _commit(wts / "worktree-agent-mrg", "mrg.txt")
+    _g("merge", "--no-ff", "-m", "merge mrg", "worktree-agent-mrg", cwd=main)
+    _g("worktree", "add", "-b", "worktree-agent-zero", str(wts / "worktree-agent-zero"), cwd=main)
+    upstream = subprocess.run(
+        [exe("git"), "rev-parse", "--abbrev-ref", "worktree-agent-fin@{u}"],
+        cwd=str(main), capture_output=True, text=True, check=False, timeout=60,
+    )
+    assert upstream.returncode != 0  # really no upstream
+    inv = _inventory(main, _fake_snapshot(), time.time() + 2 * 86400)
+    assert inv["worktree-agent-fin"]["class"] == "finished_by_evidence"
+    assert inv["worktree-agent-mrg"]["class"] == "merged"
+    assert inv["worktree-agent-zero"]["class"] == "zero_ahead"
+    det = _detector_for(main, monkeypatch)
+    assert det.main() == 0
+    out = capsys.readouterr().out
+    assert "3 idle worktree(s)" in out and "1 finished by evidence" in out and "1 merged" in out
+    assert "1 with no commits ahead" in out
+
+
+def test_repo_without_origin_and_with_master_default_is_checked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Acceptance 2: no origin, default branch `master`: checked against it, never skipped as unknown.
+    main, wts = _solo_repo(tmp_path, monkeypatch, default="master")
+    _land_by_cherry_pick(main, wts, "feat")
+    assert wi.default_branch(main) == "master"
+    inv = _inventory(main, _fake_snapshot(), time.time() + 2 * 86400)
+    assert inv["feat"]["class"] == "finished_by_evidence"
+    assert inv["feat"]["default_branch"] == "master"
+    det = _detector_for(main, monkeypatch)
+    assert det.main() == 0
+    doc = json.loads((main / ".janitor" / "state" / "worktree-inventory.json").read_text())
+    assert doc["default_branch"] == "master"
+    assert doc["worktrees"][0]["class"] == "finished_by_evidence"
+
+
+def _ignore(world: dict[str, Any], *patterns: str) -> None:
+    exclude = world["main"] / ".git" / "info" / "exclude"
+    exclude.parent.mkdir(exist_ok=True)
+    exclude.write_text("\n".join(patterns) + "\n")
+
+
+def test_no_removal_command_is_printed_and_ignored_content_and_pointer_are_shown(
+    world: dict[str, Any], detector: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Acceptance 3: the old line advised `git worktree remove --force`, which deletes ignored files.
+    _ignore(world, "scratch_dev/", "ignored.txt")
+    zero = world["wts"] / "zero"
+    (zero / "scratch_dev").mkdir()
+    (zero / "scratch_dev" / "a.bin").write_bytes(b"x" * 1000)
+    (zero / "scratch_dev" / "b.bin").write_bytes(b"y" * 500)
+    (zero / "ignored.txt").write_bytes(b"z" * 24)
+    assert detector.main() == 0
+    out = capsys.readouterr().out
+    for banned in ("worktree remove", "worktree prune", "--force", "branch -D", " rm "):
+        assert banned not in out, banned
+    assert "TRDD-3Q2S97DT" in out
+    assert "1 hold ignored files (1.5 KB) a removal would delete" in out
+    doc = json.loads((_state_dir(world) / "worktree-inventory.json").read_text())
+    ignored = next(w for w in doc["worktrees"] if Path(w["path"]).name == "zero")["ignored"]
+    assert ignored["count"] == 2 and ignored["files"] == 3 and ignored["bytes"] == 1524
+    assert ignored["truncated"] is False
+    assert [t["name"] for t in ignored["top"]] == ["scratch_dev", "ignored.txt"]
+    assert next(w for w in doc["worktrees"] if Path(w["path"]).name == "unm")["ignored"] is None
+
+
+def test_ignored_summary_is_a_capped_lower_bound(world: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    _ignore(world, "bulk_dev/")
+    bulk = world["wts"] / "zero" / "bulk_dev"
+    bulk.mkdir()
+    for i in range(10):
+        (bulk / f"f{i}").write_bytes(b"x" * 10)
+    monkeypatch.setattr(wi, "_IGNORED_WALK_MAX_FILES", 3)
+    ignored = _inventory(world["main"], _fake_snapshot(), time.time())["zero"]["ignored"]
+    assert ignored["truncated"] is True
+    assert ignored["files"] == 2 and ignored["bytes"] == 20  # a lower bound (the folder itself cost 1), never the 100 real bytes
+    monkeypatch.setattr(wi, "_IGNORED_WALK_MAX_FILES", 2000)
+    full = _inventory(world["main"], _fake_snapshot(), time.time())["zero"]["ignored"]
+    assert full["truncated"] is False and full["files"] == 10 and full["bytes"] == 100
+
+
+def test_class_change_re_reports_unchanged_picture_repeats_once_a_day_and_partial_scan_is_quiet(
+    world: dict[str, Any], detector: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    clock = {"t": time.time() + 2 * 86400}
+    monkeypatch.setattr(time, "time", lambda: clock["t"])
+    assert detector.main() == 0
+    assert "idle worktree(s)" in capsys.readouterr().out  # first report
+    assert detector.main() == 0
+    assert capsys.readouterr().out == ""  # same classes, same day: quiet
+    # a partial scan refreshes ONE worktree and keeps stale copies of the rest: still the same picture
+    monkeypatch.setattr(detector, "_BUDGET_S", -1.0)
+    for _ in range(3):
+        assert detector.main() == 0
+    assert capsys.readouterr().out == ""
+    monkeypatch.setattr(detector, "_BUDGET_S", 60.0)
+    # zero gets a commit of its own: its CLASS changes (zero_ahead -> unmerged), so it is reported again
+    _commit(world["wts"] / "zero", "own.txt")
+    clock["t"] += 60
+    assert detector.main() == 0
+    assert "idle worktree(s)" in capsys.readouterr().out
+    assert detector.main() == 0
+    assert capsys.readouterr().out == ""
+    # nothing changed, but a day passed: reported once more
+    clock["t"] += 25 * 3600
+    assert detector.main() == 0
+    assert "idle worktree(s)" in capsys.readouterr().out
+
+
+def _ledger_codes(main: Path) -> list[dict[str, Any]]:
+    path = findings_ledger.ledger_path(main)
+    if not path.exists():
+        return []
+    return [json.loads(ln) for ln in path.read_text().splitlines() if ln.strip()]
+
+
+# Both idle thresholds: see the comment on `min_idle_hours` below.
+@pytest.mark.parametrize("min_idle_hours", ["0", "100000"])
+def test_unmerged_only_worktree_reaches_the_ledger_but_not_the_heartbeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], min_idle_hours: str
+) -> None:
+    # Change 5: unmerged work is recorded, yet it is no reason to print a heartbeat line.
+    main, wts = _solo_repo(tmp_path, monkeypatch)
+    _g("worktree", "add", "-b", "wip", str(wts / "wip"), cwd=main)
+    _commit(wts / "wip", "wip.txt")
+    det = _detector_for(main, monkeypatch)
+    # "0": the worktree IS an idle candidate yet unmerged is not actionable, so the line stays quiet (the
+    # actionable gate); "100000": nothing is idle, so only the `unmerged` rule can record it.
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_STEWARD_MIN_IDLE_HOURS", min_idle_hours)
+    monkeypatch.setattr(time, "time", lambda: _REAL_TIME() + 2 * 86400)
+    assert det.main() == 0
+    assert capsys.readouterr().out == ""
+    entries = _ledger_codes(main)
+    assert [e["code"] for e in entries] == ["WORKTREE-IDLE"]
+    assert entries[0]["ref"] == "TRDD-3Q2S97DT" and "1 unmerged worktree(s)" in entries[0]["msg"]
+    assert "worktree remove" not in entries[0]["msg"]
+    assert det.main() == 0  # same picture, same day: not recorded twice
+    assert len(_ledger_codes(main)) == 1
+
+
+def test_ledger_records_every_idle_class_once_each(world: dict[str, Any], detector: Any) -> None:
+    assert detector.main() == 0
+    entries = _ledger_codes(world["main"])
+    got = sorted(e["msg"].split(" ")[1] for e in entries)
+    assert got == ["detached", "dirty", "finished_by_evidence", "prunable", "unmerged", "zero_ahead"]
+    # INFO, never LOW: ledger-to-card turns a recurring non-INFO row into a ticket, and this row repeats daily.
+    assert all(e["code"] == "WORKTREE-IDLE" and e["sev"] == "INFO" for e in entries)  # locked is never recorded
+
+
+def test_each_ahead_guard_is_covered_on_its_own(world: dict[str, Any]) -> None:
+    # `facts` must not call a zero-ahead branch patch-equivalent (all([]) is True), and `classify` must
+    # not trust the flag when nothing is ahead: either alone is enough, so each is checked alone.
+    zero = _inventory(world["main"], _fake_snapshot(), time.time() + 2 * 86400)["zero"]
+    assert zero["ahead"] == 0 and zero["all_patch_equivalent"] is False  # facts-level guard
+    forged = {**zero, "all_patch_equivalent": True}
+    assert wi.classify(forged) == "zero_ahead"  # classify-level guard
+
+
+def test_worktree_idle_rows_are_never_pushed_into_a_session(world: dict[str, Any], detector: Any) -> None:
+    # The row repeats daily; SessionStart injection (`surface_block`) must skip it, and it stays on demand.
+    assert detector.main() == 0
+    assert _ledger_codes(world["main"])
+    assert findings_ledger.surface_block(world["main"]) == ""
+    assert "WORKTREE-IDLE" in findings_ledger.NEVER_SURFACE_CODES

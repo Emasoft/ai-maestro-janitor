@@ -8,8 +8,9 @@ never ran (janitor#238, TRDD-2112XCKO).
 The scheduler (`memory-maintenance.py`) stamps a pending dispatch, and the daemon launches
 a background agent for it (TRDD-JM1U649N; a printed marker did that before). When
 that hand-off fails — a partially-installed plugin registry (#232's shape: skills
-present, zero `ai-maestro-janitor:*` agents enumerable), a launch that never happens
-— the pending record just sits there. Nothing else notices: a dropped
+present, zero `ai-maestro-janitor:*` agents enumerable) — the agent never claims the
+record. It is reported once the daemon launched for it as often as it may; before that it
+only waits its turn, which is no fault until 7 days passed. Nothing else notices: a dropped
 pass and a completed one look identical from the janitor's side.
 
 Confirmed live on #238 (four consecutive drops in one session, three of them LOCAL):
@@ -40,11 +41,14 @@ import state  # noqa: E402
 
 
 def _evaluate_and_emit(
-    payload: dict, *, key: str, seen: Path, now: int, default_factor: int, local_factor: int,
+    payload: dict, *, dispatch_id: object, launched: dict[str, tuple[int, int]] | None, key: str, seen: Path, now: int,
+    default_factor: int, local_factor: int,
 ) -> None:
     """Apply the orphan rule to one well-formed record and print/ledger a finding if
     it fires. Shared by the legacy slot and every per-dispatch pool record so the two
     can never apply the rule differently."""
+    if launched is None:
+        return  # the launch marks are unreadable (logged): no verdict, and a past alert stays as it is
     intervention = payload["intervention"]
     scope = payload["scope"]
     root = payload["root"]
@@ -59,7 +63,10 @@ def _evaluate_and_emit(
     is_current = omm.pending_is_current(payload, last_run=last_run)
     age_s = omm.pending_age_s(payload, now=now)
     factor = omm.factor_for_scope(scope, default=default_factor, local=local_factor)
-    orphaned = is_current and omm.is_orphaned(age_s, cadence_s, factor=factor)
+    # A record that only waits for its turn (one launch at a time, a daily cap) is no fault. Reported as one it would
+    # become a ticket, which spends the launches it waits for (TRDD-JM1U649N). A legacy record without an id has no mark.
+    exhausted = omm.is_exhausted(launched.get(str(dispatch_id), (0, 0)), now=now)
+    orphaned = exhausted and is_current and omm.is_orphaned(age_s, cadence_s, factor=factor)
     if not orphaned:
         # Healthy — clear any prior alert for this key so a FUTURE drop is reported
         # fresh rather than suppressed by a stale dedupe entry. A pool key embeds its
@@ -207,8 +214,30 @@ def _check_done_pool(state_dir: Path, seen: Path, now: int) -> None:
         state.log_line("orphaned-memory-maint", f"recorded MEMPASS-REPORT-MISSING for {key}")
         print(line, flush=True)
 
+def _check_waiting(state_dir: Path, seen: Path, now: int, launched: dict[str, tuple[int, int]] | None) -> None:
+    """One LOW ledger row per week when pending work has waited 7 days or more for an agent (TRDD-JM1U649N).
 
-def _check_pool(state_dir: Path, seen: Path, now: int, default_factor: int, local_factor: int) -> None:
+    Waiting is normal, so it is never printed and never becomes a ticket (findings_ledger.NEVER_SURFACE_CODES); but a stopped
+    daemon, or a queue that does not move, must leave a trace. Unreadable marks count every record as waiting."""
+    ages = []
+    for path in memory_dispatch_claim.candidates(state_dir):
+        payload, _malformed = omm.read_record(path)
+        dispatch_id = path.name[len(memory_dispatch_claim.PENDING_PREFIX):-len(".json")]
+        if payload is None or omm.is_exhausted((launched or {}).get(dispatch_id, (0, 0)), now=now):
+            continue
+        ages.append(omm.waiting_age_s(payload, now=now))
+    long = [age for age in ages if age >= omm.WAITING_REPORT_S]
+    if not long or dedupe.emit_once(seen, time.strftime("waiting:%G-W%V", time.localtime(now)), "x") is None:
+        return
+    findings_ledger.record(
+        sev="LOW", code="MEMPASS-WAITING", src="orphaned-memory-maint", now=now,
+        msg=f"{len(long)} memory-maintenance pass(es) waited over 7 days for an agent, the oldest {max(long) / 86400:.1f}d",
+    )
+
+
+def _check_pool(
+    state_dir: Path, seen: Path, now: int, default_factor: int, local_factor: int, launched: dict[str, tuple[int, int]] | None,
+) -> None:
     """The per-dispatch claim pool (TRDD-IB5B14QQ): `memory-maintenance.py::_write_pending`
     writes one immutable `memory-maint-pending-<dispatch_id>.json` per dispatch, on top of
     the legacy fixed slot this script already checks. A pending record is only claimable —
@@ -251,7 +280,7 @@ def _check_pool(state_dir: Path, seen: Path, now: int, default_factor: int, loca
             continue  # claimed/superseded/pruned between the glob and this read — healthy
 
         _evaluate_and_emit(
-            payload, key=f"pool:{dispatch_id}", seen=seen, now=now,
+            payload, dispatch_id=dispatch_id, launched=launched, key=f"pool:{dispatch_id}", seen=seen, now=now,
             default_factor=default_factor, local_factor=local_factor,
         )
 
@@ -277,6 +306,13 @@ def main() -> int:
     now = int(time.time())
     state_dir = state.state_dir()
     seen = state_dir / "orphaned-memory-maint-seen.txt"
+
+    launched: dict[str, tuple[int, int]] | None
+    try:
+        launched = omm.read_launched(state_dir)
+    except Exception as exc:  # noqa: BLE001 - must never break the fire; the launcher, which reads it too, fails loudly
+        launched = None
+        state.log_line("orphaned-memory-maint", f"{omm.LAUNCHED_NAME} is unreadable, so no pass can be judged orphaned: {exc}")
 
     try:
         payload, malformed = omm.read_pending(state_dir)
@@ -309,14 +345,14 @@ def main() -> int:
         if payload is not None:
             key = f"{payload['intervention']}|{payload['scope']}"
             _evaluate_and_emit(
-                payload, key=key, seen=seen, now=now,
+                payload, dispatch_id=payload.get("dispatch_id"), launched=launched, key=key, seen=seen, now=now,
                 default_factor=default_factor, local_factor=local_factor,
             )
             # else: never dispatched — nothing to check, nothing wrong
 
     # The pool is independent of the legacy slot's state, so it is always checked,
     # even when the legacy slot is itself malformed.
-    _check_pool(state_dir, seen, now, default_factor, local_factor)
+    _check_pool(state_dir, seen, now, default_factor, local_factor, launched)
 
     # A dead agent's claim never re-arms on its own (unlike an unclaimed pending
     # record, which just sits there and gets checked by _check_pool above) — nothing
@@ -326,6 +362,11 @@ def main() -> int:
     # A checked-in claim never gets revisited by anything else -- this is the only
     # place a missing report on a done record would ever surface (c0cbf97d review).
     _check_done_pool(state_dir, seen, now)
+
+    try:
+        _check_waiting(state_dir, seen, now, launched)
+    except Exception as exc:  # noqa: BLE001 - must never break the fire
+        state.log_line("orphaned-memory-maint", f"waiting check failed: {exc}")
 
     state.rotate_log_if_big("orphaned-memory-maint")
     return 0

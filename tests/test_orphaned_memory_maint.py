@@ -22,6 +22,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent / "scripts" / "lib"))
 sys.path.insert(0, str(_HERE.parent / "scripts"))
@@ -122,16 +124,12 @@ def test_factor_for_scope_local_is_tighter():
     assert omm.factor_for_scope("USER", local=1, default=5) == 5
 
 
-def test_format_finding_names_the_stranding_for_local():
-    msg = omm.format_finding("repair", "LOCAL", 7200, 3600.0)
-    assert "no other session can recover this LOCAL scope" in msg
-    assert "2.0h" in msg
-
-
-def test_format_finding_names_the_peer_recovery_for_user():
-    msg = omm.format_finding("consolidate", "USER", 7200, 3600.0)
-    assert "another healthy session sharing this scope" in msg
-    assert "no other session can recover" not in msg
+@pytest.mark.parametrize("scope", ["LOCAL", "USER"])
+def test_format_finding_says_what_the_daemon_did(scope):
+    """Restarting a session or re-arming it no longer dispatches anything, so the line must not advise it."""
+    msg = omm.format_finding("repair", scope, 7200, 3600.0)
+    assert "2.0h" in msg and "launched an agent for it 2 times and none claimed it" in msg
+    assert "janitor-arm" not in msg and "restart" not in msg
 
 
 def test_format_finding_handles_disabled_cadence():
@@ -154,20 +152,29 @@ def _stamp_last_run(gstate: Path, intervention: str, scope: str, root: str, ts: 
         str(int(ts)), encoding="utf-8"
     )
 
+def _mark_launched(state_dir: Path, dispatch_id: str, launches: int, *, ago_s: int = 2 * 3600) -> None:
+    marks = omm.read_launched(state_dir)
+    marks[dispatch_id] = (launches, int(time.time()) - ago_s)
+    (state_dir / omm.LAUNCHED_NAME).write_text(json.dumps(marks), encoding="utf-8")
 
-def _write_pending(state_dir: Path, *, intervention: str, scope: str, root: str, stamped_at: int) -> None:
+
+def _write_pending(
+    state_dir: Path, *, intervention: str, scope: str, root: str, stamped_at: int, launches: int = 2, dispatch_id: str = "d1",
+) -> None:
+    """The legacy slot. `launches`: how often the daemon launched an agent for it (2 is the limit)."""
     state_dir.mkdir(parents=True, exist_ok=True)
     (state_dir / omm.PENDING_NAME).write_text(
         json.dumps({
             "marker": f"[janitor-memory-{intervention}]", "intervention": intervention,
-            "scope": scope, "root": root, "stamped_at": stamped_at, "dispatch_id": "d1",
+            "scope": scope, "root": root, "stamped_at": stamped_at, **({"dispatch_id": dispatch_id} if dispatch_id else {}),
         }),
         encoding="utf-8",
     )
+    _mark_launched(state_dir, dispatch_id, launches)
 
 
 def _write_pool_pending(
-    state_dir: Path, *, dispatch_id: str, intervention: str, scope: str, root: str, stamped_at: int,
+    state_dir: Path, *, dispatch_id: str, intervention: str, scope: str, root: str, stamped_at: int, launches: int = 2, **extra: object,
 ) -> None:
     """A per-dispatch pool record (`_write_pending` in memory-maintenance.py), the
     shape `memory_dispatch_claim.candidates()` enumerates — distinct from the legacy
@@ -177,10 +184,11 @@ def _write_pool_pending(
         json.dumps({
             "marker": f"[janitor-memory-{intervention}]", "intervention": intervention,
             "scope": scope, "root": root, "stamped_at": stamped_at, "dispatch_id": dispatch_id,
-            "state_dir": str(state_dir.resolve()),
+            "state_dir": str(state_dir.resolve()), **extra,
         }),
         encoding="utf-8",
     )
+    _mark_launched(state_dir, dispatch_id, launches)
 
 
 def _write_settings(settings_dir: Path, **values: object) -> None:
@@ -256,7 +264,7 @@ def test_orphaned_local_pending_alarms(tmp_path):
     out = _run(home, project, gstate, settings)
 
     assert "orphaned-memory-maint" in out
-    assert "LOCAL" in out and "no other session can recover" in out
+    assert "LOCAL" in out and "none claimed it" in out
     lines = _ledger_lines(project)
     assert len(lines) == 1
     assert '"MEMPASS-ORPHANED"' in lines[0]
@@ -446,6 +454,63 @@ def test_orphan_finding_not_duplicated_within_cadence_window(tmp_path):
     out2 = _run(home, project, gstate, settings)
     assert out2 == ""
     assert len(_ledger_lines(project)) == 1
+
+@pytest.mark.parametrize("legacy", [True, False])
+@pytest.mark.parametrize(("launches", "ago_s", "findings"), [(0, 7200, 0), (1, 7200, 0), (2, 60, 0), (2, 7200, 1)])
+def test_a_record_that_only_waits_its_turn_is_no_finding(tmp_path, legacy, launches, ago_s, findings):
+    """TRDD-JM1U649N: only a record launched as often as allowed, whose last agent had an hour to claim it, is a fault."""
+    home, project, gstate, settings, state_dir = _fixture(tmp_path)
+    root = str(project / "memory")
+    _write_settings(settings, repair_per_day=1.0)
+    old = int(time.time()) - 6 * 86400
+    if legacy:
+        _write_pending(state_dir, intervention="repair", scope="USER", root=root, stamped_at=old)
+    else:
+        _write_pool_pending(state_dir, dispatch_id="d1", intervention="repair", scope="USER", root=root, stamped_at=old)
+    _mark_launched(state_dir, "d1", launches, ago_s=ago_s)
+    _stamp_last_run(gstate, "repair", "USER", root, old)
+    out = _run(home, project, gstate, settings)
+    assert out.count("none claimed it") == len(_ledger_lines(project)) == findings
+
+def test_a_legacy_record_without_an_id_is_no_finding(tmp_path):
+    home, project, gstate, settings, state_dir = _fixture(tmp_path)
+    root = str(project / "memory")
+    _write_settings(settings, repair_per_day=1000.0)
+    old = int(time.time()) - 500
+    _write_pending(state_dir, intervention="repair", scope="LOCAL", root=root, stamped_at=old, dispatch_id="")
+    _stamp_last_run(gstate, "repair", "LOCAL", root, old)
+    assert _run(home, project, gstate, settings) == ""
+
+@pytest.mark.parametrize("text", ["not json", "[]", '{"d1": 2}'])
+def test_unreadable_launch_marks_give_no_verdict_and_are_logged(tmp_path, text):
+    home, project, gstate, settings, state_dir = _fixture(tmp_path)
+    root = str(project / "memory")
+    _write_settings(settings, repair_per_day=1000.0)
+    old = int(time.time()) - 500
+    _write_pending(state_dir, intervention="repair", scope="LOCAL", root=root, stamped_at=old)
+    _write_pool_pending(state_dir, dispatch_id="d1", intervention="repair", scope="LOCAL", root=root, stamped_at=old)
+    _stamp_last_run(gstate, "repair", "LOCAL", root, old)
+    (state_dir / omm.LAUNCHED_NAME).write_text(text, encoding="utf-8")
+    assert _run(home, project, gstate, settings) == "" and _ledger_lines(project) == []
+    assert "memory-launched.json is unreadable" in (project / ".janitor" / "logs" / "orphaned-memory-maint.log").read_text()
+
+@pytest.mark.parametrize(("days", "field", "rows"), [(6, "stamped_at", 0), (8, "stamped_at", 1), (8, "waiting_since", 1)])
+def test_work_that_waited_a_week_gets_one_quiet_row_a_week(tmp_path, days, field, rows):
+    """One aggregate row: a stopped daemon must not be silent. `waiting_since` outlives the scheduler's replacement of a record."""
+    home, project, gstate, settings, state_dir = _fixture(tmp_path)
+    _write_settings(settings, repair_per_day=1.0)
+    now = int(time.time())
+    for n in (1, 2):
+        root = str(project / f"memory{n}")
+        times = {"stamped_at": now, field: now - days * 86400}
+        _write_pool_pending(state_dir, dispatch_id=f"d{n}", intervention="repair", scope="USER", root=root, launches=0, **times)
+    for _ in range(2):
+        assert _run(home, project, gstate, settings) == ""
+    lines = [json.loads(x) for x in _ledger_lines(project)]
+    assert len(lines) == rows
+    if rows:
+        assert (lines[0]["sev"], lines[0]["code"], lines[0]["src"]) == ("LOW", "MEMPASS-WAITING", "orphaned-memory-maint")
+        assert lines[0]["msg"].startswith("2 memory-maintenance") and "oldest 8.0d" in lines[0]["msg"]
 
 
 def test_a_young_claimed_record_is_not_orphaned(tmp_path):

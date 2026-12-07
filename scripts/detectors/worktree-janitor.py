@@ -32,6 +32,7 @@ action and never trust `candidate` or `in_use` read from the file.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -43,6 +44,7 @@ from typing import Any, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 import dedupe  # noqa: E402
+import findings_ledger  # noqa: E402
 import state  # noqa: E402
 import worktree_inventory as wi  # noqa: E402
 
@@ -89,13 +91,136 @@ def _summary_line(entries: list[dict[str, Any]]) -> Optional[str]:
     def n(cls: str) -> int:
         return sum(1 for e in cand if e.get("class") == cls)
 
+    # WHY the ignored summary and the pointer instead of a removal command (TRDD-93VV5M1K change 3):
+    # a plain `git worktree remove` deletes the ignored files (reports_dev, local cards) for good, so
+    # no command is printed; the owner policy for what may be done lives in TRDD-3Q2S97DT.
+    holders, total, truncated = _ignored_totals(cand)
+    ignored_txt = (
+        f"{holders} hold ignored files ({'>=' if truncated else ''}{_fmt_size(total)}) a removal would delete"
+        if holders
+        else "none hold ignored files"
+    )
     return (
         f"[worktree-janitor] {len(cand)} idle worktree(s) in this project: "
         f"{n('finished_by_evidence')} finished by evidence, {n('merged')} merged, "
         f"{n('zero_ahead')} with no commits ahead, "
         f"{n('unmerged')} unmerged, {n('dirty')} dirty, {n('detached')} detached, "
-        f"{n('prunable')} prunable, {n('unknown')} unknown (inventory in the janitor state folder)"
+        f"{n('prunable')} prunable, {n('unknown')} unknown; {ignored_txt}; "
+        f"no removal is suggested, see {_POLICY_TRDD} (inventory in the janitor state folder)"
     )
+
+
+# The owner policy for what may be done with a finished worktree lives in this card; every report
+# points at it instead of suggesting a command (TRDD-93VV5M1K change 3).
+_POLICY_TRDD = "TRDD-3Q2S97DT"
+# ACTIONABLE = the owner may decide about it now: nothing left to lose in git (finished_by_evidence,
+# merged), never started (zero_ahead), or a dead registration (prunable). unmerged, dirty and
+# detached worktrees hold work or need a judgement: they are RECORDED (ledger, inventory) but never
+# the reason a line reaches the heartbeat (TRDD-93VV5M1K change 5).
+_ACTIONABLE = ("finished_by_evidence", "merged", "zero_ahead", "prunable")
+# Classes recorded in the findings ledger besides every long-idle candidate: work in flight that the
+# owner may have forgotten.
+_LEDGER_ALWAYS = ("unmerged", "dirty")
+# Classes left out of the report key: they flap with what a session is doing right now, so keying on
+# them would re-report on every heartbeat.
+_KEY_SKIP = ("in_use", "locked", "unknown")
+_LEDGER_CODE = "WORKTREE-IDLE"
+_SEEN_NAME = "worktree-janitor-seen.txt"
+_LEDGER_SEEN_NAME = "worktree-janitor-ledger-seen.txt"
+
+
+def _fmt_size(n: int) -> str:
+    size = float(n)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{int(size)} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{n} B"
+
+
+def _ignored_totals(entries: list[dict[str, Any]]) -> tuple[int, int, bool]:
+    """`(worktrees holding ignored files, bytes seen, any size truncated)` over `entries`."""
+    holders = 0
+    total = 0
+    truncated = False
+    for e in entries:
+        summary = e.get("ignored")
+        if not isinstance(summary, dict):
+            continue
+        holders += 1
+        raw = summary.get("bytes")
+        total += raw if isinstance(raw, int) and not isinstance(raw, bool) else 0
+        truncated = truncated or bool(summary.get("truncated"))
+    return holders, total, truncated
+
+
+def _report_key(entries: list[dict[str, Any]], day: str) -> str:
+    """Dedupe key of the heartbeat line: every worktree's CLASS plus the local day.
+
+    WHY (TRDD-93VV5M1K change 4): the old key was the class multiset of the fresh candidates, so two
+    worktrees swapping classes left it unchanged (a change never reported) and a partial scan, which
+    refreshes a different subset each run, changed it every run (a report per heartbeat). Keyed on
+    path=class over ALL entries (a stale entry keeps its last class), a class change re-reports at
+    once, a partial scan does not, and the day makes an unchanged picture repeat at most once a day
+    instead of never again.
+    """
+    pairs = sorted(
+        f"{e.get('path')}={e.get('class')}" for e in entries if e.get("class") not in _KEY_SKIP
+    )
+    digest = hashlib.sha256("\n".join(pairs).encode("utf-8", "replace")).hexdigest()[:16]
+    return f"inv@{digest}@{day}"
+
+
+def _record_ledger(main_dir: Path, state_path: Path, entries: list[dict[str, Any]], day: str) -> None:
+    """One INFO ledger entry per recorded class: unmerged, dirty and every long-idle candidate.
+
+    WHY (TRDD-93VV5M1K change 5): the heartbeat line only carries actionable classes, so an unmerged,
+    dirty or long-idle worktree used to leave no trace at all. One entry per class (not per
+    worktree) keeps a repo with hundreds of worktrees from flooding the ledger, and the per-class
+    key (the paths in the class plus the day) re-records when its members change and otherwise once
+    a day. `record()` return value is ignored: the heartbeat line is the only stdout surface here.
+    """
+    by_class: dict[str, list[dict[str, Any]]] = {}
+    for e in entries:
+        if e.get("stale"):
+            continue  # a carried-over copy is a lead about an earlier moment, never a fresh finding
+        cls = str(e.get("class"))
+        if cls in _KEY_SKIP:
+            continue
+        if e.get("candidate") is True or cls in _LEDGER_ALWAYS:
+            by_class.setdefault(cls, []).append(e)
+    for cls in sorted(by_class):
+        members = by_class[cls]
+        digest = hashlib.sha256(
+            "\n".join(sorted(str(m.get("path")) for m in members)).encode("utf-8", "replace"),
+        ).hexdigest()[:16]
+        holders, total, truncated = _ignored_totals(members)
+        ignored_txt = (
+            f", {holders} hold ignored files ({'>=' if truncated else ''}{_fmt_size(total)})" if holders else ""
+        )
+        msg = f"{len(members)} {cls} worktree(s){ignored_txt}; no removal advised, see {_POLICY_TRDD}"
+        if dedupe.emit_once(state_path / _LEDGER_SEEN_NAME, f"{cls}@{digest}@{day}", msg) is not None:
+            findings_ledger.record(
+                # WHY INFO and not LOW: this row re-records every day while a class stays idle, and
+                # ledger-to-card turns a recurring non-INFO row into a ticket (it skips INFO).
+                sev="INFO", code=_LEDGER_CODE, src=_NAME, msg=msg, ref=_POLICY_TRDD,
+                project_dir=str(main_dir),
+            )
+
+
+def _report(main_dir: Path, state_path: Path, entries: list[dict[str, Any]], now: float) -> None:
+    """Ledger records for every worktree needing a look; one heartbeat line only when one is actionable."""
+    day = datetime.fromtimestamp(now).astimezone().strftime("%Y%m%d")
+    _record_ledger(main_dir, state_path, entries, day)
+    msg = _summary_line(entries)
+    actionable = any(
+        e.get("candidate") is True and not e.get("stale") and e.get("class") in _ACTIONABLE for e in entries
+    )
+    if msg is None or not actionable:
+        return
+    line = dedupe.emit_once(state_path / _SEEN_NAME, _report_key(entries, day), msg)
+    if line is not None:
+        print(line)
 
 
 def _min_scan_s() -> float:
@@ -324,14 +449,7 @@ def _scan(main_dir: Path, state_path: Path, started: float) -> int:
         except OSError as exc:
             state.log_line(_NAME, f"cannot write the scan stamp ({exc}) - the next run scans again")
 
-    msg = _summary_line(entries)
-    if msg is not None:
-        counts = sorted(str(e["class"]) for e in entries if e.get("candidate") is True and not e.get("stale"))
-        # WHY keyed on the class counts: the line repeats only when the picture changes, not on
-        # every 15-minute heartbeat while the same worktrees sit idle.
-        line = dedupe.emit_once(state_path / "worktree-janitor-seen.txt", "inv@" + ",".join(counts), msg)
-        if line is not None:
-            print(line)
+    _report(main_dir, state_path, entries, now)
 
     state.rotate_log_if_big(_NAME)
     return 0

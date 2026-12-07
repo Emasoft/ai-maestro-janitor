@@ -371,16 +371,75 @@ def _exists(path: str) -> Optional[bool]:
         return None
 
 
-def _ignored_present(wt: str) -> Optional[bool]:
-    """True when the worktree holds git-IGNORED files (reports_dev, local cards, ...), None on failure.
+# Bounds of the ignored-content summary (TRDD-93VV5M1K change 3). WHY a CAP and not `du`: the module
+# contract is "no du, no tree sizing" (a node_modules or .venv can hold 100k files and one worktree
+# must not eat the heartbeat budget), yet the owner decides about a removal with the SIZE of what
+# `git worktree remove` would delete for good. So the size is a bounded lstat walk: at most
+# _IGNORED_WALK_MAX_FILES files in total per worktree, never following symlinks, stopping at the
+# detector deadline; when a bound is hit the numbers are a LOWER bound and `truncated` says so.
+_IGNORED_WALK_MAX_FILES = 2000
+_IGNORED_TOP_N = 5
 
-    A fact only: ignored files are invisible to `status --porcelain` and `git worktree remove`
-    deletes them for good, so any later phase must know. Phase A never acts on it.
+
+def _ignored_entries(wt: str) -> Optional[list[str]]:
+    """Top-level git-IGNORED entries of the worktree (a directory ends with `/`), None on failure.
+
+    WHY one call for both the fact and the summary: `ignored_present` and the summary describe the
+    same thing, and a second git call per worktree is exactly the cost the budget design avoids.
     """
     proc = _git(["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"], cwd=wt)
     if proc is None or proc.returncode != 0:
         return None
-    return any(part for part in proc.stdout.split("\0"))
+    return [part for part in proc.stdout.split("\0") if part]
+
+
+def _ignored_summary(
+    wt: str, entries: list[str], deadline: Optional[float] = None
+) -> dict[str, Any]:
+    """Count and size of the ignored top-level entries: `{count, files, bytes, truncated, top}`.
+
+    `top` holds the `_IGNORED_TOP_N` biggest entries as `{name, files, bytes}`. Only names relative
+    to the worktree are stored. A bound reached (see `_IGNORED_WALK_MAX_FILES`) or the deadline
+    passing sets `truncated`: the sizes are then at least that much, never an exact figure.
+    """
+    budget = _IGNORED_WALK_MAX_FILES
+    truncated = False
+    sized: list[dict[str, Any]] = []
+    for name in entries:
+        rel = name.rstrip("/")
+        target = os.path.join(wt, rel)
+        files = 0
+        size = 0
+        stack = [target]
+        while stack:
+            if budget <= 0 or (deadline is not None and time.monotonic() >= deadline):
+                truncated = True
+                break
+            cur = stack.pop()
+            try:
+                st = os.lstat(cur)
+            except OSError:
+                continue
+            if stat.S_ISDIR(st.st_mode):
+                budget -= 1  # a directory costs too: a tree of empty folders must not walk unbounded
+                try:
+                    with os.scandir(cur) as it:
+                        stack.extend(e.path for e in it)
+                except OSError:
+                    continue
+            else:
+                files += 1
+                size += st.st_size
+                budget -= 1
+        sized.append({"name": rel, "files": files, "bytes": size})
+    sized.sort(key=lambda item: (-int(item["bytes"]), str(item["name"])))
+    return {
+        "count": len(entries),
+        "files": sum(int(item["files"]) for item in sized),
+        "bytes": sum(int(item["bytes"]) for item in sized),
+        "truncated": truncated,
+        "top": sized[:_IGNORED_TOP_N],
+    }
 
 
 def facts(
@@ -424,7 +483,13 @@ def facts(
     # folder gets no per-worktree git probe; those facts stay None.
     has_git = exists is True and os.path.lexists(os.path.join(path, ".git"))
     dirty = _dirty_count(path) if has_git and not late() else None
-    ignored_present = _ignored_present(path) if has_git and not late() else None
+    # WHY one `ls-files` call feeds both facts, and the summary is skipped past the deadline: the
+    # bounded size walk is extra work that must never push the scan over its budget.
+    ignored_entries = _ignored_entries(path) if has_git and not late() else None
+    ignored_present: Optional[bool] = None if ignored_entries is None else bool(ignored_entries)
+    ignored: Optional[dict[str, Any]] = (
+        _ignored_summary(path, ignored_entries, deadline) if ignored_entries and not late() else None
+    )
 
     ahead: Optional[int] = None
     all_pe = False
@@ -494,6 +559,9 @@ def facts(
         "prunable": prunable,
         "dirty": dirty,
         "ignored_present": ignored_present,
+        # Count/size of the top ignored entries (None when none or unknown), so the report can say what
+        # a worktree removal would delete (TRDD-93VV5M1K change 3).
+        "ignored": ignored,
         "ahead": ahead,
         "all_patch_equivalent": all_pe,
         "merged": merged,

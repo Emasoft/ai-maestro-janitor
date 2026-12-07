@@ -22,6 +22,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import global_state  # noqa: E402
 import memory_dispatch_claim as mdc  # noqa: E402
 import memory_launch  # noqa: E402
+import orphaned_memory_maint as omm  # noqa: E402
 import state  # noqa: E402
 import ticket_launch  # noqa: E402
 import tickets  # noqa: E402
@@ -163,7 +164,7 @@ def test_a_launch_that_did_not_start_is_not_counted(env: Env, monkeypatch: pytes
     else:
         env.beat(root)
         assert env.launches() == []
-    assert json.loads((_sdir(root) / memory_launch.LAUNCHED_NAME).read_text()) == {}
+    assert json.loads((_sdir(root) / omm.LAUNCHED_NAME).read_text()) == {}
 
 
 @pytest.mark.no_timeout_scale
@@ -173,7 +174,7 @@ def test_an_uncertain_launch_is_counted(env: Env, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(ticket_launch.bg_launch, "LAUNCH_TIMEOUT_S", 1)
     monkeypatch.setenv("FAKE_CLAUDE_SLEEP", "5")
     env.beat(root)
-    assert json.loads((_sdir(root) / memory_launch.LAUNCHED_NAME).read_text()) == {dispatch_id: [1, env.now]}
+    assert json.loads((_sdir(root) / omm.LAUNCHED_NAME).read_text()) == {dispatch_id: [1, env.now]}
 
 
 def test_the_memory_cap_does_not_block_a_ticket(env: Env) -> None:
@@ -246,7 +247,7 @@ def test_a_bad_record_never_reaches_a_prompt(env: Env, change: dict[str, Any]) -
 def test_a_broken_project_does_not_stop_another(env: Env) -> None:
     bad, good = env.project("bad"), env.project("good")
     env.record(bad, 1)
-    (_sdir(bad) / memory_launch.LAUNCHED_NAME).write_text("not json")
+    (_sdir(bad) / omm.LAUNCHED_NAME).write_text("not json")
     env.record(good, 2)
     with pytest.raises(RuntimeError, match="JSONDecodeError"):
         env.beat(bad, good)
@@ -281,23 +282,55 @@ def test_a_memory_module_that_cannot_load_does_not_stop_tickets(env: Env, monkey
     with pytest.raises(RuntimeError, match="memory_launch"):
         ticket_launch.run()
 
-
-def test_a_project_scope_record_is_left_pending(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
-    """It edits the owner's checkout. It must not hide a later record either, and the launched agent cannot claim it."""
+@pytest.mark.parametrize(("setting", "launches"), [(True, 1), (False, 0)])
+def test_a_project_scope_record_follows_the_owners_setting(env: Env, setting: bool, launches: int) -> None:
     root = env.project("p")
-    project = env.record(root, 1, scope="PROJECT")
+    env.record(root, scope="PROJECT")
+    settings = env.tmp / "settings"
+    settings.mkdir(exist_ok=True)
+    (settings / "memory-settings.json").write_text(json.dumps({"edit_project_scope": setting}))
     env.beat(root)
-    env.beat(root)
-    assert env.launches() == []
-    assert (state.log_dir() / "daemon.log").read_text().count("PROJECT-scope") == 1
-    local = env.record(root, 2)
-    env.beat(root)
-    assert len(env.launches()) == 1
+    assert len(env.launches()) == launches
 
-    monkeypatch.setenv("JANITOR_BG_SESSION", "1")
-    claimed = mdc.claim_one(_sdir(root), "split", exclude_scope=mdc.excluded_scope())
-    assert claimed is not None and claimed["dispatch_id"] == local
-    assert _pending(root, project).is_file()
-    monkeypatch.delenv("JANITOR_BG_SESSION")
-    claimed = mdc.claim_one(_sdir(root), "split", exclude_scope=mdc.excluded_scope())
-    assert claimed is not None and claimed["dispatch_id"] == project
+def test_an_exhausted_record_does_not_hold_back_a_newer_one(env: Env) -> None:
+    """A claim is oldest-first, so the launcher AND the agent must pass over a record no agent could claim."""
+    root = env.project("p")
+    old = env.record(root, 1, scope="LOCAL")
+    new = env.record(root, 2, scope="USER", root="/user/memory")
+    (_sdir(root) / omm.LAUNCHED_NAME).write_text(json.dumps({old: [2, env.now - 3600]}))
+    env.beat(root)
+    (run,) = env.launches()
+    assert f"janitor-memory-split-{new}-{env.now}" in run["argv"]
+    claimed = mdc.claim_one(_sdir(root), "split")
+    assert claimed is not None and claimed["dispatch_id"] == new
+    assert mdc.claim_one(_sdir(root), "split") is None
+    assert _pending(root, old).is_file(), "left for the orphan detector to report"
+
+def test_unreadable_marks_do_not_stop_a_claim(env: Env) -> None:
+    root = env.project("p")
+    env.record(root)
+    (_sdir(root) / omm.LAUNCHED_NAME).write_text("not json")
+    assert mdc.claim_one(_sdir(root), "split") is not None
+
+def test_the_mark_of_a_pending_record_is_never_trimmed(env: Env) -> None:
+    root = env.project("p")
+    old = env.record(root, 1)
+    marks = {old: [2, env.now], **{f"{env.now + n}-{n:08x}": [1, env.now] for n in range(50)}}
+    (_sdir(root) / omm.LAUNCHED_NAME).write_text(json.dumps(marks))
+    env.record(root, 2, intervention="repair")
+    env.beat(root)
+    kept = omm.read_launched(_sdir(root))
+    assert len(env.launches()) == 1 and kept[old] == (2, env.now)
+    assert len(kept) == memory_launch._LAUNCHED_KEEP + 2, "the two with a pending record, and no other, go over the limit"
+
+@pytest.mark.parametrize(
+    ("chore", "effort"), [("repair", "low"), ("enrich", "low"), ("atomize", "medium"), ("relocate", "medium"), ("split", "high"), ("retro-lesson", "high")]
+)
+def test_each_chore_runs_at_its_effort(env: Env, chore: str, effort: str) -> None:
+    root = env.project("p")
+    env.record(root, intervention=chore)
+    env.beat(root)
+    (run,) = env.launches()
+    assert run["argv"][run["argv"].index("--effort") + 1] == effort
+
+

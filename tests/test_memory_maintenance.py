@@ -1112,6 +1112,19 @@ def test_write_pending_supersedes_older_unclaimed_same_key(tmp_path, monkeypatch
     assert len(superseded) == 1, superseded
     assert superseded[0].name == f"{mm._SUPERSEDED_PREFIX}{first['dispatch_id']}.json"
 
+def test_replacing_an_unclaimed_record_keeps_how_long_its_work_has_waited(tmp_path, monkeypatch):
+    """TRDD-JM1U649N: without it a queue that never moves always looks one cadence old."""
+    mm = _load_mm(monkeypatch, tmp_path)
+    for at in (1000, 2000, 3000):
+        mm._write_pending(_dispatch_payload(mm, root="/m", intervention="split", scope="LOCAL", stamped_at=at))
+    (pending,) = tmp_path.glob(f"{mm._PENDING_PREFIX}*.json")
+    data = json.loads(pending.read_text(encoding="utf-8"))
+    assert (data["stamped_at"], data["waiting_since"]) == (3000, 1000)
+    pending.unlink()  # claimed
+    mm._write_pending(_dispatch_payload(mm, root="/m", intervention="split", scope="LOCAL", stamped_at=4000))
+    (pending,) = tmp_path.glob(f"{mm._PENDING_PREFIX}*.json")
+    assert "waiting_since" not in json.loads(pending.read_text(encoding="utf-8"))
+
 
 def test_write_pending_leaves_claimed_and_other_keys_alone(tmp_path, monkeypatch):
     """A CLAIMED record for the same key, and a pending record for a DIFFERENT key,

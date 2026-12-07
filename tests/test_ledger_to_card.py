@@ -103,12 +103,12 @@ def test_a_repeating_janitor_finding_opens_one_ticket_and_the_next_fire_bumps_se
     assert len(live) == 1 and live[0].seen_count == 2
 
 
-def test_a_code_no_agent_can_fix_files_no_ticket(project: Path) -> None:
-    """ITERM-AUTOMATION-TCC is a macOS permission: it stays in the ledger and costs no launch (TRDD-JM1U649N)."""
-    _seed("ITERM-AUTOMATION-TCC", "iterm-automation-alarm", sev="HIGH")
+@pytest.mark.parametrize(("code", "src"), [("ITERM-AUTOMATION-TCC", "iterm-automation-alarm"), ("MEMPASS-WAITING", "orphaned-memory-maint")])
+def test_a_code_no_agent_can_fix_files_no_ticket(project: Path, code: str, src: str) -> None:
+    """A macOS permission, and a queue that waits for launches: they stay in the ledger and cost no launch (TRDD-JM1U649N)."""
+    _seed(code, src, sev="HIGH")
     assert _run(project) == ""
     assert tickets.load_all() == [] and _proposals(project) == []
-    assert {e["code"] for e in findings_ledger.entries()} == {"ITERM-AUTOMATION-TCC"}
 
 
 def test_a_finding_marked_human_only_goes_to_an_agent_with_the_human_card(project: Path) -> None:

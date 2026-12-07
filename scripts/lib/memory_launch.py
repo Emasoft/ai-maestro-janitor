@@ -21,7 +21,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # scripts/, where memory_dispatch_claim.py lives
 
 import bg_launch  # noqa: E402
-import dedupe  # noqa: E402
 import memory_dispatch_claim as claim  # noqa: E402
 import memory_settings  # noqa: E402
 import memory_txn  # noqa: E402
@@ -29,9 +28,8 @@ import orphaned_memory_maint as omm  # noqa: E402
 import state  # noqa: E402
 
 AGENT = "janitor-memory-subconscious-agent"
-LAUNCHED_NAME = "memory-launched.json"
-RELAUNCH_AFTER_S = 3600
-MAX_LAUNCHES = 2  # per dispatch id: an agent that twice failed to claim it will not do so the third time
+# The effort the owner set per chore; every other chore runs at "high".
+_EFFORT = {"repair": "low", "enrich": "low", "atomize": "medium", "relocate": "medium"}
 _LAUNCHED_KEEP = 40
 
 _DISPATCH_ID_RE = re.compile(r"(\d{10})-[0-9a-f]{8}")
@@ -64,7 +62,8 @@ def launch_next(roots: Iterable[Path], *, now: int, errors: list[Exception]) -> 
 
 def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
     """(dispatch id, chore) of each record an agent launched now would claim: at most one per chore."""
-    launched = _read_launched(state_dir)
+    launched = omm.read_launched(state_dir)
+    scopes = {"LOCAL", "USER"} | ({"PROJECT"} if memory_settings.get("edit_project_scope") else set())
     out: list[tuple[str, str]] = []
     # Only these names: the chore reaches a prompt, and the record is a file in the project.
     for chore in memory_settings.INTERVENTIONS:
@@ -72,20 +71,11 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
         if path is None:
             continue
         record, _malformed = omm.read_record(path)
-        if record is not None and record["scope"] == "PROJECT":
-            # PROJECT memory is files in the owner's checkout: not edited by a session nobody watches (the claim step
-            # refuses it there too). The record stays pending.
-            if dedupe.emit_once(state_dir / "memory-launch-seen.txt", "project-scope", "x"):
-                _log(f"{state_dir}: PROJECT-scope records are left pending")
-            path = claim.peek_one(state_dir, chore, now, exclude_scope="PROJECT")
-            if path is None:
-                continue
-            record, _malformed = omm.read_record(path)
         dispatch_id = path.name[len(claim.PENDING_PREFIX) : -len(".json")]
         if record is None or not _DISPATCH_ID_RE.fullmatch(dispatch_id) or claim.names_other_state_dir(record, state_dir.resolve()):
             continue
         # read_record accepts any type here. An agent must not be spent on a record that names no real memory folder.
-        if record["scope"] not in ("LOCAL", "USER") or not isinstance(record["root"], str) or not record["root"]:
+        if str(record["scope"]) not in scopes or not isinstance(record["root"], str) or not record["root"]:
             continue
         # The same work may be in another agent's hands already.
         if any(
@@ -95,32 +85,25 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
             continue
         # Launched already: its agent may not have claimed it yet.
         count, last = launched.get(dispatch_id, (0, 0))
-        if count >= MAX_LAUNCHES or (count and now - last < RELAUNCH_AFTER_S):
+        if count >= omm.MAX_LAUNCHES or (count and now - last < omm.RELAUNCH_AFTER_S):
             continue
         out.append((dispatch_id, chore))
     return out
 
 
-def _read_launched(state_dir: Path) -> dict[str, tuple[int, int]]:
-    """dispatch id -> (launches, time of the last one)."""
-    path = state_dir / LAUNCHED_NAME
-    if not path.exists():
-        return {}
-    # A corrupt file raises: read as empty, it would launch every record again.
-    return {str(k): (int(count), int(last)) for k, (count, last) in json.loads(path.read_text(encoding="utf-8")).items()}
-
-
 def _mark(state_dir: Path, dispatch_id: str, value: tuple[int, int]) -> None:
     """Record the launches of `dispatch_id`; (0, 0) forgets them."""
-    marks = _read_launched(state_dir)
+    marks = omm.read_launched(state_dir)
     marks[dispatch_id] = value
-    newest = sorted(((k, v) for k, v in marks.items() if v[0]), reverse=True)[:_LAUNCHED_KEEP]
-    state.atomic_write(state_dir / LAUNCHED_NAME, json.dumps(dict(newest)))
+    newest = sorted(((k, v) for k, v in marks.items() if v[0]), reverse=True)
+    # The mark of a record still pending is never trimmed: the record would be launched again from zero.
+    kept = [row for i, row in enumerate(newest) if i < _LAUNCHED_KEEP or (state_dir / f"{claim.PENDING_PREFIX}{row[0]}.json").exists()]
+    state.atomic_write(state_dir / omm.LAUNCHED_NAME, json.dumps(dict(kept)))
 
 
 def _launch(dispatch_id: str, chore: str, root: Path, now: int) -> bool:
     state_dir = root / ".janitor" / "state"
-    before = _read_launched(state_dir).get(dispatch_id, (0, 0))
+    before = omm.read_launched(state_dir).get(dispatch_id, (0, 0))
     # Marked BEFORE the launch: a crash in between costs one retry hour, never a second agent on the same record.
     _mark(state_dir, dispatch_id, (before[0] + 1, now))
     try:
@@ -131,6 +114,7 @@ def _launch(dispatch_id: str, chore: str, root: Path, now: int) -> bool:
             _prompt(chore, root),
             worktree=False,
             lane="memory",
+            effort=_EFFORT.get(chore, "high"),
         )
     except bg_launch.LaunchUncertain as exc:
         _log(f"{chore} {dispatch_id}: {exc.reason}")

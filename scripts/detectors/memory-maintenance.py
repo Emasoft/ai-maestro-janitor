@@ -242,7 +242,7 @@ def _prune_old_pending(*, keep: int = _PENDING_KEEP) -> None:
             pass
 
 
-def _supersede_older_unclaimed(payload: dict) -> None:
+def _supersede_older_unclaimed(payload: dict) -> int | None:
     """Rename any existing UNCLAIMED pending record sharing this payload's
     `(root, intervention)` key out of the claim pool, before the new record for
     that key lands — TRDD-Q7X4M2KP. `root` already implies scope (a scope's root
@@ -261,12 +261,15 @@ def _supersede_older_unclaimed(payload: dict) -> None:
     rename that loses the race to a peer's `claim_one` — which wraps its own
     `os.rename` in `except OSError: continue` — is itself just skipped: that
     record is no longer pending either way, so there is nothing to retry.
+
+    Returns when the earliest of them began to wait for an agent, or None.
     """
     key = (payload.get("root"), payload.get("intervention"))
     try:
         candidates = list(state.state_dir().glob(f"{_PENDING_PREFIX}*.json"))
     except OSError:
-        return
+        return None
+    starts: list[int] = []
     for path in candidates:
         try:
             existing = json.loads(path.read_text(encoding="utf-8"))
@@ -282,6 +285,10 @@ def _supersede_older_unclaimed(payload: dict) -> None:
             os.rename(path, target)
         except OSError:
             continue  # a peer claimed it first — no longer pending, nothing left to supersede
+        start = existing.get("waiting_since", existing.get("stamped_at"))
+        if isinstance(start, int):
+            starts.append(start)
+    return min(starts, default=None)
 
 
 def _write_pending(payload: dict) -> None:
@@ -291,7 +298,11 @@ def _write_pending(payload: dict) -> None:
     per-dispatch (never-clobbered) copy lands, so a reader racing this write
     always finds at least one complete, correctly-attributed record — and at
     most one unclaimed record per (root, intervention) key."""
-    _supersede_older_unclaimed(payload)
+    waiting_since = _supersede_older_unclaimed(payload)
+    if waiting_since is not None:
+        # Replacing an unclaimed record must not reset how long its work has waited, or a queue that never moves
+        # would always look young (TRDD-JM1U649N; read by orphaned-memory-maint).
+        payload = {**payload, "waiting_since": waiting_since}
     text = json.dumps(payload)
     state.atomic_write(_pending_path(payload["dispatch_id"]), text)
     _prune_old_pending()
