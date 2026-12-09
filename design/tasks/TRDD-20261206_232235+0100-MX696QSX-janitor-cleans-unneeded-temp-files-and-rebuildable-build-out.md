@@ -1,10 +1,10 @@
 ---
 trdd-id: MX696QSX
 title: Janitor cleans unneeded temp files and rebuildable build output automatically and warns when any disk runs low
-column: todo
+column: dev
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-07T23:07:14+0100
+updated: 2026-12-09T18:50:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -37,3 +37,22 @@ Scope: (1) remove rebuildable output and temp files after a safe idle period; (2
 
 2026-12-06: the owner approved deleting the four target folders ("1 - yes, clean the targets"). Removing them returned only about 1.4 GB, so their 116 GB were most likely blocks shared with other copies (APFS clones): du overstates what a cleanup returns, so a cleanup must report free space measured before and after.
 2026-12-07: owner (verbatim): "the janitor is supposed to clean all those temp files. why is not doing it? itermbug is been killed a long time ago. it does not exist aymore. clean up after it." Measured: /tmp reached 157 GB from per-build CARGO_TARGET_DIR=/tmp/<tag>-target dirs of the tldr-code session (about 72 GB) and gomodel-codex-replay Go caches of the dead itermbug session (about 20 GB); $TMPDIR held 16 more gomodel-* dirs of itermbug, deleted by the main agent. No janitor detector sweeps /tmp or $TMPDIR today: scope item (1) must cover both, keyed on idle age plus no open handle (lsof) plus no live owning session.
+
+## Owner orders 2026-12-09
+
+verbatim: "then what are you waiting for? implement it. go in plan mode."
+verbatim, plan feedback: "delete other useless stuff and make the background agents to ask the main claude agent via sendmessage if in doubt about being safe to delete" (picked: delete rules too risky, delete rules too timid, plan is too long)
+verbatim: "you must also add to the rules to not create worktrees outside the project folder"
+verbatim: "further improve the plan. be more specific. verify all assumptions. decide on proven facts. check the anthropic docs and adk the mods-expert-developer-agent to devise a mod to automate the procedure without external processes. (this should be done for all the janitor activities honestly). compare options and write step by step actionable instructions, with verification stepd in between. plan for skills to control the settings and options of the auto cleaning chores. plan for memory and performance efficiency, and for minimizing token usage with scripts. use llm-ext classifiers to decide on candidates files/folders."
+verbatim: "you must coordinate with the secrets-shield-core claude instance via sendmessage. the secrets-shield-core must become a single library always updated and shared by all my projects as a dependency."
+verbatim: "further improve the plan. verify all assumption. bbe more detailed in each step. verify the consustency and the source code." The final plan was then approved by the owner (ExitPlanMode accepted).
+
+## Build plan 2026-12-09 (owner approved)
+
+Executor: daemon chores temp-sweep (1800 s, background, not pressure-exempt) and disk-alert (600 s, statvfs only, pressure-exempt). Mod trigger is a later card, blocked by the wiring gate test (TRDD-0Y3UW1NF, TRDD-TEP6F3A3, TRDD-2V7OAUPE).
+Names: scripts/lib/temp_sweep.py, scripts/temp_sweep_cli.py (never scripts/temp_sweep.py: staging copies scripts/ before lib/), scripts/lib/temp_sweep_settings.py, scripts/detectors/dev-build-purge.py, agents/janitor-clean-ask-agent.md (no "memory" in the name), skills janitor-auto-clean-on|off|status, findings HOST-003 (volume low) and HOST-004 (temp sweep wants a decision).
+Tier A (auto delete): Cargo target dirs, Go build caches, pytest-of-user in /private/tmp and TMPDIR; in <project>/*_dev only target, node_modules, .venv, __pycache__ and tool caches. Idle 6 h (1 h under 50 GB free). Guards: uid, no symlink, never claude-uid/tmux/com.apple, not held open (own lsof wrapper, plus cwd/argv, plus ps eww), recheck before delete, any snapshot failure deletes nothing.
+Tier B (in doubt): scratch idle 3+ days, leftovers, worktrees outside their project, dirs with .git, unknown dirs >= 1 GB. llm-ext classify label once a day (metadata only, redacted, max 50 items, max_budget 0.05). keep-likely >= 0.85 drops the item; junk >= 0.85 on plain /private/tmp scratch (no .git, < 1 GB, idle >= 6 days) becomes pending-delete with a 24 h notice; all else asks the main agent by one batched SendMessage a day from a Haiku bg agent. Authority is temp-sweep-pending.json; the CLI refuses ids not in it.
+Rule: add to ~/.claude/rules/worktrees_do_not_switch_branchs.md that worktrees are created only inside the project folder. CONFLICT: bg_launch.worktree_root puts janitor job worktrees under the DATA dir (TRDD-JM1U649N); moving them is its own card; Tier B exempts launchd_keepalive.data_dir()/worktrees until then.
+Steps: 0 measure bg-to-main SendMessage; 1 read stamps, sandbox_guard delete policy, data_dir, hooks.json; 2 lib + tests + conftest roots pin, mutate each guard; 3 CLI dry run; 4 redaction + classifier test; 5 settings store + 3 skills; 6 daemon tasks + GLOBAL_CHORES + blackout test set; 7 Tier B plumbing + HOST codes; 8 dev-build-purge detector; 9 rule bullet + worktree flag; 10 docs, lint trio, ubs, commits; 11 one live apply with free space before/after.
+Full approved plan: ~/.claude/plans/adaptive-launching-ocean-of-0882d678-b549-4e9e-9b9a-3a1b83586447.md (copy lives only there; this section is the durable summary). Held uncommitted fixes stay held; scripts/daemon.py carries one of them, so step 6 stages only its own hunks (git apply --cached of a patch).
