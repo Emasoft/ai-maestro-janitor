@@ -99,11 +99,38 @@ def test_classify_go_cache(tmp_path: Path) -> None:
     by_trim = tmp_path / "g2"
     by_trim.mkdir()
     (by_trim / "trim.txt").write_text("1")
+    (by_trim / "00").mkdir()
+    (by_trim / "ff").mkdir()
     assert ts.classify(str(by_trim)) == "go-cache"
     plain = tmp_path / "g3"
     plain.mkdir()
     (plain / "README").write_text("my project notes")
     assert ts.classify(str(plain)) is None
+
+
+def test_classify_trim_txt_alone_is_not_go_cache(tmp_path: Path) -> None:
+    d = tmp_path / "user-folder"
+    d.mkdir()
+    (d / "trim.txt").write_text("1")
+    assert ts.classify(str(d)) is None
+    (d / "00").mkdir()
+    assert ts.classify(str(d)) is None
+
+
+def test_classify_trim_txt_with_go_layout_is_go_cache(tmp_path: Path) -> None:
+    d = tmp_path / "go-build"
+    d.mkdir()
+    (d / "trim.txt").write_text("1")
+    (d / "00").mkdir()
+    (d / "ff").mkdir()
+    assert ts.classify(str(d)) == "go-cache"
+    # A symlink named ff (to a real dir) is not Go's layout.
+    linked = tmp_path / "linked"
+    linked.mkdir()
+    (linked / "trim.txt").write_text("1")
+    (linked / "00").mkdir()
+    (linked / "ff").symlink_to(d / "ff")
+    assert ts.classify(str(linked)) is None
 
 
 def test_classify_pytest_dir(tmp_path: Path) -> None:

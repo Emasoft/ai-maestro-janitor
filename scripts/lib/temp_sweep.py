@@ -143,7 +143,13 @@ def classify(path: str) -> str | None:
         return "cargo-target"
     if base in ("debug", "release") and os.path.lexists(os.path.join(path, ".fingerprint")):
         return "cargo-target"
-    if os.path.lexists(os.path.join(path, "trim.txt")):
+    # WHY trim.txt alone is not enough: "go-cache" is deleted without asking, and any user folder
+    # may hold a file named trim.txt. Require Go's cache layout too (hex buckets 00/ and ff/),
+    # as real subdirectories: a symlink named 00 or ff may point anywhere.
+    if os.path.lexists(os.path.join(path, "trim.txt")) and all(
+        os.path.isdir(os.path.join(path, sub)) and not os.path.islink(os.path.join(path, sub))
+        for sub in ("00", "ff")
+    ):
         return "go-cache"
     try:
         with open(os.path.join(path, "README"), "rb") as fh:
