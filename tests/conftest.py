@@ -870,6 +870,16 @@ def _isolate_control_dir(request: pytest.FixtureRequest, tmp_path_factory: pytes
     monkeypatch.setenv("JANITOR_CONTROL_DIR", str(tmp_path_factory.mktemp("janitor-control")))
 
 
+@pytest.fixture(autouse=True)
+def _pin_temp_sweep_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point `JANITOR_TEMP_SWEEP_ROOTS` at an empty per-test dir (TRDD-MX696QSX).
+
+    WHY: the temp sweep deletes directory trees; any accidental CLI/daemon use under pytest
+    must only ever see an empty tmp dir, never the real /tmp.
+    """
+    monkeypatch.setenv("JANITOR_TEMP_SWEEP_ROOTS", str(tmp_path / "no-sweep-roots"))
+
+
 SUBPROCESS_TIMEOUT_SCALE = 10.0
 
 
