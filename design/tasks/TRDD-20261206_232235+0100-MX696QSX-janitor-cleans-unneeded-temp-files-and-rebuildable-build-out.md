@@ -4,7 +4,7 @@ title: Janitor cleans unneeded temp files and rebuildable build output automatic
 column: dev
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-10T14:42:54+0100
+updated: 2026-12-10T16:18:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -39,6 +39,7 @@ Scope: (1) remove rebuildable output and temp files after a safe idle period; (2
 2026-12-07: owner (verbatim): "the janitor is supposed to clean all those temp files. why is not doing it? itermbug is been killed a long time ago. it does not exist aymore. clean up after it." Measured: /tmp reached 157 GB from per-build CARGO_TARGET_DIR=/tmp/<tag>-target dirs of the tldr-code session (about 72 GB) and gomodel-codex-replay Go caches of the dead itermbug session (about 20 GB); $TMPDIR held 16 more gomodel-* dirs of itermbug, deleted by the main agent. No janitor detector sweeps /tmp or $TMPDIR today: scope item (1) must cover both, keyed on idle age plus no open handle (lsof) plus no live owning session.
 - 2026-12-10 step 2 done in 7c2628ad5: scripts/lib/temp_sweep.py plus 34 tests passing, ruff, mypy, pyright clean. apply() requires the keyword approved_b. UBS critical at tests/conftest.py:1132 is outside this change. Steps 0, 1 leftovers and 3-11 not done.
 - 2026-12-10 main agent read temp_sweep.py: found classify() marks any dir with trim.txt as go-cache (auto-delete); fix in progress. Open: the plan's cwd/argv/env held checks are not implemented, only lsof; .git is detected to depth 3 only. Correction of the step 2 line above: mypy ran on temp_sweep.py only, pyright on the lib and its test; mutation checks are the worker's report.
+- Correction: the held guard already covers process cwds (lsof); what is missing is the argv check and the environment check. Nothing may call apply() until both exist. Also before wiring: read the head of plan(), and make apply() recheck only the target path instead of replanning all roots per path.
 
 ## Owner orders 2026-12-09
 
