@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-10T20:32:39+0100
+updated: 2026-12-10T22:06:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -39,6 +39,8 @@ approval-datetime: 2026-12-10T11:34:59+0100
 - Correction of 'the shield stays as is': the unapproved issue 410 loosening is still uncommitted in this checkout's hooks/secret-shield/patterns.ts, so scans run from this checkout use it (unquoted 123_456_789, 60*1000 and glyph runs are not hidden). Removal awaits the owner. A copy is on wip/held-fixes-20261210, rebuilt without the IRAZ965A card edit; trufflehog found nothing in it.
 - Peer report, untested here: secrets-shield-core main leaves visible a line that starts with a secret assignment followed by more words (e.g. password, then 'npm start'); an unpushed mid-line pass hides it, with four cases still visible: label 'PASS:'; name 'credentials' with value include/omit/same-origin; unquoted capitalised type name ending '?'; backticked file name, version or template with '${'. Peer also plans export redactAnsi in core/ansi.ts and bridge op 'ansi'; no name clash found. The janitor's own shield was not checked for that gap.
 - Filed https://github.com/Emasoft/secrets-shield-core/issues/13 at the owner's request for the line-start gap above. It overlaps that repo's issue 7 (step 2); linked there, left open.
+- Janitor copy: KNOWN-MISSES entry assignment-after-text-on-the-same-line (TRDD-0UVFDPQP) says its line pass is anchored to the whole line; so by reading, not run, a line-start assignment followed by more words is probably visible here too, and mid-line ones are a documented miss.
+- Library issue 7 asks consumers to say if step 2 breaks them (a hidden value is also hidden where repeated). Replied: not run yet.
 
 ## Open before build
 
