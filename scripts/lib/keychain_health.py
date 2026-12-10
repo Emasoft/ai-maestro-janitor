@@ -6,10 +6,9 @@ item was never rewritten. The real fault: a LONG-LIVED tmux server (pid 38493, p
 old) held a securityd connection that DIED in a securityd recycle. Every pane it forks
 inherits that dead security session, so inside those panes the Keychain Services API fails
 OUTRIGHT — `security list-keychains` returns `SecKeychainCopySearchList: parameters not
-valid` — and Claude Code cannot read its OAuth item. The trigger was a `dotenclave unlock`
-in `~/.zshrc` registering a custom keychain via `security list-keychains -s`, which REPLACES
-the search list and left a DANGLING entry (a keychain registered in the list whose file is
-gone). A search list with a dead entry poisons EVERY lookup in that security session.
+valid` — and Claude Code cannot read its OAuth item. The search list also held a DANGLING
+entry (a keychain registered in the list whose file is gone). What added that entry is not
+known (issue #433). A search list with a dead entry poisons EVERY lookup in that security session.
 
 The janitor is the guardian of the fleet, so this must never again go undetected: the
 per-session heartbeat runs INSIDE the same security session as the agent, which makes it the
@@ -154,8 +153,8 @@ def classify(
                 f"{'y' if len(dangling) == 1 else 'ies'} ({shown}) — a keychain registered in "
                 "the list whose file does not exist. A dead entry poisons EVERY keychain "
                 "lookup in this security session, which is how agents end up reporting 'Not "
-                "logged in'. Usually left by a custom-keychain tool (e.g. `dotenclave unlock` "
-                "in ~/.zshrc) calling `security list-keychains -s`, which REPLACES the list. "
+                "logged in'. What added this entry is not known from the list itself. "
+                "Note that `security list-keychains -s` REPLACES the whole list. "
                 "Fix: re-set the list to the valid keychains only "
                 "(`security list-keychains -s <paths...>`)."
             ),
