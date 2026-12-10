@@ -1,0 +1,36 @@
+---
+trdd-id: RYFF7ZZR
+title: Consume secrets-shield-core as a runtime Node dependency instead of a vendored copy
+column: todo
+status: tasked
+created: 2026-12-10T11:34:59+0100
+updated: 2026-12-10T12:19:21+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: refactor
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-10T11:34:59+0100
+---
+
+# Consume secrets-shield-core as a runtime Node dependency instead of a vendored copy
+
+## Approval log
+
+- 2026-12-10T11:34:59+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Owner order
+
+- 2026-12-10, verbatim: "have you completed the secrets-shield-core configuration as a dependency installed at runtime like any other node library (as the anthropic docs suggest)?"
+
+## Facts 2026-12-10
+
+- Docs: the automatic plugin dependency install takes registry packages only; other dependencies need a SessionStart hook installing into CLAUDE_PLUGIN_DATA. This replaces the pinned-copy item of the TRDD-MX696QSX build plan.
+- By the secrets-shield-core session, not checked here: no npm publish; Bun imports the release tgz, Node cannot (TypeScript); the tgz has no tests, so tests/test_secret_shield_known_misses.py would fail; the git tag has them; v0.2.1 lacks no committed janitor detection (code lines compared, tests not compared). Local-only files: register.ts, tests/shield.test.ts, tests/json-text.test.ts, timing changes.
+- Held uncommitted diff for issues 402 and 410 in hooks/secret-shield/patterns.ts must reach the library first or be lost; 410 awaits the owner.
