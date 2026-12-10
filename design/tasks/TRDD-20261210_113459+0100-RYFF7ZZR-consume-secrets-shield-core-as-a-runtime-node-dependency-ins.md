@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-10T14:57:40+0100
+updated: 2026-12-10T15:09:26+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -36,6 +36,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 - Held uncommitted diff for issues 402 and 410 in hooks/secret-shield/patterns.ts must reach the library first or be lost; 410 awaits the owner.
 - Held fixes saved to local branch wip/held-fixes-20261210 (working tree unchanged). Issue 402 filed as Emasoft/secrets-shield-core#12. Issue 410 not approved; the shield stays as is.
 - secrets-shield-core main e595d8c (new secret names) is waiting for a janitor test run before tagging; not run yet, peer told. Tests were never compared between the janitor and v0.2.1, so janitor test coverage may be lost on switch.
+- Correction of 'the shield stays as is': the unapproved issue 410 loosening is still uncommitted in this checkout's hooks/secret-shield/patterns.ts, so scans run from this checkout use it (unquoted 123_456_789, 60*1000 and glyph runs are not hidden). Removal awaits the owner. A copy is on wip/held-fixes-20261210, rebuilt without the IRAZ965A card edit; trufflehog found nothing in it.
 
 ## Open before build
 
