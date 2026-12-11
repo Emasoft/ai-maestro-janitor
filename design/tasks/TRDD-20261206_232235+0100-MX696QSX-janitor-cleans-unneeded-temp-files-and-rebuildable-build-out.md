@@ -4,7 +4,7 @@ title: Janitor cleans unneeded temp files and rebuildable build output automatic
 column: dev
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-10T16:18:52+0100
+updated: 2026-12-11T02:07:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -40,6 +40,7 @@ Scope: (1) remove rebuildable output and temp files after a safe idle period; (2
 - 2026-12-10 step 2 done in 7c2628ad5: scripts/lib/temp_sweep.py plus 34 tests passing, ruff, mypy, pyright clean. apply() requires the keyword approved_b. UBS critical at tests/conftest.py:1132 is outside this change. Steps 0, 1 leftovers and 3-11 not done.
 - 2026-12-10 main agent read temp_sweep.py: found classify() marks any dir with trim.txt as go-cache (auto-delete); fix in progress. Open: the plan's cwd/argv/env held checks are not implemented, only lsof; .git is detected to depth 3 only. Correction of the step 2 line above: mypy ran on temp_sweep.py only, pyright on the lib and its test; mutation checks are the worker's report.
 - Correction: the held guard already covers process cwds (lsof); what is missing is the argv check and the environment check. Nothing may call apply() until both exist. Also before wiring: read the head of plan(), and make apply() recheck only the target path instead of replanning all roots per path.
+- 2026-12-11: cache signature checks committed in 8255c877f (temp_sweep tests 43 passed, ruff, mypy on the lib, pyright on lib and test). Still loose before wiring: classify() accepts a debug/ or release/ folder with any .fingerprint entry (lexists); require a real directory.
 
 ## Owner orders 2026-12-09
 
