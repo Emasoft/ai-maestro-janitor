@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: dev
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-11T06:13:43+0100
+updated: 2026-12-11T15:36:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -238,3 +238,6 @@ trddgrep lint reports ERROR TERMINAL-WITHOUT-CHECKLIST on complete cards that ha
 - Correction: issues 421 and 434 are addressed by committed f3fa742cd (removes the automatic recall rows; unreleased), not by the held uncommitted work.
 - Before any release is proposed: work out what else release/janitor-next would ship and which release blockers are open, and tell the owner. Owed memory lessons are still unwritten.
 - wip/held-fixes-20261210: the trufflehog pass covers only credential formats it knows.
+- Doable now under the 2026-10-09 mandate, blocked by neither owner nor load: mint three cards (4 GB copy guard; mod trigger; move janitor job worktrees inside the project, which the new worktree rule in the user rules requires); owed memory lessons.
+- Held uncommitted files fix issues 400, 404, 415, 418, 402 and 410. Never commit them without the owner (an earlier session note says the owner rejected a commit; not re-verified). Owner asked what to do with the 400, 404, 415 and 418 fixes.
+- Never push wip/held-fixes-20261210: it contains cards N7IR67DX and Q84TTKZI about a live secret. No remote branch contained it on 2026-12-11.
