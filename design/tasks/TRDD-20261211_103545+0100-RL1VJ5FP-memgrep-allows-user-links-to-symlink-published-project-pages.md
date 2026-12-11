@@ -4,7 +4,7 @@ title: memgrep allows USER links to symlink-published PROJECT pages and the spec
 column: todo
 status: tasked
 created: 2026-12-11T10:35:45+0100
-updated: 2026-12-11T10:35:45+0100
+updated: 2026-12-11T10:43:44+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -35,3 +35,9 @@ approval-datetime: 2026-12-11T10:35:45+0100
 ## Approval log
 
 - 2026-12-11T10:35:45+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes 2026-12-11
+
+Owner (verbatim): "user scoped wikimem pages are about knowledge that is either shared by the project scope wikimem pages (with the publish option) or about informations that are useful to be shared with all projects, for both the claudes of the various projects and the users of the development groups."
+Also to change: spec WM-AUTH-02a and the USER to PROJECT row of WM-LINT-05 give no published-page exception. WM-NOTE-10 class 4 already allows a code-spanned [[x]] pointer to a published page; settle how the back link works. The unreleased write gate (refuse_introduced_downward_links, pre_write.rs:294) classifies the resolved target path, so it will likely refuse such a link too (inferred, not run): fix before release. The issue 436 reproducer used a hand-made symlink and no publish-globally field.
+Not started: needs a memgrep build and tests, and load is far above 40. Start when load is at most 40; spec and code change together.
