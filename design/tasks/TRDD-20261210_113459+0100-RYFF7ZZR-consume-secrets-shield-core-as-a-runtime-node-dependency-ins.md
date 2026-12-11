@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-10T22:06:29+0100
+updated: 2026-12-11T10:59:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -45,3 +45,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 ## Open before build
 
 - Decide: behaviour when the library is absent (never pass silently); one library path resolver for callers without CLAUDE_PLUGIN_DATA; pin the tarball sha256 read via gh; where the manifest lives so the automatic install does not apply; where the known-misses test gets the library tests.
+
+## Library issue 15 exemption 2026-12-11
+
+Check before adopting any release that has it (owner has not approved; shield is never weakened on real secrets): only a backtick string of ${...} parts with only - _ . : / outside them, also before the first and after the last part; dot access only, no [...]; call arguments are nothing, plain names, member accesses or integers of 1-2 digits. Tests must show these stay reported: literal prefix, literal suffix, bracket index with a long number, call with a 3+ digit number or a string. The prefix, suffix and bracket limits are requested from the peer, not yet confirmed.
