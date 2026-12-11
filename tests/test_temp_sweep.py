@@ -40,7 +40,8 @@ def _mk_build(root: Path, name: str, *, stamp: float = OLD, marker: bool = True)
     (d / "deps").mkdir(parents=True)
     (d / "deps" / "a.o").write_text("x")
     if marker:
-        (d / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55")
+        (d / "CACHEDIR.TAG").write_text(CARGO_TAG)
+        (d / ".rustc_info.json").write_text("{}")
     _set_tree_mtime(d, stamp)
     return d
 
@@ -77,12 +78,28 @@ def _root(tmp_path: Path) -> Path:
 
 # ---- classify ---------------------------------------------------------------------------
 
+CARGO_TAG = (
+    "Signature: 8a477f597d28d172789f06886806bc55\n"
+    "# This file is a cache directory tag created by cargo.\n"
+    "# For information about cache directory tags see https://bford.info/cachedir/\n"
+)
+
+
+def _mk_tagged(d: Path, *, rustc_info: bool = True) -> Path:
+    d.mkdir(parents=True)
+    (d / "CACHEDIR.TAG").write_text(CARGO_TAG)
+    if rustc_info:
+        (d / ".rustc_info.json").write_text("{}")
+    return d
+
+
 def test_classify_cargo_target(tmp_path: Path) -> None:
-    tagged = tmp_path / "t1"
-    tagged.mkdir()
-    (tagged / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55")
+    tagged = _mk_tagged(tmp_path / "t1")
     assert ts.classify(str(tagged)) == "cargo-target"
     for profile in ("debug", "release"):
+        by_layout = _mk_tagged(tmp_path / f"t4-{profile}", rustc_info=False)
+        (by_layout / profile / ".fingerprint").mkdir(parents=True)
+        assert ts.classify(str(by_layout)) == "cargo-target"
         prof = tmp_path / "t2" / profile
         (prof / ".fingerprint").mkdir(parents=True)
         assert ts.classify(str(prof)) == "cargo-target"
@@ -91,10 +108,78 @@ def test_classify_cargo_target(tmp_path: Path) -> None:
     assert ts.classify(str(other)) is None
 
 
+def test_classify_symlinked_cachedir_tag_is_not_cargo(tmp_path: Path) -> None:
+    real = _mk_tagged(tmp_path / "real")
+    assert ts.classify(str(real)) == "cargo-target"  # positive control
+    d = tmp_path / "linked"
+    d.mkdir()
+    (d / ".rustc_info.json").write_text("{}")
+    (d / "CACHEDIR.TAG").symlink_to(real / "CACHEDIR.TAG")
+    assert ts.classify(str(d)) is None
+
+
+def test_classify_cachedir_tag_not_a_regular_file_is_not_cargo(tmp_path: Path) -> None:
+    d = tmp_path / "t"
+    d.mkdir()
+    (d / ".rustc_info.json").write_text("{}")
+    (d / "CACHEDIR.TAG").mkdir()
+    assert ts.classify(str(d)) is None
+    (d / "CACHEDIR.TAG").rmdir()
+    (d / "CACHEDIR.TAG").write_text(CARGO_TAG)  # positive control
+    assert ts.classify(str(d)) == "cargo-target"
+
+
+def test_classify_cachedir_tag_wrong_signature_is_not_cargo(tmp_path: Path) -> None:
+    d = _mk_tagged(tmp_path / "t")
+    (d / "CACHEDIR.TAG").write_text("\n" + CARGO_TAG)
+    assert ts.classify(str(d)) is None
+    (d / "CACHEDIR.TAG").write_text(CARGO_TAG)  # positive control
+    assert ts.classify(str(d)) == "cargo-target"
+
+
+def test_classify_cachedir_tag_without_cargo_layout_is_not_cargo(tmp_path: Path) -> None:
+    # pytest and ruff write a CACHEDIR.TAG with the same signature into their own caches.
+    d = _mk_tagged(tmp_path / ".pytest_cache", rustc_info=False)
+    (d / "v" / "cache").mkdir(parents=True)
+    (d / "debug").mkdir()  # a debug/ without .fingerprint is not cargo evidence
+    assert ts.classify(str(d)) is None
+    (d / ".rustc_info.json").write_text("{}")  # positive control
+    assert ts.classify(str(d)) == "cargo-target"
+
+
+def test_classify_symlinked_rustc_info_is_not_cargo(tmp_path: Path) -> None:
+    elsewhere = tmp_path / "elsewhere.json"
+    elsewhere.write_text("{}")
+    d = _mk_tagged(tmp_path / "t", rustc_info=False)
+    (d / ".rustc_info.json").symlink_to(elsewhere)
+    assert ts.classify(str(d)) is None
+    (d / ".rustc_info.json").unlink()
+    (d / ".rustc_info.json").write_text("{}")  # positive control
+    assert ts.classify(str(d)) == "cargo-target"
+
+
+def test_classify_symlinked_profile_or_fingerprint_is_not_cargo(tmp_path: Path) -> None:
+    real = tmp_path / "real-debug"
+    (real / ".fingerprint").mkdir(parents=True)
+    linked_profile = _mk_tagged(tmp_path / "t1", rustc_info=False)
+    (linked_profile / "debug").symlink_to(real)
+    assert ts.classify(str(linked_profile)) is None
+    linked_fp = _mk_tagged(tmp_path / "t2", rustc_info=False)
+    (linked_fp / "release").mkdir()
+    (linked_fp / "release" / ".fingerprint").symlink_to(real / ".fingerprint")
+    assert ts.classify(str(linked_fp)) is None
+    (linked_fp / "release" / ".fingerprint").unlink()
+    (linked_fp / "release" / ".fingerprint").mkdir()  # positive control
+    assert ts.classify(str(linked_fp)) == "cargo-target"
+
+
+GO_README = "This directory holds cached build artifacts from the Go build system.\n"
+
+
 def test_classify_go_cache(tmp_path: Path) -> None:
     by_readme = tmp_path / "g1"
     by_readme.mkdir()
-    (by_readme / "README").write_text("This directory holds cached build artifacts from the Go build cache.")
+    (by_readme / "README").write_text(GO_README)
     assert ts.classify(str(by_readme)) == "go-cache"
     by_trim = tmp_path / "g2"
     by_trim.mkdir()
@@ -106,6 +191,15 @@ def test_classify_go_cache(tmp_path: Path) -> None:
     plain.mkdir()
     (plain / "README").write_text("my project notes")
     assert ts.classify(str(plain)) is None
+
+
+def test_classify_readme_naming_go_build_cache_is_not_go_cache(tmp_path: Path) -> None:
+    d = tmp_path / "notes"
+    d.mkdir()
+    (d / "README").write_text("Notes about the Go build cache.")
+    assert ts.classify(str(d)) is None
+    (d / "README").write_text(GO_README)  # positive control
+    assert ts.classify(str(d)) == "go-cache"
 
 
 def test_classify_trim_txt_alone_is_not_go_cache(tmp_path: Path) -> None:

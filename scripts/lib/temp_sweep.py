@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import subprocess
 import time
 from collections.abc import Callable, Collection, Sequence
@@ -132,6 +133,44 @@ def is_held(path: str, snap: OpenSnapshot) -> bool:
     return False
 
 
+# The cache-directory-tag standard (bford.info/cachedir) fixes these first bytes of CACHEDIR.TAG.
+_CACHEDIR_SIGNATURE = b"Signature: 8a477f597d28d172789f06886806bc55"
+# The opening sentence of the README the Go toolchain writes into its build cache.
+_GO_README_TEXT = b"cached build artifacts from the Go build system"
+
+
+def _real_dir(path: str) -> bool:
+    return os.path.isdir(path) and not os.path.islink(path)
+
+
+def _is_cargo_tagged(path: str) -> bool:
+    """True only when `path` holds a valid CACHEDIR.TAG AND Cargo's own layout.
+
+    WHY both: "cargo-target" is deleted without asking, and pytest, ruff and other tools also
+    write CACHEDIR.TAG, with the same signature. The tag must be a regular file (never a
+    symlink, never a FIFO that would block the open) starting with the standard signature, and
+    the folder must show cargo evidence: `.rustc_info.json`, or a real `debug/` or `release/`
+    subdirectory holding `.fingerprint`.
+    """
+    tag = os.path.join(path, "CACHEDIR.TAG")
+    try:
+        if not stat.S_ISREG(os.lstat(tag).st_mode):
+            return False
+        fd = os.open(tag, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as fh:
+            if fh.read(len(_CACHEDIR_SIGNATURE)) != _CACHEDIR_SIGNATURE:
+                return False
+    except OSError:
+        return False
+    rustc_info = os.path.join(path, ".rustc_info.json")
+    if not os.path.islink(rustc_info) and os.path.isfile(rustc_info):
+        return True
+    return any(
+        _real_dir(os.path.join(path, profile)) and _real_dir(os.path.join(path, profile, ".fingerprint"))
+        for profile in ("debug", "release")
+    )
+
+
 def classify(path: str) -> str | None:
     """Kind of rebuildable data `path` is, or None when it is not recognizably one."""
     if not os.path.isdir(path):
@@ -139,7 +178,7 @@ def classify(path: str) -> str | None:
     base = os.path.basename(path.rstrip(os.sep))
     if base.startswith("pytest-of-"):
         return "pytest"
-    if os.path.lexists(os.path.join(path, "CACHEDIR.TAG")):
+    if _is_cargo_tagged(path):
         return "cargo-target"
     if base in ("debug", "release") and os.path.lexists(os.path.join(path, ".fingerprint")):
         return "cargo-target"
@@ -151,9 +190,11 @@ def classify(path: str) -> str | None:
         for sub in ("00", "ff")
     ):
         return "go-cache"
+    # WHY this sentence: it is the opening of the README Go writes into its cache ("This directory
+    # holds cached build artifacts from the Go build system."); "Go build cache" never appears there.
     try:
         with open(os.path.join(path, "README"), "rb") as fh:
-            if b"Go build cache" in fh.read(200):
+            if _GO_README_TEXT in fh.read(200):
                 return "go-cache"
     except OSError:
         pass
