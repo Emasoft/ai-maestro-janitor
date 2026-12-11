@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: dev
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-07T12:37:15+0100
+updated: 2026-12-11T06:13:43+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -232,3 +232,9 @@ trddgrep lint reports ERROR TERMINAL-WITHOUT-CHECKLIST on complete cards that ha
 ## Issue dispositions 2026-12-07
 
 - 2026-12-07T12:37:14+0100 60 open issues. Triage report reports/sonnet-worker/20261207_100047+0100-issue-triage.md covers 59 (my earlier 57 was a miscount); #422 was filed after it. FIXED on HEAD, close after the release check: 400 (DLU7IZG2, worker finishing), 397 (MZJSXCI2), 392 (GZLK6BFH), 381 (XUPFWQQI), 379, 376, 373, 375 (V4DQJ1NV), 417. DUPLICATE: 377 of 381, 411 of 394. COVERED by existing cards: 30 (table in the report; partials 398 393 394 363 361 358 354 348 342 370). New cards by the main agent: 421 CG7NZFMT, 420 BQBQUXH1, 419 HZUV1NCX, 418 PW4QBCKC, 416 KAW6UVAM, 415 14EMVE6Y, 414 D331RCHQ, 412 EXVUY0VP, 410 UCPUWS0H, 409 2A0JR044, 408 6L07EE4E, 407 4F0CIP4T, 405 BWJBL5N6, 404 K1AIYC3I, 403 I934Q2AP, 402 JD7QVZQJ, 401 and 369 8F8TCZR5, 422 4QGSYX35. FIXED verdicts were checked by the triage worker against code; the main agent has not reread them yet. Stale-column cards (code landed, card todo): MZJSXCI2, XUPFWQQI, DLU7IZG2.
+
+## Notes 2026-12-11
+
+- Correction: issues 421 and 434 are addressed by committed f3fa742cd (removes the automatic recall rows; unreleased), not by the held uncommitted work.
+- Before any release is proposed: work out what else release/janitor-next would ship and which release blockers are open, and tell the owner. Owed memory lessons are still unwritten.
+- wip/held-fixes-20261210: the trufflehog pass covers only credential formats it knows.
