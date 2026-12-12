@@ -4,7 +4,7 @@ title: Janitor cleans unneeded temp files and rebuildable build output automatic
 column: dev
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-11T02:07:56+0100
+updated: 2026-12-12T09:20:08+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -60,3 +60,8 @@ Tier B (in doubt): scratch idle 3+ days, leftovers, worktrees outside their proj
 Rule: add to ~/.claude/rules/worktrees_do_not_switch_branchs.md that worktrees are created only inside the project folder. CONFLICT: bg_launch.worktree_root puts janitor job worktrees under the DATA dir (TRDD-JM1U649N); moving them is its own card; Tier B exempts launchd_keepalive.data_dir()/worktrees until then.
 Steps: 0 measure bg-to-main SendMessage; 1 read stamps, sandbox_guard delete policy, data_dir, hooks.json; 2 lib + tests + conftest roots pin, mutate each guard; 3 CLI dry run; 4 redaction + classifier test; 5 settings store + 3 skills; 6 daemon tasks + GLOBAL_CHORES + blackout test set; 7 Tier B plumbing + HOST codes; 8 dev-build-purge detector; 9 rule bullet + worktree flag; 10 docs, lint trio, ubs, commits; 11 one live apply with free space before/after.
 Full approved plan: ~/.claude/plans/adaptive-launching-ocean-of-0882d678-b549-4e9e-9b9a-3a1b83586447.md (copy lives only there; this section is the durable summary). Held uncommitted fixes stay held; scripts/daemon.py carries one of them, so step 6 stages only its own hunks (git apply --cached of a patch).
+
+## Notes 2026-12-12
+
+- classify() in scripts/lib/temp_sweep.py still had a loose branch after 8255c877f: a debug or release dir with any .fingerprint entry (symlink or file) passed as cargo-target; 8255c877f fixed _is_cargo_tagged and the go-cache checks only. A worker was asked (not yet done, diff unread) to fix it and to add argv and environment held checks; production code must keep ps output in memory only, never in OpenSnapshot, logs or exceptions (test required). Still open: apply() recheck only the target path; read head of plan(); no caller of apply() found by one search.
+- Committed the argv/environment held guard and the classify() real-directory fix (50 tests passed, rerun by the main agent). Known gaps, not fixed: relative paths in argv or env; a process whose cwd is only an ancestor of a candidate; case-differing spellings (APFS is case-insensitive; casefolding would only over-hold); Apple platform binaries hide their environment under ps -E. Still open before anything calls apply(): apply() rechecks only the target path; read the head of plan(). The worker ran ps -E over all of the owner processes once (4.4 MB, written to a tool-results file, deleted); a harness copy cannot be excluded.
