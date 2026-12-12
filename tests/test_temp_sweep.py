@@ -837,6 +837,46 @@ def test_apply_uses_a_fresh_snapshot_per_path(tmp_path: Path) -> None:
     assert b.exists() and not a.exists()
 
 
+def test_plan_only_lists_the_named_path(tmp_path: Path) -> None:
+    root = _root(tmp_path)
+    a = _mk_build(root, "a")
+    b = _mk_build(root, "b", stamp=YOUNG)  # not idle: an unfiltered plan would skip it as "not idle"
+    idle = tmp_path / "idle"
+    idle.mkdir()
+    ia = _mk_build(idle, "a")
+    ib = _mk_build(idle, "b")
+    assert set(_paths(_plan(temp=[idle]))) == {str(ia), str(ib)}  # positive control: both idle
+    p = ts.plan(
+        temp_roots=[str(root)],
+        dev_roots=[],
+        now=NOW,
+        build_idle_s=BUILD_IDLE,
+        scratch_idle_s=SCRATCH_IDLE,
+        snapshot=EMPTY,
+        only=[str(a)],
+    )
+    assert list(_paths(p)) == [str(a)]
+    assert (str(b), "not idle") not in p.skipped
+
+
+def test_apply_deletes_only_the_named_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _root(tmp_path)
+    a = _mk_build(root, "a")
+    b = _mk_build(root, "b")
+    walked: list[str] = []
+    real_walk = ts._walk
+
+    def spy(path: str) -> Any:
+        walked.append(path)
+        return real_walk(path)
+
+    monkeypatch.setattr(ts, "_walk", spy)
+    removed, failed, _ = _apply([a], root, lambda _r: EMPTY)
+    assert removed == [str(a)]
+    assert failed == []
+    assert not a.exists() and b.exists()
+    assert walked == [str(a)]  # b is never walked: its plan is never built
+
 
 def _mk_scratch(root: Path, name: str) -> Path:
     d = root / name

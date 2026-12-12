@@ -381,12 +381,17 @@ def plan(
     build_idle_s: int,
     scratch_idle_s: int,
     snapshot: OpenSnapshot | None,
+    only: Collection[str] | None = None,
 ) -> Plan:
     candidates: list[Candidate] = []
     skipped: list[tuple[str, str]] = []
     uid = os.getuid()
+    only_norm = {os.path.normpath(p) for p in only} if only is not None else None
 
     def consider(path: str, name: str, forced_kind: str | None) -> None:
+        # apply() needs a verdict for one path; without this, each candidate pays its tree walk.
+        if only_norm is not None and os.path.normpath(path) not in only_norm:
+            return
         # Guard 1: a symlink is never followed or deleted through (it may point anywhere).
         if os.path.islink(path):
             skipped.append((path, "symlink"))
@@ -497,6 +502,7 @@ def apply(
             build_idle_s=build_idle_s,
             scratch_idle_s=scratch_idle_s,
             snapshot=snap,
+            only=[norm],
         )
         match = next((c for c in fresh.candidates if os.path.normpath(c.path) == norm), None)
         if match is None:
