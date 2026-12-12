@@ -18,7 +18,8 @@ The scanner and bun start in the PLUGIN folder, never in the committing repo: bu
 (whose `preload` runs code) and .env from its working folder (TRDD-6E2I17HN).
 
 Blocking rule. A staged finding blocks unless its whole line text is also in the HEAD blob of the
-same path (the rename source when renamed): an existing fixture line is not re-flagged, a new one is.
+same path (the rename source when renamed), or, during a merge in progress, in the blob of that same path in a
+merge parent (a merge adds no line that is not already in a commit). An existing fixture line is not re-flagged, a new one is.
 A finding with no line number cannot be compared and blocks. The commit message has no baseline: any
 finding blocks. v1 never rewrites a file: a marker written into a working file that is not restorable
 could overwrite uncommitted content; redaction belongs to the vault-backed redact path, later.
@@ -178,6 +179,39 @@ def _read_blobs(root: Path, oids: set[str], kind: str = "blob") -> dict[str, byt
         result[oid] = raw[nl + 1 : nl + 1 + size]
         pos = nl + 1 + size + 1
     return result
+
+
+def _merge_parents(root: Path) -> tuple[str, ...]:
+    """Every commit a merge in progress is merging in (each line of MERGE_HEAD under the git dir), or () when none is in progress.
+
+    WHY the file and not `rev-parse MERGE_HEAD` alone: an octopus merge lists several parents there and rev-parse names only the first.
+    A MERGE_HEAD that cannot be read gives (): nothing becomes pre-existing, so the scan stays strict.
+    """
+    try:
+        _git(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+    except ScannerError:
+        return ()
+    gitdir = Path(os.fsdecode(_git(root, ["rev-parse", "--git-dir"]).strip()))
+    if not gitdir.is_absolute():
+        gitdir = root / gitdir
+    try:
+        text = (gitdir / "MERGE_HEAD").read_text(encoding="ascii")
+    except (OSError, UnicodeDecodeError):
+        return ()
+    return tuple(ln.strip() for ln in text.splitlines() if ln.strip())
+
+
+def _merge_parent_lines(root: Path, parents: tuple[str, ...], path: str) -> set[bytes]:
+    """Lines of `path` in each merge parent. A parent whose blob cannot be read, or that lacks the path, adds no lines: it can only
+    leave a finding reported, never make it pre-existing."""
+    lines: set[bytes] = set()
+    for parent in parents:
+        try:
+            oid = _git(root, ["rev-parse", "--verify", "-q", f"{parent}:{path}"]).decode("ascii", "replace").strip()
+            lines.update(_lines(_read_blobs(root, {oid})[oid]))
+        except ScannerError:
+            continue
+    return lines
 
 
 def _mirror(tree: Path, rel: str, content: bytes) -> None:
@@ -368,12 +402,14 @@ def _scan_blobs(
     allow: set[tuple[str, str, str]],
     base_allow: set[tuple[str, str, str]],
     shown: Callable[[str], str] = lambda p: p,
+    merge_parents: tuple[str, ...] = (),
 ) -> ScanResult:
     """Scan `blobs` (their `path` is the path in the scan tree) plus `extra` files (any finding blocks, never exemptable).
 
     A file finding does not block when its whole line text is in the parent blob (pre-existing) or when `allow` has an entry
     for its kind and path with `line:<sha256 of that line>` or `blob:<oid>` (a finding with no line number only matches a
-    blob entry). `shown` maps a tree path to the repo path the entries are written with.
+    blob entry). `shown` maps a tree path to the repo path the entries are written with. `merge_parents` are the commits a
+    merge in progress is merging in: the same path blob in any of them is a parent blob too.
     """
     if not blobs and not extra:
         return ScanResult([])
@@ -395,9 +431,11 @@ def _scan_blobs(
             continue
         staged = _lines(contents[blob.new_oid])
         text = staged[f.line - 1] if f.line is not None and 0 < f.line <= len(staged) else None
-        if blob.old_oid not in parent_lines:
-            parent_lines[blob.old_oid] = set(_lines(baseline.get(blob.old_oid, b"")))
-        if text is not None and text in parent_lines[blob.old_oid]:
+        # WHY the merge parents too: a merge adds no line that is not already in a commit, so a line the merged-in side
+        # already holds under the same path is not new. Each parent is read on its own; one that cannot be read adds nothing.
+        if blob.path not in parent_lines:
+            parent_lines[blob.path] = set(_lines(baseline.get(blob.old_oid, b""))) | _merge_parent_lines(root, merge_parents, blob.path)
+        if text is not None and text in parent_lines[blob.path]:
             old += 1
             continue
         keys = [(f.kind, shown(f.path), f"blob:{blob.new_oid}")]
@@ -421,8 +459,11 @@ def _name_in_range(f: Finding) -> Finding:
 
 
 def scan_index(root: Path) -> ScanResult:
-    """Scan the staged blobs. The exemption list is the INDEX version of `.janitor-secret-allow`; its base is the one at HEAD."""
-    return _scan_blobs(root, _staged_blobs(root), {}, _load_allow(root, None), _base_allow(root, "HEAD"))
+    """Scan the staged blobs. The exemption list is the INDEX version of `.janitor-secret-allow`; its base is the one at HEAD.
+
+    During a merge in progress a flagged line also counts as pre-existing when its path holds it in a merge parent (see `_merge_parents`).
+    """
+    return _scan_blobs(root, _staged_blobs(root), {}, _load_allow(root, None), _base_allow(root, "HEAD"), merge_parents=_merge_parents(root))
 
 
 def scan_message(message_file: Path) -> list[Finding]:
