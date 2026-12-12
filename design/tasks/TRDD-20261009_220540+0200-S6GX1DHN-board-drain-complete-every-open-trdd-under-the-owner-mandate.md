@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: dev
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-12T12:54:33+0100
+updated: 2026-12-12T13:12:49+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -245,3 +245,4 @@ trddgrep lint reports ERROR TERMINAL-WITHOUT-CHECKLIST on complete cards that ha
 ## Notes 2026-12-12
 
 Owner order 2026-12-12 (verbatim): "fix all the issues that are reported to you. decide yourself from now on. just base your decisions on verified facts." Scope: every issue reported to the janitor, including peer-session reports. Limits unchanged: no git push (publish.py only), no release without owner OK, held files stay uncommitted, secret shield never weakened on real secrets.
+Decision 2026-12-12 under the owner order above (verified: issues 430, 438, 439, 405 read in full; 439 patch touches held scripts/shield_hook.py, plugin.json and tests/test_shield_hook.py). Plan: (1) 430 fix in the clean file scripts/lib/staged_secret_scan.py with a NEW test file; (2) when 1-min load <=40, run the held fixes' single test files and commit the held fixes for 400/404/415/418 BY NAME, never hooks/secret-shield/patterns.ts or its test (the 410 loosening stays unapproved), never IRAZ965A, never the two live-secret proposal cards or precommit_wiring.py unless a held test needs it; (3) then apply the 439 timeout patch plus a project exclusion option for 438/405 on top, UBS exclusion only, the secret scan still reads every staged file.
