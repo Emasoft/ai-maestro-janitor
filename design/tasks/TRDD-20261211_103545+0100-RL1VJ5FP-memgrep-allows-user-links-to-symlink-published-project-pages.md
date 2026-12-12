@@ -4,7 +4,7 @@ title: memgrep allows USER links to symlink-published PROJECT pages and the spec
 column: todo
 status: tasked
 created: 2026-12-11T10:35:45+0100
-updated: 2026-12-11T10:43:44+0100
+updated: 2026-12-12T07:18:26+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -41,3 +41,7 @@ approval-datetime: 2026-12-11T10:35:45+0100
 Owner (verbatim): "user scoped wikimem pages are about knowledge that is either shared by the project scope wikimem pages (with the publish option) or about informations that are useful to be shared with all projects, for both the claudes of the various projects and the users of the development groups."
 Also to change: spec WM-AUTH-02a and the USER to PROJECT row of WM-LINT-05 give no published-page exception. WM-NOTE-10 class 4 already allows a code-spanned [[x]] pointer to a published page; settle how the back link works. The unreleased write gate (refuse_introduced_downward_links, pre_write.rs:294) classifies the resolved target path, so it will likely refuse such a link too (inferred, not run): fix before release. The issue 436 reproducer used a hand-made symlink and no publish-globally field.
 Not started: needs a memgrep build and tests, and load is far above 40. Start when load is at most 40; spec and code change together.
+
+## Notes 2026-12-12
+
+- Code fixed in bbad0206a (memgrep lint and write gate; unreleased, 2 .rs files). Spec WM-AUTH-02a and WM-LINT-05 updated. NOT done, owner to confirm: (a) the verb pair guard guard_downward_cross_scope still refuses a USER/published-PROJECT pair (merge/split move content), needs its own card; (b) policy: any .md symlink directly in a scanned USER root counts as published, no publish-globally field needed; the mirror and plugin-data stores are not scanned; (c) WM-NOTE-10 back-link question unsettled. UBS reported 1 critical on the staged set (advisory), not located.

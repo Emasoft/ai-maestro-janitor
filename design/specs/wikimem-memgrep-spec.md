@@ -1723,8 +1723,8 @@ applies, because they call for different repairs:
 
 | target | reason | the fix |
 |---|---|---|
-| → LOCAL (from PROJECT or USER) | **PRIVACY** — a page NAME and topic are disclosure even when the body is not, and PROJECT memory is PUSHED | relocate the fact, or genericise the reference; never publish the name |
-| USER → PROJECT | **PORTABILITY** — USER memory is inherited by every project, but a project can be deleted, moved or renamed | move the project-specific fact down into PROJECT scope |
+| → LOCAL (from PROJECT or USER) | **PRIVACY** — a page NAME and topic are disclosure even when the body is not, and PROJECT memory is PUSHED | relocate the fact, or genericise the reference; the LINK stays forbidden, but a USER page may name a private note in plain text (no link) unless that discloses undisclosed project or machine information (owner 2026-12-11) |
+| USER → PROJECT | **PORTABILITY** — USER memory is inherited by every project, but a project can be deleted, moved or renamed. EXCEPTION (owner 2026-12-11): a PROJECT page published to USER scope by a symlink directly in the USER root is linkable from USER; lint and the write gate share one predicate | move the project-specific fact down into PROJECT scope, or publish the page |
 
 Scope is derived from the PATH. The one subtle discriminator is that `.claude/projects/`
 (**plural**) is the machine-private LOCAL root while `.claude/project/` (**singular**) is the
