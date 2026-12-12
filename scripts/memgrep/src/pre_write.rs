@@ -292,15 +292,23 @@ fn batch_roots_for(writes: &[(&Path, &str)]) -> Vec<PathBuf> {
 }
 
 fn refuse_introduced_downward_links(roots: &[PathBuf], writes: &[(&Path, &str)]) -> Result<()> {
-    use crate::memory::{Edge, canonical_link_path, scope_layer, write_link_snapshots};
+    use crate::memory::{
+        Edge, canonical_link_path, published_to_user_exemption, scope_layer, user_published_pages,
+        write_link_snapshots,
+    };
 
     let Some((before, after)) = write_link_snapshots(roots, writes) else {
         return Ok(());
     };
+    // Same exemption as lint check 4 (issue 436): a USER page may link a PROJECT page published
+    // to USER by symlink. One shared predicate, so gate and lint cannot disagree.
+    let published = user_published_pages();
     let downward_edge = |edge: Edge| {
         let from = canonical_link_path(&edge.from);
         let to = canonical_link_path(&edge.target?);
-        (scope_layer(&from)?.rank > scope_layer(&to)?.rank).then_some((from, to))
+        let (from_s, to_s) = (scope_layer(&from)?, scope_layer(&to)?);
+        (from_s.rank > to_s.rank && !published_to_user_exemption(from_s, to_s, &to, &published))
+            .then_some((from, to))
     };
     let existing: BTreeSet<_> = before.into_iter().filter_map(downward_edge).collect();
     let violations: BTreeSet<_> = after
@@ -670,6 +678,59 @@ mod tests {
             .unwrap();
         assert_eq!(lint_target, resolved);
         std::fs::remove_dir_all(local.parent().unwrap()).unwrap();
+    }
+
+    /// Issue 436 / TRDD-RL1VJ5FP, write-gate side: a USER page may add a link to a PROJECT page that
+    /// a symlink in the USER root publishes (hand-made, no `publish-globally:` field). Fails before
+    /// the fix with `[link-downward-cross-scope]`. The controls beside it stay refused.
+    #[cfg(unix)]
+    #[test]
+    fn downward_gate_allows_user_link_to_symlink_published_project_page_only() {
+        let (local, project, user) = downward_gate_scopes();
+        std::fs::write(project.join("shared.md"), "---\nname: shared\n---\nProject knowledge.\n").unwrap();
+        std::fs::write(project.join("unshared.md"), "---\nname: unshared\n---\nProject only.\n").unwrap();
+        std::fs::write(local.join("secret.md"), "---\nname: secret\n---\nPrivate.\n").unwrap();
+        std::os::unix::fs::symlink(project.join("shared.md"), user.join("shared.md")).unwrap();
+        std::os::unix::fs::symlink(local.join("secret.md"), user.join("secret.md")).unwrap();
+        let reader = user.join("reader.md");
+        std::fs::write(&reader, "---\nname: reader\n---\nplain\n").unwrap();
+
+        let allowed = "---\nname: reader\n---\nsee [[shared]]\n";
+        let r = prepare_batch_gated(&[(&reader, allowed)], &GatePolicy::default());
+        assert!(r.is_ok(), "published PROJECT page must be linkable from USER: {r:?}");
+
+        for (target, text) in [
+            ("unshared", "---\nname: reader\n---\nsee [[unshared]]\n"),
+            ("secret", "---\nname: reader\n---\nsee [[secret]]\n"),
+        ] {
+            let err = prepare_batch_gated(&[(&reader, text)], &GatePolicy::default())
+                .expect_err(target);
+            assert!(
+                err.to_string().contains("[link-downward-cross-scope]"),
+                "{target} must stay refused: {err}"
+            );
+        }
+        std::fs::remove_dir_all(local.parent().unwrap()).unwrap();
+    }
+
+    /// Same as above, but the symlink comes from the REAL publish path: `atomic_write_page` of a
+    /// PROJECT page with `publish-globally: true` creates the USER-root symlink.
+    #[cfg(unix)]
+    #[test]
+    fn downward_gate_allows_user_link_to_a_page_published_by_the_real_publish_path() {
+        let (local, project, user) = downward_gate_scopes();
+        let shared = project.join("shared.md");
+        atomic_write_page(&shared, "---\nname: shared\npublish-globally: true\n---\nP.\n").unwrap();
+        let made = std::fs::symlink_metadata(user.join("shared.md")).map(|m| m.file_type().is_symlink());
+        let reader = user.join("reader.md");
+        std::fs::write(&reader, "---\nname: reader\n---\nplain\n").unwrap();
+        let r = prepare_batch_gated(
+            &[(&reader, "---\nname: reader\n---\nsee [[shared]]\n")],
+            &GatePolicy::default(),
+        );
+        std::fs::remove_dir_all(local.parent().unwrap()).unwrap();
+        assert!(matches!(made, Ok(true)), "real publish path must create the symlink: {made:?}");
+        assert!(r.is_ok(), "page published by the real path must be linkable from USER: {r:?}");
     }
 
     /// A page whose ONLY ERROR findings are GRANDFATHERED codes (here: legacy thin description,

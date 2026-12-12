@@ -6591,7 +6591,8 @@ pub(crate) fn rule_sev(name: &str) -> Severity {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct ScopeLayer {
     pub(crate) name: &'static str,
-    /// LOCAL 0 < PROJECT 1 < USER 2. A reference may only go to an EQUAL or HIGHER rank.
+    /// LOCAL 0 < PROJECT 1 < USER 2. A reference may only go to an EQUAL or HIGHER rank, except a
+    /// USER page may link a PROJECT page published to USER by symlink (`published_to_user_exemption`).
     pub(crate) rank: u8,
 }
 
@@ -6791,6 +6792,58 @@ pub(crate) fn canonical_link_path(path: &Path) -> PathBuf {
     prospective_link_path(path).unwrap_or_else(|| path.to_path_buf())
 }
 
+/// The canonical paths of the PROJECT pages PUBLISHED to USER scope: every symlink sitting directly
+/// in the USER memory root, resolved. Defined from the FILESYSTEM, never from how an edge spells
+/// its target, because both link checks canonicalize endpoints (which erases the symlink spelling)
+/// and `collect_md` dedups the symlink and its real file to ONE spelling. Dangling symlinks and
+/// non-`.md` entries resolve to nothing and are skipped. Hand-made symlinks count (issue 436): the
+/// owner rule is "unless they are published as user scoped with the symlink", i.e. the symlink is
+/// the publication, with or without a `publish-globally:` field.
+pub(crate) fn user_published_pages() -> BTreeSet<PathBuf> {
+    let mut out = BTreeSet::new();
+    // The USER roots in play for this environment: the one the publish verbs write into
+    // (`MEMGREP_USER_MEM_ROOT`, else the documented `WIKIMEM_USER_SCOPE_PATH` override, else the
+    // default plugin-DATA store) plus the override `scope_layer` classifies by. The default store
+    // is NOT scanned when an override is set, so a relocated root never reads the host `~/.claude`.
+    let mut roots: BTreeSet<PathBuf> = BTreeSet::new();
+    roots.insert(resolve_user_mem_root());
+    roots.extend(scope_root_override(SCOPE_USER));
+    for root in roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_link = std::fs::symlink_metadata(&path)
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(false);
+            if is_link
+                && is_md(&path)
+                && let Ok(real) = path.canonicalize()
+            {
+                out.insert(real);
+            }
+        }
+    }
+    out
+}
+
+/// THE one rule for "this downward edge is legal anyway", shared by lint check 4
+/// (`link-downward-cross-scope`) and the write gate (`refuse_introduced_downward_links`) so the two
+/// can never disagree. Owner rule 2026-12-11: a USER page may link a PROJECT page that is published
+/// to USER scope by symlink. Only that exact shape is exempt: the source must be USER and the
+/// canonical target PROJECT (a USER symlink to a LOCAL page, or an unpublished PROJECT page, stays
+/// forbidden; PROJECT to LOCAL stays forbidden). The target is NOT relabelled USER: relabelling
+/// would make a PROJECT to published-PROJECT edge look cross-scope and skip its reciprocity check.
+pub(crate) fn published_to_user_exemption(
+    from: ScopeLayer,
+    to: ScopeLayer,
+    to_canon: &Path,
+    published: &BTreeSet<PathBuf>,
+) -> bool {
+    from == SCOPE_USER && to == SCOPE_PROJECT && published.contains(to_canon)
+}
+
 /// What the run actually COVERED, appended to every summary line so a `0` can never be read as
 /// "nothing was checked" (janitor#262). Before this, a per-page run printed a bare `0 finding(s)`
 /// whether it had evaluated the cross-page rules or silently skipped them — and it was silently
@@ -6829,7 +6882,8 @@ fn scope_summary_label(paths: &[PathBuf]) -> String {
 ///
 /// Only the TARGET layer decides it: anything pointing DOWN at LOCAL leaks machine-private data,
 /// and the sole remaining downward case (USER → PROJECT) is the portability one. Taking the source
-/// too would imply a distinction that does not exist.
+/// too would imply a distinction that does not exist. (A USER → PROJECT edge whose target a USER
+/// symlink publishes is not downward at all: `published_to_user_exemption`, issue 436.)
 pub(crate) fn downward_reason(to: ScopeLayer) -> &'static str {
     if to == SCOPE_LOCAL {
         // A page NAME and topic are disclosure even when the body is not, and PROJECT memory is
@@ -7523,6 +7577,9 @@ fn lint_paths_pass(paths: &[PathBuf], hidden: bool, fix: bool, pass: FixPass) ->
         }
     }
     let mut reported_pairs: BTreeSet<(PathBuf, PathBuf)> = BTreeSet::new();
+    // Owner rule 2026-12-11 / issue 436: USER pages may link PROJECT pages published to USER by
+    // symlink. Computed once per run; the write gate shares `published_to_user_exemption`.
+    let published = user_published_pages();
     for e in &g.edges {
         let Some(target) = &e.target else { continue }; // unresolved (broken/external/anchor)
         let from_c = canon(&e.from);
@@ -7539,7 +7596,10 @@ fn lint_paths_pass(paths: &[PathBuf], hidden: bool, fix: bool, pass: FixPass) ->
         if let (Some(from_s), Some(to_s)) = (scope_layer(&from_c), scope_layer(&to_c))
             && from_s != to_s
         {
-            if to_s.rank < from_s.rank && requested(&from_c) {
+            if to_s.rank < from_s.rank
+                && !published_to_user_exemption(from_s, to_s, &to_c, &published)
+                && requested(&from_c)
+            {
                 violations.push(Violation {
                     sev: rule_sev("link-downward-cross-scope"),
                     path: rel(&e.from),
@@ -14753,6 +14813,162 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
             !v.is_empty(),
             "--no-fix still REPORTS — an unrepaired page is exactly what the watcher must see"
         );
+    }
+
+    // ── issue 436 / TRDD-RL1VJ5FP: USER pages may link PROJECT pages published to USER by symlink.
+
+    /// Three real-shaped scope roots under one temp dir, with the per-thread env overrides set.
+    /// Returns (root, local, project, user). The caller removes `root`.
+    #[cfg(unix)]
+    fn publish_link_scopes(tag: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let root = edit_test_tmpdir(tag);
+        let (local, project, user) = (root.join("local"), root.join("project"), root.join("user"));
+        for (key, dir) in [
+            ("WIKIMEM_LOCAL_SCOPE_PATH", &local),
+            ("WIKIMEM_PROJECT_SCOPE_PATH", &project),
+            ("WIKIMEM_USER_SCOPE_PATH", &user),
+            ("MEMGREP_USER_MEM_ROOT", &user),
+        ] {
+            std::fs::create_dir_all(dir).unwrap();
+            unsafe { crate::scoped_env::set_var(key, dir) };
+        }
+        (root, local, project, user)
+    }
+
+    #[cfg(unix)]
+    fn downward_codes(paths: &[PathBuf]) -> Vec<String> {
+        lint_paths_with(paths, false, false)
+            .into_iter()
+            .filter(|v| v.code == "link-downward-cross-scope")
+            .map(|v| v.msg)
+            .collect()
+    }
+
+    /// The issue 436 shape: a HAND-MADE symlink (no `publish-globally:` field) publishes the PROJECT
+    /// page; a USER page linking it is legal. Fails before the fix (reports PORTABILITY).
+    #[cfg(unix)]
+    #[test]
+    fn lint_allows_a_user_link_to_a_symlink_published_project_page() {
+        let (root, _local, project, user) = publish_link_scopes("lint-436-allowed");
+        std::fs::write(project.join("shared.md"), "---\nname: shared\n---\nProject knowledge.\n").unwrap();
+        std::os::unix::fs::symlink(project.join("shared.md"), user.join("shared.md")).unwrap();
+        std::fs::write(user.join("reader.md"), "---\nname: reader\n---\nsee [[shared]]\n").unwrap();
+        let found = downward_codes(&[user.clone(), project.clone()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(found.is_empty(), "published PROJECT page must be linkable from USER: {found:?}");
+    }
+
+    /// Same exemption, but the symlink comes from the REAL publish path: `atomic_write_page` on a
+    /// PROJECT page carrying `publish-globally: true` creates `<USER root>/<file name>` -> the
+    /// page's canonical path (`publish_globally_state` + `create_user_symlink`).
+    #[cfg(unix)]
+    #[test]
+    fn lint_allows_a_user_link_to_a_page_published_by_the_real_publish_path() {
+        let (root, _local, project, user) = publish_link_scopes("lint-436-real-publish");
+        let shared = project.join("shared.md");
+        atomic_write_page(&shared, "---\nname: shared\npublish-globally: true\n---\nProject knowledge.\n")
+            .unwrap();
+        let link = user.join("shared.md");
+        let made = std::fs::symlink_metadata(&link).map(|m| m.file_type().is_symlink());
+        std::fs::write(user.join("reader.md"), "---\nname: reader\n---\nsee [[shared]]\n").unwrap();
+        let found = downward_codes(&[user.clone(), project.clone()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(matches!(made, Ok(true)), "the real publish path must create the USER symlink: {made:?}");
+        assert!(found.is_empty(), "page published by the real path must be linkable: {found:?}");
+    }
+
+    /// Control: the same link to an UNPUBLISHED PROJECT page stays a PORTABILITY violation.
+    #[cfg(unix)]
+    #[test]
+    fn lint_still_refuses_a_user_link_to_an_unpublished_project_page() {
+        let (root, _local, project, user) = publish_link_scopes("lint-436-unpublished");
+        std::fs::write(project.join("shared.md"), "---\nname: shared\n---\nProject knowledge.\n").unwrap();
+        std::fs::write(user.join("reader.md"), "---\nname: reader\n---\nsee [[shared]]\n").unwrap();
+        let found = downward_codes(&[user.clone(), project.clone()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            found.iter().any(|m| m.contains("PORTABILITY")),
+            "unpublished USER -> PROJECT must stay refused: {found:?}"
+        );
+    }
+
+    /// Control: USER -> LOCAL stays a PRIVACY violation, even when a USER-root symlink points at the
+    /// LOCAL page (the exemption is for PROJECT targets only).
+    #[cfg(unix)]
+    #[test]
+    fn lint_still_refuses_a_user_link_to_local_even_through_a_user_symlink() {
+        let (root, local, project, user) = publish_link_scopes("lint-436-local");
+        std::fs::write(local.join("secret.md"), "---\nname: secret\n---\nPrivate.\n").unwrap();
+        std::os::unix::fs::symlink(local.join("secret.md"), user.join("secret.md")).unwrap();
+        std::fs::write(user.join("reader.md"), "---\nname: reader\n---\nsee [[secret]]\n").unwrap();
+        let found = downward_codes(&[user.clone(), local.clone(), project.clone()]);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            found.iter().any(|m| m.contains("PRIVACY")),
+            "USER -> LOCAL must stay refused: {found:?}"
+        );
+    }
+
+
+    /// Issue 436 changes lint and the write gate ONLY. The pair guard that reference, split, merge and
+    /// migrate share (`guard_downward_cross_scope`) must still refuse a USER page paired with a
+    /// symlink-published PROJECT page in BOTH orders: merge/split MOVE content, so that is a
+    /// separate decision (follow-up card).
+    #[cfg(unix)]
+    #[test]
+    fn pair_guard_still_refuses_a_user_published_project_pair_in_both_orders() {
+        let (root, _local, project, user) = publish_link_scopes("guard-436");
+        let (shared, reader) = (project.join("shared.md"), user.join("reader.md"));
+        std::fs::write(&shared, "---\nname: shared\n---\nP.\n").unwrap();
+        std::fs::write(&reader, "---\nname: reader\n---\nU.\n").unwrap();
+        std::os::unix::fs::symlink(&shared, user.join("shared.md")).unwrap();
+        let down = guard_downward_cross_scope(&reader, &shared);
+        let up = guard_downward_cross_scope(&shared, &reader);
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(down.is_err(), "USER -> published PROJECT pair must stay refused by the verbs");
+        assert!(up.is_err(), "published PROJECT -> USER pair must stay refused by the verbs");
+    }
+
+    /// Two distinct USER stores (`MEMGREP_USER_MEM_ROOT` and `WIKIMEM_USER_SCOPE_PATH` differ): a
+    /// page published in EITHER is seen; an ordinary file or a dangling symlink is not.
+    #[cfg(unix)]
+    #[test]
+    fn user_published_pages_scans_both_user_roots_and_ignores_non_links() {
+        let (root, _local, project, user) = publish_link_scopes("published-two-roots");
+        let second = root.join("user2");
+        std::fs::create_dir_all(&second).unwrap();
+        unsafe { crate::scoped_env::set_var("MEMGREP_USER_MEM_ROOT", &second) };
+        let (a, b) = (project.join("a.md"), project.join("b.md"));
+        std::fs::write(&a, "---\nname: a\n---\nP.\n").unwrap();
+        std::fs::write(&b, "---\nname: b\n---\nP.\n").unwrap();
+        std::os::unix::fs::symlink(&a, user.join("a.md")).unwrap();
+        std::os::unix::fs::symlink(&b, second.join("b.md")).unwrap();
+        std::os::unix::fs::symlink(root.join("gone.md"), user.join("dangling.md")).unwrap();
+        std::fs::write(user.join("plain.md"), "---\nname: plain\n---\nU.\n").unwrap();
+        let got = user_published_pages();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.iter().any(|p| p.ends_with("a.md")) && got.iter().any(|p| p.ends_with("b.md")));
+    }
+
+
+    /// Pins the deliberate narrowing: `scope_layer` calls the uninstall-surviving mirror USER, but a
+    /// symlink there is NOT a publication (the publish path never writes into it), so it fails closed.
+    #[cfg(unix)]
+    #[test]
+    fn user_published_pages_ignores_symlinks_in_the_user_mirror_store() {
+        let (root, _local, project, _user) = publish_link_scopes("published-mirror");
+        let mirror = root.join(".claude").join("ai-maestro-janitor-memory");
+        std::fs::create_dir_all(&mirror).unwrap();
+        let page = project.join("shared.md");
+        std::fs::write(&page, "---\nname: shared\n---\nP.\n").unwrap();
+        std::os::unix::fs::symlink(&page, mirror.join("shared.md")).unwrap();
+        // Classify a plain probe path, not the symlink: a symlink canonicalizes to its PROJECT target.
+        let classified = scope_layer(&mirror.join("probe.md")).map(|s| s.name);
+        let got = user_published_pages();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(classified, Some("USER"), "scope_layer still counts the mirror as USER");
+        assert!(got.is_empty(), "a mirror symlink must not publish: {got:?}");
     }
 
 
