@@ -1028,7 +1028,7 @@ lucky.
 
 `WM-AUTH-02a` **check-the-scope-direction-too** — `MUST`: the after-pass includes the
 cross-scope link direction (WM-SCOPE). Links run LOCAL → PROJECT → USER and laterally;
-a USER page linking DOWN to a PROJECT or LOCAL page is `link-downward-cross-scope` and is a
+a USER page linking DOWN to a PROJECT or LOCAL page (except a PROJECT page published to USER by a symlink in the USER root, owner 2026-12-11) is `link-downward-cross-scope` and is a
 defect, because the USER corpus is machine-wide while its target may not exist in the next
 project at all — a downward link is a reference the reader can be structurally unable to
 resolve.
