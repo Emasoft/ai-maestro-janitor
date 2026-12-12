@@ -4,7 +4,7 @@ title: Janitor cleans unneeded temp files and rebuildable build output automatic
 column: dev
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-12T09:26:06+0100
+updated: 2026-12-12T11:11:10+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -67,3 +67,4 @@ Full approved plan: ~/.claude/plans/adaptive-launching-ocean-of-0882d678-b549-4e
 - Committed the argv/environment held guard and the classify() real-directory fix (50 tests passed, rerun by the main agent). Known gaps, not fixed: relative paths in argv or env; a process whose cwd is only an ancestor of a candidate; case-differing spellings (APFS is case-insensitive; casefolding would only over-hold); Apple platform binaries hide their environment under ps -E. Still open before anything calls apply(): apply() rechecks only the target path; read the head of plan(). The worker ran ps -E over all of the owner processes once (4.4 MB, written to a tool-results file, deleted); a harness copy cannot be excluded.
 - Case-insensitive matching committed (51 passed, 1 xfailed, rerun by the main agent; the xfail is test_relative_target_dir_with_root_cwd_is_held, the known relative-path gap, strict, raises=AssertionError). Case is no longer an open gap. Still open: relative paths with cwd = the root; ancestor-only cwd; Apple platform binaries hide their environment; ps tokens run to the next whitespace so characters glued after the path (a PATH-style value) are kept in memory in held_in_commands, never logged (a test that no env text reaches OpenSnapshot, errors or logs was requested; not confirmed in the worker report). ruff format --check would reformat both files; not part of the project gate.
 - Read by the main agent: test_ps_environment_text_is_never_kept exists and asserts a marker env value is absent from repr(snapshot), repr(plan), apply() failure text, stdout, stderr and caplog, also when ps fails; it passes. This replaces "not confirmed" above. apply() reads: a None snapshot appends "no open-file snapshot, nothing deleted" and skips the path, so a failed ps probe deletes nothing. apply() rebuilds a FULL plan per path (a complete walk each time): the planned change is to recheck only the target path.
+apply() now re-plans only its target path (commit c18b658f, plan(only=...)); still run per path: temp-root listing, dev-root find, lsof/ps snapshot. UBS critical secret_eq at temp_sweep.py:240 is outside this diff (pre-existing, not looked at yet).
