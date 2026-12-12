@@ -1,10 +1,10 @@
 ---
 trdd-id: RL1VJ5FP
 title: memgrep allows USER links to symlink-published PROJECT pages and the spec allows naming a private note in plain text
-column: todo
+column: testing
 status: tasked
 created: 2026-12-11T10:35:45+0100
-updated: 2026-12-12T07:18:26+0100
+updated: 2026-12-12T07:19:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
