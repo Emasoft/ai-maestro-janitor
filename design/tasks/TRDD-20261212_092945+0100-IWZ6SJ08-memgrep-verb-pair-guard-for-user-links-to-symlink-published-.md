@@ -21,7 +21,7 @@ approval-datetime: 2026-12-12T09:29:45+0100
 
 # memgrep verb pair guard for USER links to symlink-published PROJECT pages
 
-Issue 436 follow-up (TRDD-RL1VJ5FP): lint and the write gate accept a USER link to a published PROJECT page, but guard_downward_cross_scope (reference, split, merge, migrate) still refuses that pair. Decide per verb: reference may allow it; merge and split move content and must stay refused or need an owner decision. Test each verb. Also settle the WM-NOTE-10 back-link question and whether the exemption needs publish-globally: true on the target.
+Issue 436 follow-up (TRDD-RL1VJ5FP): lint and the write gate accept a USER link to a published PROJECT page, but guard_downward_cross_scope (reference, split, merge, migrate) still refuses that pair. Decide per verb. HYPOTHESIS from the advisor, not yet checked in mem_merge.rs and mem_split.rs: reference may allow it; merge and split move content and must stay refused or need an owner decision. Test each verb. Also settle the WM-NOTE-10 back-link question and whether the exemption needs publish-globally: true on the target.
 
 ## Approval log
 
