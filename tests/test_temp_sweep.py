@@ -679,7 +679,23 @@ def test_dir_with_space_named_in_argv_is_held(tmp_path: Path, monkeypatch: pytes
     assert ts.is_held(str(target), snap)
 
 
-@pytest.mark.xfail(strict=True, reason="known gap: relative path in argv/env with cwd = the root is not held")
+def test_mixed_case_spelling_in_argv_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # The default macOS volume is case-insensitive: an upper-cased spelling names the same dir.
+    root = _root(tmp_path)
+    target = _mk_build(root, "x-target")
+    sibling = _mk_build(root, "x-target-2")
+    _fake_probes(monkeypatch, ps_out=f"cargo build --target-dir {str(target).upper()}\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert ts.is_held(str(target), snap)
+    assert not ts.is_held(str(sibling), snap)  # boundary still applies
+
+
+# raises=AssertionError: a broken setup calls pytest.fail (not an AssertionError), so it reports
+# as a real failure instead of passing as the expected one.
+@pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason="known gap: relative path in argv/env with cwd = the root is not held"
+)
 def test_relative_target_dir_with_root_cwd_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # `cd <root> && cargo build --target-dir x-target`: ps shows no absolute token, lsof shows only
     # the cwd <root>, a PARENT of the candidate, so is_held reads it free. Documents the gap.
@@ -687,9 +703,9 @@ def test_relative_target_dir_with_root_cwd_is_held(tmp_path: Path, monkeypatch: 
     target = _mk_build(root, "x-target")
     _fake_probes(monkeypatch, lsof_out=f"p1\nfcwd\nn{root}\n", ps_out="cargo build --target-dir x-target\n")
     snap = ts.snapshot_open_files([str(root)])
-    assert snap is not None
+    if snap is None or snap.held_paths != frozenset({str(root)}) or snap.held_in_commands:
+        pytest.fail(f"setup broken, not the documented gap: {snap!r}")
     assert ts.is_held(str(target), snap)
-
 
 def test_ps_failure_modes_return_none(monkeypatch: pytest.MonkeyPatch) -> None:
     _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_exc=subprocess.TimeoutExpired("ps", 1))

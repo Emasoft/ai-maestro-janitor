@@ -12,6 +12,7 @@ cannot be read - all mean "do not delete". Stdlib only, no shell, no network.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -169,30 +170,35 @@ def _command_tokens(wanted: Sequence[str], *, timeout_s: float) -> frozenset[str
     if proc.returncode != 0 or not proc.stdout.strip():
         return None
     tokens: set[str] = set()
+    # WHY IGNORECASE: the default macOS volume is case-insensitive, so `/TMP/X-Target` in argv is
+    # the same dir as `/tmp/x-target`. A per-character regex fold keeps match offsets valid in the
+    # original line (str.lower/casefold can change string length); over-matching only holds more.
+    needles = [re.compile(re.escape(form.rstrip(os.sep) + os.sep), re.IGNORECASE) for form in wanted]
     for line in proc.stdout.splitlines():
-        for form in wanted:
-            needle = form.rstrip(os.sep) + os.sep
-            start = line.find(needle)
-            while start != -1:
-                end = start + len(needle)
+        for needle in needles:
+            match = needle.search(line)
+            while match is not None:
+                end = match.end()
                 while end < len(line) and not line[end].isspace():
                     end += 1
-                tokens.add(line[start:end])
-                start = line.find(needle, start + 1)
+                tokens.add(line[match.start() : end])
+                match = needle.search(line, match.start() + 1)
     return frozenset(tokens)
 
 
 def _names(token: str, form: str) -> bool:
-    """True when the ps token `token` names `form` or a path inside it.
+    """True when the ps token `token` names `form` or a path inside it (case-insensitive).
 
     After `form` the token must end or go on with a character outside `_NAME_CHARS`. WHY the
     second branch: tokens are cut at whitespace, so `/tmp/my dir/x` arrives as `/tmp/my`; a
     token that stops exactly where `form` has whitespace is taken to name it (over-holding is
     the safe direction).
     """
-    if token.startswith(form):
-        return len(token) == len(form) or token[len(form)] not in _NAME_CHARS
-    return form.startswith(token) and form[len(token)].isspace()
+    head = re.match(re.escape(form), token, re.IGNORECASE)
+    if head is not None:
+        return head.end() == len(token) or token[head.end()] not in _NAME_CHARS
+    head = re.match(re.escape(token), form, re.IGNORECASE)
+    return head is not None and head.end() < len(form) and form[head.end()].isspace()
 
 
 def is_held(path: str, snap: OpenSnapshot) -> bool:
