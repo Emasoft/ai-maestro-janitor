@@ -173,6 +173,23 @@ def test_classify_symlinked_profile_or_fingerprint_is_not_cargo(tmp_path: Path) 
     assert ts.classify(str(linked_fp)) == "cargo-target"
 
 
+def test_classify_bare_profile_needs_real_fingerprint_dir(tmp_path: Path) -> None:
+    # A bare debug/ or release/ (no CACHEDIR.TAG) is cargo-target only with a REAL .fingerprint dir.
+    real_fp = tmp_path / "elsewhere" / ".fingerprint"
+    real_fp.mkdir(parents=True)
+    linked = tmp_path / "t1" / "debug"
+    linked.mkdir(parents=True)
+    (linked / ".fingerprint").symlink_to(real_fp)
+    assert ts.classify(str(linked)) is None
+    plain = tmp_path / "t2" / "release"
+    plain.mkdir(parents=True)
+    (plain / ".fingerprint").write_text("x")
+    assert ts.classify(str(plain)) is None
+    (plain / ".fingerprint").unlink()
+    (plain / ".fingerprint").mkdir()  # positive control
+    assert ts.classify(str(plain)) == "cargo-target"
+
+
 GO_README = "This directory holds cached build artifacts from the Go build system.\n"
 
 
@@ -552,7 +569,8 @@ def test_lsof_prefix_matches_resolved_form(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_lsof_exit_one_partial_output_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
-    _fake_run(monkeypatch, stdout=_LSOF_OUT, returncode=1)
+    # ps exit 1 is still a failure (it always lists itself); only lsof gets the exit-1 allowance.
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, lsof_rc=1, ps_out="sh\n")
     snap = ts.snapshot_open_files(["/work/cache"])
     assert snap is not None
     assert "/work/cache/a" in snap.held_paths
@@ -577,6 +595,144 @@ def test_is_held_requires_path_boundary() -> None:
     assert not ts.is_held("/a/b", snap)
     assert ts.is_held("/a/b2", snap)
     assert ts.is_held("/a/b2/file", snap)
+
+
+# ---- ps argv / environment probe ----------------------------------------------------------
+
+def _fake_probes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    lsof_out: str = "p1\nn/elsewhere/f\n",
+    lsof_rc: int = 0,
+    ps_out: str = "",
+    ps_rc: int = 0,
+    ps_exc: Exception | None = None,
+) -> list[Any]:
+    """Fake lsof AND ps: unlike `_fake_run`, each probe gets its own answer."""
+    calls: list[Any] = []
+
+    def fake(cmd: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append(cmd)
+        if cmd[0] == "ps":
+            if ps_exc is not None:
+                raise ps_exc
+            return subprocess.CompletedProcess(cmd, ps_rc, stdout=ps_out, stderr="")
+        return subprocess.CompletedProcess(cmd, lsof_rc, stdout=lsof_out, stderr="")
+
+    monkeypatch.setattr(ts.subprocess, "run", fake)
+    return calls
+
+
+def test_dir_named_only_in_argv_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _root(tmp_path)
+    target = _mk_build(root, "x-target")
+    assert str(target) in _paths(_plan(temp=[root]))  # positive control: free with no ps line
+    calls = _fake_probes(monkeypatch, ps_out=f"/usr/bin/true\ncargo build --target-dir {target}\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert snap.held_paths == frozenset()  # lsof saw nothing: only argv names the dir
+    assert ts.is_held(str(target), snap)
+    assert _skipped(_plan(temp=[root], snapshot=snap))[str(target)] == "held by a running process"
+    assert calls[1] == ["ps", "-ww", "-E", "-u", str(os.getuid()), "-o", "command="]
+
+
+def test_dir_named_only_in_environment_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _root(tmp_path)
+    target = _mk_build(root, "x-target")
+    listed = _mk_build(root, "in-a-path-list")
+    free = _mk_build(root, "free")
+    _fake_probes(monkeypatch, ps_out=f"cargo build CARGO_TARGET_DIR={target} PATH=/usr/bin:{listed}:/bin\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert ts.is_held(str(target), snap)
+    assert ts.is_held(str(listed), snap)  # ended by ":" in a colon list
+    assert not ts.is_held(str(free), snap)  # positive control
+    skipped = _skipped(_plan(temp=[root], snapshot=snap))
+    assert skipped[str(target)] == "held by a running process"
+    assert str(free) in _paths(_plan(temp=[root], snapshot=snap))
+
+
+def test_similar_prefix_sibling_is_not_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = _root(tmp_path)
+    short = _mk_build(root, "x-target")
+    longer = _mk_build(root, "x-target-2")
+    _fake_probes(monkeypatch, ps_out=f"cargo build --target-dir {short}\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert ts.is_held(str(short), snap)
+    assert not ts.is_held(str(longer), snap)
+    assert str(longer) in _paths(_plan(temp=[root], snapshot=snap))
+    _fake_probes(monkeypatch, ps_out=f"cargo build --target-dir {longer}\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert ts.is_held(str(longer), snap)
+    assert not ts.is_held(str(short), snap)
+
+
+def test_dir_with_space_named_in_argv_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # ps lines are cut at whitespace, so the token is "<root>/my": it must still hold "my target".
+    root = _root(tmp_path)
+    target = _mk_build(root, "my target")
+    _fake_probes(monkeypatch, ps_out=f"cargo build --target-dir {target}/release\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert ts.is_held(str(target), snap)
+
+
+@pytest.mark.xfail(strict=True, reason="known gap: relative path in argv/env with cwd = the root is not held")
+def test_relative_target_dir_with_root_cwd_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # `cd <root> && cargo build --target-dir x-target`: ps shows no absolute token, lsof shows only
+    # the cwd <root>, a PARENT of the candidate, so is_held reads it free. Documents the gap.
+    root = _root(tmp_path)
+    target = _mk_build(root, "x-target")
+    _fake_probes(monkeypatch, lsof_out=f"p1\nfcwd\nn{root}\n", ps_out="cargo build --target-dir x-target\n")
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None
+    assert ts.is_held(str(target), snap)
+
+
+def test_ps_failure_modes_return_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_exc=subprocess.TimeoutExpired("ps", 1))
+    assert ts.snapshot_open_files(["/work/cache"]) is None
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_exc=FileNotFoundError("ps"))
+    assert ts.snapshot_open_files(["/work/cache"]) is None
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_out="cargo /work/cache/a\n", ps_rc=1)
+    assert ts.snapshot_open_files(["/work/cache"]) is None
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_out="")
+    assert ts.snapshot_open_files(["/work/cache"]) is None
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_out=" \n")
+    assert ts.snapshot_open_files(["/work/cache"]) is None
+    _fake_probes(monkeypatch, lsof_out=_LSOF_OUT, ps_out="sh\n")  # positive control
+    assert ts.snapshot_open_files(["/work/cache"]) is not None
+
+
+def test_ps_environment_text_is_never_kept(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    marker = "SECRETMARK123"
+    root = _root(tmp_path)
+    target = _mk_build(root, "x-target")
+    line = f"cargo build API_TOKEN={marker} CARGO_TARGET_DIR={target} PASSWORD={marker}x\n"
+    _fake_probes(monkeypatch, ps_out=line)
+    snap = ts.snapshot_open_files([str(root)])
+    assert snap is not None and ts.is_held(str(target), snap)
+    assert snap.held_in_commands == frozenset({str(target)})
+    assert marker not in repr(snap)
+    assert marker not in repr(_plan(temp=[root], snapshot=snap))
+    removed, failed, _ = _apply([target], root, ts.snapshot_open_files)
+    assert removed == [] and failed and marker not in " ".join(failed)
+    # a failing ps must not leak the env either: no exception escapes, no text is kept
+    _fake_probes(monkeypatch, ps_exc=subprocess.TimeoutExpired(["ps"], 1, output=line))
+    assert ts.snapshot_open_files([str(root)]) is None
+    removed, failed, _ = _apply([target], root, ts.snapshot_open_files)
+    assert removed == [] and failed and marker not in " ".join(failed)
+    out = capsys.readouterr()
+    assert marker not in out.out + out.err
+    assert marker not in caplog.text
+    assert target.exists()
 
 
 # ---- apply ------------------------------------------------------------------------------

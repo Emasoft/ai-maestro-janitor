@@ -57,6 +57,10 @@ class Plan:
 @dataclass(frozen=True)
 class OpenSnapshot:
     held_paths: frozenset[str]  # absolute paths of open files and cwds (lsof)
+    # Path tokens under a scanned root, cut from the argv and environment of this user's
+    # processes (ps). Only these tokens are kept: the command lines themselves carry live
+    # environment secrets, so they are parsed in memory and dropped. See `_command_tokens`.
+    held_in_commands: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -86,9 +90,9 @@ def _under(path: str, prefix: str) -> bool:
 
 
 def snapshot_open_files(prefixes: Sequence[str], *, timeout_s: float = LSOF_TIMEOUT_S) -> OpenSnapshot | None:
-    """Open files and cwds of this user's processes that lie under one of `prefixes`.
+    """Open files and cwds (lsof), plus argv/env path tokens (ps), under one of `prefixes`.
 
-    None when the answer is unknown (timeout, missing binary, lsof failure, empty output):
+    None when the answer is unknown (timeout, missing binary, lsof or ps failure, empty output):
     "nothing is open" must never be inferred from a probe that did not work.
     """
     wanted: list[str] = []
@@ -121,7 +125,74 @@ def snapshot_open_files(prefixes: Sequence[str], *, timeout_s: float = LSOF_TIME
         name = line[1:]
         if any(_under(name, prefix) for prefix in wanted):
             held.add(name)
-    return OpenSnapshot(held_paths=frozenset(held))
+    # WHY a second probe: a build can name its output dir only in its argv
+    # (`cargo build --target-dir /tmp/x-target`) or its environment (`CARGO_TARGET_DIR=...`)
+    # before it opens any file there; with lsof alone that dir would read as free and be deleted.
+    tokens = _command_tokens(wanted, timeout_s=timeout_s)
+    if tokens is None:
+        return None
+    return OpenSnapshot(held_paths=frozenset(held), held_in_commands=tokens)
+
+
+# Characters that may continue a file name. A ps token that continues a candidate with one of
+# these names a DIFFERENT entry (`/tmp/x-target-2` is not `/tmp/x-target`); any other character
+# (`/`, `:`, `=`, `;`, `,`, a quote) ends the name, so the candidate counts as named (held).
+_NAME_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+
+def _command_tokens(wanted: Sequence[str], *, timeout_s: float) -> frozenset[str] | None:
+    """Path tokens under one of `wanted` named in the argv or environment of this user's processes.
+
+    A token starts at `<root form>/` anywhere in a ps line (no leading boundary is required:
+    over-matching only holds more) and runs to the next whitespace after that. The lines carry
+    live environment secrets, so they are parsed here and dropped: only the tokens leave this
+    function, never a line, a variable name, or a value that is not a path under a scanned root.
+
+    None when the answer is unknown (timeout, missing binary, non-zero exit, empty output): ps
+    always lists at least itself, so empty output can only mean a probe that did not work.
+
+    Known blind spot: macOS hides the environment of Apple platform binaries (`/bin/sleep`
+    showed its argv but no environment under `ps -E`, 2026-12-12); their argv is still seen.
+    Third-party tools such as cargo, go and a venv python show both.
+    """
+    try:
+        proc = subprocess.run(
+            # -ww: never truncate a line; -E: append the environment (macOS ps).
+            ["ps", "-ww", "-E", "-u", str(os.getuid()), "-o", "command="],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return None
+    tokens: set[str] = set()
+    for line in proc.stdout.splitlines():
+        for form in wanted:
+            needle = form.rstrip(os.sep) + os.sep
+            start = line.find(needle)
+            while start != -1:
+                end = start + len(needle)
+                while end < len(line) and not line[end].isspace():
+                    end += 1
+                tokens.add(line[start:end])
+                start = line.find(needle, start + 1)
+    return frozenset(tokens)
+
+
+def _names(token: str, form: str) -> bool:
+    """True when the ps token `token` names `form` or a path inside it.
+
+    After `form` the token must end or go on with a character outside `_NAME_CHARS`. WHY the
+    second branch: tokens are cut at whitespace, so `/tmp/my dir/x` arrives as `/tmp/my`; a
+    token that stops exactly where `form` has whitespace is taken to name it (over-holding is
+    the safe direction).
+    """
+    if token.startswith(form):
+        return len(token) == len(form) or token[len(form)] not in _NAME_CHARS
+    return form.startswith(token) and form[len(token)].isspace()
 
 
 def is_held(path: str, snap: OpenSnapshot) -> bool:
@@ -130,6 +201,8 @@ def is_held(path: str, snap: OpenSnapshot) -> bool:
         for held in snap.held_paths:
             if held == form or held.startswith(prefix):
                 return True
+        if any(_names(token, form.rstrip(os.sep)) for token in snap.held_in_commands):
+            return True
     return False
 
 
@@ -180,7 +253,9 @@ def classify(path: str) -> str | None:
         return "pytest"
     if _is_cargo_tagged(path):
         return "cargo-target"
-    if base in ("debug", "release") and os.path.lexists(os.path.join(path, ".fingerprint")):
+    # WHY real dirs, not lexists: "cargo-target" is deleted without asking, and a symlink or a
+    # plain file named .fingerprint is not evidence of a cargo profile dir.
+    if base in ("debug", "release") and _real_dir(path) and _real_dir(os.path.join(path, ".fingerprint")):
         return "cargo-target"
     # WHY trim.txt alone is not enough: "go-cache" is deleted without asking, and any user folder
     # may hold a file named trim.txt. Require Go's cache layout too (hex buckets 00/ and ff/),
