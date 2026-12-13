@@ -1,0 +1,28 @@
+---
+trdd-id: U6A408A2
+title: Pre-commit UBS step needs a configurable timeout and a project exclusion of generated files (GitHub issues 405, 438, 439)
+column: todo
+status: tasked
+created: 2026-12-13T00:59:35+0100
+updated: 2026-12-13T00:59:35+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: feature
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-13T00:59:35+0100
+---
+
+# Pre-commit UBS step needs a configurable timeout and a project exclusion of generated files (GitHub issues 405, 438, 439)
+
+GitHub issues 405, 438 and 439 (apple-docs-mcp project): the shield pre-commit hook runs UBS with a fixed UBS_TIMEOUT_S of 300 and no way to exclude generated, vendored or runtime-downloaded files, so a commit that stages a large bundle is refused every time (measured by the reporter: one 8,984-line bundle alone hit UBS's own 900 s module timeout; a project .ubsignore did not help because the hook passes --files). Issue 439 carries a ready patch for a plugin option precommit_ubs_timeout_s (default 300, range 60 to 3600; anything else refuses and names the option). It touches scripts/shield_hook.py, .claude-plugin/plugin.json and tests/test_shield_hook.py; the first and last hold uncommitted held changes, so the patch lands after those are committed. Still to design for 438 and 405: a project exclusion list for the UBS step only (the secret scan keeps reading every staged file; skipped files printed with the reason), and a refusal text that names the file which used the time. Not started.
+
+## Approval log
+
+- 2026-12-13T00:59:35+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
