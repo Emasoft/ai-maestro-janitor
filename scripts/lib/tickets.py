@@ -136,6 +136,9 @@ EVIDENCE_CAP = 12
 # Defaults (overridable via CLAUDE_PLUGIN_OPTION_* — see `config()`).
 DEFAULTS = {
     "TICKETS_ENABLED": True,
+    # Owner order 2026-12-17 (TRDD-PMCQ2765): the janitor approves bounded proposals itself. This is the GLOBAL kill
+    # switch only; a project still opts in with `.janitor/state/auto-approve.on` and only AUTO_APPROVE_KINDS qualify.
+    "TICKETS_AUTO_APPROVE": True,
     "TICKETS_PER_HEARTBEAT": 2,
     "TICKETS_PER_DAY": 20,
     "TICKET_MAX_ATTEMPTS": 3,

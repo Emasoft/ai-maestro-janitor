@@ -3,20 +3,19 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""ticket-dispatch — the reminder for PROJECT findings awaiting approval (TRDD-CGYMUKO6).
+"""ticket-dispatch — no longer reminds anyone to approve anything (TRDD-CGYMUKO6, TRDD-PMCQ2765).
 
 It no longer dispatches anything (TRDD-JM1U649N): the daemon launches due tickets as background agents
 (`lib/ticket_launch.py`), so the project's main agent sees no ticket marker and no ticket line. The name stays
 because the dispatcher's registry, its interval option and its state files are keyed on it.
 
-What is left is the janitor's ONE reminder channel for PROJECT findings awaiting approval. Those cannot be
-fixed until a human (or the main Claude) approves them, so they must not be announced once and
-forgotten — the one line that WAS printed may well have landed inside a compaction. Reminding from
-each producing detector would be wrong twice over: a content-hashing detector goes silent exactly when
-nothing changes (the case where the standing finding matters most), and a per-fire detector would nag
-288 times a day. So the reminder lives here — driven by the board, capped, and rate-limited.
+It no longer reminds anyone about PROJECT proposals either (owner order 2026-12-17, TRDD-PMCQ2765): the janitor
+daemon approves them itself and runs a bounded agent on each, so there is no human or main-agent approval to
+wait for and no standing "awaiting YOUR approval" line to print. What is left is the board housekeeping that
+used to ride along: withdrawing the proposals of a retired code (`issue_catalog.reconcile_retired`) and
+dropping the old reminder's stamp file.
 
-Emits nothing at all when there is no work, which is the common case (the zero-output contract).
+Emits nothing at all, ever (the zero-output contract).
 """
 
 from __future__ import annotations
@@ -30,44 +29,26 @@ sys.path.insert(0, str(_HERE.parent / "lib"))
 
 import issue_catalog  # noqa: E402
 import state  # noqa: E402
-import ticket_proposal  # noqa: E402
 import tickets  # noqa: E402
 import trdd_common  # noqa: E402
 
-_REMIND_EVERY_S = 3600  # a standing finding is re-surfaced hourly, not every fire
-_REMIND_CAP = 3  # …and never more than a handful of lines; the rest are counted, not listed
-
 
 def _proposal_reminder(now: int) -> list[str]:
-    """The standing "these are waiting on YOU" lines, or [] when it is not time (or nothing waits)."""
-    # First, drop the proposals nobody can ever act on. A PROJECT finding is withdrawn only by the
+    """Always [] — nobody is reminded to approve anything (owner order 2026-12-17, TRDD-PMCQ2765).
+
+    The janitor daemon approves PROJECT proposals itself, so there is no standing "awaiting YOUR approval" line any more.
+    What remains is the housekeeping the old reminder did on the way: withdrawing retired proposals and dropping its stamp.
+    `now` stays in the signature because `main` passes it."""
+    # Drop the proposals nobody can ever act on. A PROJECT finding is withdrawn only by the
     # detector that raises its code, so a code that stops being raised strands every proposal already
-    # on the board: nothing re-raises them, nothing withdraws them, and this reminder nags about work
-    # that has no producer left. Doing it HERE — the one channel that surfaces standing proposals,
-    # driven by the board rather than by any detector — is what makes it independent of whichever
+    # on the board: nothing re-raises them and nothing withdraws them. Doing it HERE — the one place
+    # driven by the board rather than by any detector — keeps it independent of whichever
     # detector was retired. See issue_catalog.RETIRED_CODES.
     for code, uid in issue_catalog.reconcile_retired():
         state.log_line("ticket-dispatch", f"withdrew TRDD-{uid} — {code} is retired")
-
-    waiting = ticket_proposal.pending()
-    stamp = state.state_dir() / "ticket-remind-at.ts"
-    if not waiting:
-        # Nothing pending → drop the stamp, so the NEXT finding is announced immediately rather than
-        # being swallowed by a cooldown left over from a batch that has since been approved.
-        stamp.unlink(missing_ok=True)
-        return []
-    if now - state.read_int_state(stamp, 0) < _REMIND_EVERY_S:
-        return []
-    state.atomic_write(stamp, str(now))
-
-    out = [
-        f"[ticket] {len(waiting)} janitor proposal(s) await YOUR approval — nothing is fixed until one is approved:"
-    ]
-    for p in waiting[:_REMIND_CAP]:
-        out.append(f"  ({p.severity}) {p.title[:100]} → {p.command}")
-    if len(waiting) > _REMIND_CAP:
-        out.append(f"  …and {len(waiting) - _REMIND_CAP} more → /janitor-support-tickets proposals")
-    return out
+    # The stamp only ever served the removed reminder; a copy left by an older version is dead state.
+    (state.state_dir() / "ticket-remind-at.ts").unlink(missing_ok=True)
+    return []
 
 
 def main() -> int:

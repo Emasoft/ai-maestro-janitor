@@ -224,16 +224,16 @@ def key_marker(code: str, where: str) -> str:
 
 @dataclass(frozen=True)
 class Raised:
-    """The outcome of `raise_issue`. `line` is a ready-to-print heartbeat line (empty when silent).
+    """The outcome of `raise_issue`. `line` is a ready-to-print heartbeat line (always empty now).
 
-    The two domains are deliberately NOT symmetric about that line, because only one of them can act:
+    Neither domain prints a line (owner order 2026-12-17, TRDD-PMCQ2765), because in both the janitor
+    itself acts and nobody has to be asked:
 
       HARNESS — never announced (TRDD-JM1U649N). The daemon launches an agent that fixes it, so a line
                 would only distract the project's main agent, and a nag trains its reader to ignore it.
-      PROJECT — re-announced on EVERY raise, until someone approves. Nothing is fixed until the main
-                Claude runs the command, so a reminder that stops is a finding silently dropped — and
-                the one line that WAS printed may well have landed inside a compaction. The user asked
-                for exactly this: "proactively recommend and remind".
+      PROJECT — never announced either. The janitor daemon approves the proposal TRDD itself and launches
+                a bounded agent, so no human or main agent is asked to approve it; `command` is still
+                returned for the daemon and the ticket CLI, but it is not printed.
 
     `first_seen` tells a caller which raise actually created something, so a detector with its own
     cadence can still choose to be quieter than this default.
@@ -294,8 +294,8 @@ def raise_issue(
     """Turn a detected issue into WORK. The one call a detector makes; the code decides everything else.
 
     HARNESS codes open (and later dispatch) a ticket unattended — the janitor repairing its own
-    machinery. PROJECT codes only author a proposal TRDD and hand back the exact approval command; no
-    ticket exists, and nothing is dispatched, until a human or the main Claude runs it.
+    machinery. PROJECT codes author a proposal TRDD (and return its `command`); the janitor daemon approves
+    and launches it itself, under the scope of TRDD-PMCQ2765, so nothing is printed and nobody is asked.
 
     Every `**data` value is sanitized before it touches a template, so a detector may pass a filename,
     a dependency name, or a workflow line straight from an attacker-influenceable source.
@@ -419,15 +419,15 @@ def raise_issue(
             sev=severity or issue.severity, code=code, src=org, msg=title,
             ref=f"TRDD-{uid}", project_dir=project_dir, now=now,
         )
-    line = f"[ticket] {code} ({severity or issue.severity}): {title} — approve the fix with: {command}"
     return Raised(
         code=code,
         domain=tickets.PROJECT,
         ok=True,
         trdd=uid,
         command=command,
-        line=line,
-        why="proposed" if is_new else "already proposed — still awaiting approval",
+        # No line at all (owner order 2026-12-17, TRDD-PMCQ2765): the janitor daemon approves a PROJECT proposal
+        # itself and launches a bounded agent, so a line asking the main agent to approve it would only distract.
+        why="proposed" if is_new else "already proposed — the janitor approves it itself",
         first_seen=is_new,
     )
 

@@ -397,7 +397,9 @@ path, and closes the ticket with an explicit status.
     return uid, f"/janitor-support-open-ticket TRDD-{uid}", True
 
 
-def approve(ref: str, project_dir: str | None = None, now: int | None = None) -> tuple[bool, str]:
+def approve(
+    ref: str, project_dir: str | None = None, now: int | None = None, *, state_dir: Path | None = None
+) -> tuple[bool, str]:
     """THE APPROVAL. Open the ticket named by a proposal TRDD and promote it `proposal → planned`.
 
     Running this is what converts "the janitor thinks X" into "you may fix X". Returns (ok, message).
@@ -429,6 +431,9 @@ def approve(ref: str, project_dir: str | None = None, now: int | None = None) ->
         dedupe_key=fm.get("ticket-dedupe-key", ""),
         origin=fm.get("ticket-origin", "approved-by-claude"),
         trdd=trdd_id,  # ← the approval token: without it, a PROJECT ticket cannot open at all
+        # Owner order 2026-12-17 (TRDD-PMCQ2765): the daemon approves bounded proposals itself and must open the
+        # ticket in the OTHER project's store, not in the daemon's own. None keeps the manual path unchanged.
+        state_dir=state_dir,
         now=now,
     )
     if t is None:
@@ -464,6 +469,7 @@ class Pending:
     severity: str
     command: str
     key: str = ""  # the finding's dedupe key — what `reconcile` matches a live finding against
+    kind: str = ""  # the proposal's `ticket-kind:`; the daemon auto-approves only an allowlisted kind (TRDD-PMCQ2765)
 
 
 def pending(project_dir: str | None = None) -> list[Pending]:
@@ -498,6 +504,7 @@ def pending(project_dir: str | None = None) -> list[Pending]:
                 severity=fm.get("ticket-severity", "medium"),
                 command=f"/janitor-support-open-ticket TRDD-{uid}",
                 key=fm.get("ticket-dedupe-key", ""),
+                kind=fm.get("ticket-kind", ""),  # owner order 2026-12-17 (TRDD-PMCQ2765): the daemon filters on it to auto-approve
             )
         )
     out.sort(key=lambda p: (-tickets.SEVERITY_RANK.get(p.severity, 0), p.trdd))
