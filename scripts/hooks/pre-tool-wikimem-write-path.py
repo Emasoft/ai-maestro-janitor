@@ -328,12 +328,96 @@ def _segment_has_memory_write(segment: str) -> bool:
     return False
 
 
+# janitor#418: the body of a QUOTED heredoc (`<<'EOF'`, `<<"EOF"`, `<<\EOF`) is literal data
+# — the shell performs no redirect, expansion or execution on it — so prose in it such as an
+# ASCII arrow followed by a memory path was read by `_REDIRECT_RE` as a redirect into that
+# path, and a note piped into `fastedit create` for an ordinary file was denied. The opener
+# LINE stays in the scan (a quoted heredoc fed to `cat` whose OWN redirect names a memory page
+# still denies: that redirect is on the opener line, not in the body). `(?<!<)` keeps a
+# here-STRING (`<<<'x'`) from matching. UNQUOTED heredocs are
+# deliberately not stripped (their body may carry `$(...)` that runs), and neither is a body
+# whose consumer is a shell or interpreter (`bash <<'EOF'` EXECUTES its body) — over-deny stays
+# the fail-safe direction. An opener-shaped string inside a quoted argument
+# (`echo "<<'X'"`) is skipped (quote state open before it), so it cannot hide following lines;
+# a heuristic quote count, not a shell parser — a miss over-denies, the fail-safe direction.
+_HEREDOC_QUOTED_OPENER_RE = re.compile(
+    r"(?<!<)<<(-?)\s*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\([A-Za-z_][A-Za-z0-9_]*))"
+)
+_HEREDOC_EXECUTING_CONSUMERS = frozenset(
+    {"sh", "bash", "zsh", "dash", "ksh", "fish", "node", "nodejs", "perl", "ruby", "php",
+     "osascript", "awk", "eval", "source", ".", "bun", "deno", "lua", "tsx", "ts-node"}
+)
+
+
+def _is_executing_consumer(token: str) -> bool:
+    """A token naming a shell or interpreter that would EXECUTE a heredoc body."""
+    base = token.rsplit("/", 1)[-1]
+    return base in _HEREDOC_EXECUTING_CONSUMERS or base.startswith("python")
+
+
+def _is_outside_quotes(prefix: str) -> bool:
+    """True iff the end of `prefix` is not inside a shell quote. Tracks single and double
+    quote state SEPARATELY (a quote of one kind inside the other is a literal, so the
+    apostrophe in `--title "Bob's"` does not flip the state), and honours a backslash
+    outside single quotes. A heuristic, not a shell parser: a miss over-denies."""
+    quote = ""
+    i = 0
+    while i < len(prefix):
+        ch = prefix[i]
+        if ch == "\\" and quote != "\x27":
+            i += 2
+            continue
+        if quote:
+            if ch == quote:
+                quote = ""
+        elif ch in ("\x27", "\""):
+            quote = ch
+        i += 1
+    return not quote
+
+
+def _strip_quoted_heredoc_bodies(command: str) -> str:
+    """Drop the body + terminator of every quoted heredoc whose consumer is not a shell or
+    interpreter (janitor#418). Opener lines, unquoted heredocs and executing-consumer bodies
+    are kept verbatim. An unterminated heredoc runs to the end of the command, as in a shell."""
+    out: list[str] = []
+    # One entry per heredoc still open: (delimiter, tab-stripped terminator?, keep body?).
+    pending: list[tuple[str, bool, bool]] = []
+    for line in command.split("\n"):
+        if pending:
+            delim, dash, keep = pending[0]
+            if keep:
+                out.append(line)
+            if (line.lstrip("\t") if dash else line) == delim:
+                pending.pop(0)
+            continue
+        out.append(line)
+        # An opener-shaped string INSIDE a quoted argument (quote state open at that point,
+        # see _is_outside_quotes) is data, not an opener — else it could hide the lines after it.
+        # Ceiling: a quoted heredoc written to a script file (cat to /tmp/s.sh) and run by a
+        # LATER command has its body stripped; that is the documented interpreter-indirection
+        # ceiling of this static scan (the post-edit lint is the backstop), accepted fail-open.
+        openers = [
+            m for m in _HEREDOC_QUOTED_OPENER_RE.finditer(line)
+            if _is_outside_quotes(line[: m.start()])
+        ]
+        if not openers:
+            continue
+        head = _HEREDOC_QUOTED_OPENER_RE.sub(" ", line)
+        keep = any(_is_executing_consumer(tok) for tok in _TOKEN_SPLIT_RE.split(head))
+        for m in openers:
+            pending.append((m.group(2) or m.group(3) or m.group(4), bool(m.group(1)), keep))
+    return "\n".join(out)
+
+
 def _shell_writes_memory_page(command: str) -> bool:
     """True iff any segment of the Bash command writes to or destroys a memory page or
     memory tree (A2: per-segment evaluation — `git checkout x && rm memory/p.md` denies
     because the rm segment rides no exemption)."""
     if not command:
         return False
+    # janitor#418: quoted-heredoc bodies are data, not shell (see _strip_quoted_heredoc_bodies).
+    command = _strip_quoted_heredoc_bodies(command)
     for segment in _SEGMENT_SPLIT_RE.split(command):
         if segment.strip() and _segment_has_memory_write(segment):
             return True

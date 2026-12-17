@@ -303,3 +303,82 @@ def test_mirror_lookalike_dir_not_exempt() -> None:
     smuggle a write into a real memory tree past every deny (adversarial review 2026-09-29)."""
     cmd = "cp /tmp/x-ai-maestro-janitor-memory/evil.md .claude/project/memory/evil.md"
     _assert_deny(_bash(cmd), cmd)
+
+
+
+# janitor#418 — quoted-heredoc bodies are data, not shell. The redirect sign is built with
+# chr(62) so this test source never carries a literal redirect-into-memory sequence that the
+# (older, installed) guard would deny on the very command that writes this file.
+GT = chr(62)
+MEM_PAGE = ".claude/project/memory/p.md"
+
+
+@pytest.mark.parametrize("opener", ["<<'EOF'", '<<"EOF"', "<<\\EOF", "<<-'EOF'"])
+def test_quoted_heredoc_body_arrow_text_is_not_a_redirect(opener: str) -> None:
+    """The reported case: a triage note piped into `fastedit create` for an ordinary file,
+    its body holding an ASCII arrow then a memory-looking word, was read as a redirect into a
+    memory tree. Every quoted-delimiter spelling must be stripped before the segment split."""
+    cmd = f"fastedit create notes/triage.md {opener}\nslow -{GT} memory/io-bound note\nEOF"
+    _assert_allow(_bash(cmd), cmd)
+
+
+def test_quoted_heredoc_body_with_a_full_redirect_line_is_not_denied() -> None:
+    cmd = f"cat {GT} notes/x.md <<'EOF'\nexample: echo x {GT} {MEM_PAGE}\nEOF"
+    _assert_allow(_bash(cmd), cmd)
+
+
+def test_two_quoted_heredocs_on_one_line_are_both_stripped() -> None:
+    cmd = f"cmd <<'A' <<'B'\nfirst {GT} memory/a\nA\nsecond {GT} memory/b\nB"
+    _assert_allow(_bash(cmd), cmd)
+
+
+def test_the_opener_line_redirect_into_memory_is_still_denied() -> None:
+    """The opener line is NOT stripped: a quoted heredoc whose own redirect writes a page
+    must still deny, and a write after the terminator is a separate, scanned segment."""
+    cmd = f"cat <<'EOF' {GT} {MEM_PAGE}\nbody\nEOF"
+    _assert_deny(_bash(cmd), cmd)
+    cmd2 = f"cat <<'EOF' {GT} /tmp/n.md\nbody\nEOF\nrm {MEM_PAGE}"
+    _assert_deny(_bash(cmd2), cmd2)
+
+
+def test_unquoted_heredoc_is_not_stripped() -> None:
+    """An UNQUOTED heredoc body can carry expansions that run, so it stays in the scan; its
+    own redirect into a page denies too."""
+    cmd = f"cat <<EOF {GT} {MEM_PAGE}\nbody\nEOF"
+    _assert_deny(_bash(cmd), cmd)
+    cmd2 = f"cat <<EOF\nx {GT} {MEM_PAGE}\nEOF"
+    _assert_deny(_bash(cmd2), cmd2)
+
+
+@pytest.mark.parametrize("head", ["bash", "sh", "python3", "/usr/bin/env python3.12", "zsh"])
+def test_a_quoted_heredoc_fed_to_a_shell_or_interpreter_stays_scanned(head: str) -> None:
+    """`bash <<'EOF'` EXECUTES its body, so a write in it is a real write."""
+    cmd = f"{head} <<'EOF'\necho x {GT} {MEM_PAGE}\nEOF"
+    _assert_deny(_bash(cmd), cmd)
+    cmd2 = f"cat <<'EOF' | bash\necho x {GT} {MEM_PAGE}\nEOF"
+    _assert_deny(_bash(cmd2), cmd2)
+
+
+def test_a_here_string_is_not_a_heredoc_opener() -> None:
+    """`<<<'x'` is a here-string with no body: the lines after it are real commands."""
+    cmd = f"cat <<<'x'\necho y {GT} {MEM_PAGE}"
+    _assert_deny(_bash(cmd), cmd)
+
+
+def test_an_opener_inside_a_quoted_argument_hides_nothing() -> None:
+    """`echo "<<EOF-quoted>"` is a string, not a heredoc: the write on the next line is real."""
+    cmd = f"echo \"x <<\x27X\x27\"\necho y {GT} {MEM_PAGE}\nX"
+    _assert_deny(_bash(cmd), cmd)
+
+
+@pytest.mark.parametrize("head", ["bun", "deno", "lua", "tsx"])
+def test_more_interpreters_keep_their_heredoc_body(head: str) -> None:
+    cmd = f"{head} <<\x27EOF\x27\necho x {GT} {MEM_PAGE}\nEOF"
+    _assert_deny(_bash(cmd), cmd)
+
+
+def test_an_apostrophe_in_a_double_quoted_argument_before_the_opener_still_strips() -> None:
+    """The quote tracker keeps one state per quote type: the apostrophe inside double quotes
+    is a literal, so the opener after it is real and its body (arrow + memory word) is data."""
+    cmd = f"fastedit create n.md --title \"Bob\x27s note\" <<\x27EOF\x27\nslow -{GT} memory/io\nEOF"
+    _assert_allow(_bash(cmd), cmd)
