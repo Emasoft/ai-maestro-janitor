@@ -4,7 +4,7 @@ title: Staged secret scan accepts lines a merge parent already holds (GitHub iss
 column: testing
 status: tasked
 created: 2026-12-13T00:59:07+0100
-updated: 2026-12-17T12:39:56+0100
+updated: 2026-12-17T16:04:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,7 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-13T00:59:07+0100
-implementation-commits: [3ba4ad813]
+implementation-commits: [3ba4ad813, 492d4ce02]
 ---
 
 # Staged secret scan accepts lines a merge parent already holds (GitHub issue 430)
@@ -31,3 +31,4 @@ GitHub issue 430: a merge commit was refused by the staged secret scan for lines
 ## Verification
 
 2026-12-17: mutation check ran on the live tree via a worker: with merge_parents replaced by () in scan_index, test_flagged_line_held_only_by_the_merged_in_parent_is_not_reported failed (1 failed, 3 passed); after restore the file is byte-identical to the saved original, git diff --stat is empty and 4 passed. Scope: this shows test (a) detects removal of the merge-parent use; octopus-merge and corrupted-blob paths are covered only by their own tests (c, d). Open: two UBS warnings, subprocess.run without timeout at lines 54 and 65 of tests/test_staged_secret_scan_merge.py. Next mutation checks run on a copy, and the worker re-reads load before its test run.
+2026-12-17 decision (stricter variant adopted, shield must not weaken): a merge parent counts only when it is reachable from a remote-tracking ref (git for-each-ref --contains over refs/remotes); local tags do not count. Cause found by tests/test_staged_secret_scan.py::test_merge_that_brings_a_new_secret_is_blocked_by_the_real_hook, which 3ba4ad813 broke by exempting a never-gated local parent. Fix commit 492d4ce02 (auto-committed): merge test file 6 passed, scan test file 32 passed. Unpublished and tag-only parents are still reported; merging origin/main into a feature branch stays exempt. The UBS subprocess timeouts at the two test lines are fixed in the same commit. Still open: scan_range of a finished merge commit reads the first parent only (TRDD-PA4MNRQR), so keep #430 open.
