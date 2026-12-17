@@ -103,7 +103,7 @@ def test_a_ledger_to_card_card_lands_in_the_local_root_not_the_tracked_design(pr
     for i in range(3):
         findings_ledger.record(sev="LOW", code="ADVISORY-STALE-STASH", src="stale-stash", msg=f"occurrence {i}", ref="-", now=end - 7200 + i * 3600)
     assert mod.main() == 0
-    assert "/janitor-support-open-ticket TRDD-" in capsys.readouterr().out
+    assert capsys.readouterr().out == "", "no approval line any more (TRDD-PMCQ2765)"
     local = sorted((project / ".claude" / "local" / "design" / "proposals").glob("TRDD-*.md"))
     assert len(local) == 1
     assert not (project / "design" / "proposals").exists() or list((project / "design" / "proposals").glob("TRDD-*.md")) == []

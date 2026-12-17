@@ -94,19 +94,24 @@ def _run(repo: tuple[Path, Path], overrides: dict[str, str] | None = None) -> su
     return subprocess.run([str(_DETECTOR)], env=env, capture_output=True, text=True, timeout=60)
 
 
-def test_fires_when_unprotected(tmp_path: Path) -> None:
-    """No ruleset + 404 classic protection → the BRPROT-001 finding, with the approval command.
+def _open_proposals(project_dir: Path) -> list[str]:
+    """The texts of the OPEN proposal TRDDs (a withdrawn card stays in proposals/ as `column: refused`)."""
+    texts = [p.read_text(encoding="utf-8") for p in sorted((project_dir / "design" / "proposals").glob("TRDD-*.md"))]
+    return [t for t in texts if "column: refused" not in t]
 
-    Since TRDD-CGYMUKO6 the line is not a bare nag: this is the USER's repo, so the janitor may only
-    PROPOSE. It authors a proposal TRDD and hands back the one command that authorizes the fix — a
-    finding whose remedy the reader has to go and look up is a finding that gets skipped.
+
+def test_fires_when_unprotected(tmp_path: Path) -> None:
+    """No ruleset + 404 classic protection → ONE BRPROT-001 proposal TRDD and no printed line.
+
+    Owner order 2026-12-17 (TRDD-PMCQ2765): this is the USER's repo, so the janitor only PROPOSES, but the janitor
+    daemon approves and works the proposal itself, so nobody is told the approval command.
     """
     r = _run(_make_repo(tmp_path))
     assert r.returncode == 0, r.stderr
-    assert "BRPROT-001" in r.stdout, r.stderr
-    assert "unprotected" in r.stdout
-    assert "o/r" in r.stdout
-    assert "/janitor-support-open-ticket TRDD-" in r.stdout
+    assert r.stdout == "", f"no printed line any more (TRDD-PMCQ2765); got: {r.stdout!r}"
+    (text,) = _open_proposals(tmp_path)
+    assert "BRPROT-001" in text, r.stderr
+    assert "o/r" in text
 
 
 def test_silent_when_ruleset_protected(tmp_path: Path) -> None:
@@ -175,7 +180,7 @@ def test_inactive_ruleset_still_nags(tmp_path: Path) -> None:
         {"GH_RULESETS_BODY": json.dumps([{"id": 1, "target": "branch", "enforcement": "evaluate"}])},
     )
     assert r.returncode == 0, r.stderr
-    assert "BRPROT-001" in r.stdout, r.stderr
+    assert any("BRPROT-001" in t for t in _open_proposals(tmp_path)), r.stderr
 
 
 def test_empty_permission_surfaces(tmp_path: Path) -> None:
@@ -187,7 +192,7 @@ def test_empty_permission_surfaces(tmp_path: Path) -> None:
         )},
     )
     assert r.returncode == 0, r.stderr
-    assert "BRPROT-001" in r.stdout, r.stderr
+    assert any("BRPROT-001" in t for t in _open_proposals(tmp_path)), r.stderr
 
 
 def test_dedupe_then_rearm(tmp_path: Path) -> None:
@@ -207,7 +212,7 @@ def test_dedupe_then_rearm(tmp_path: Path) -> None:
     # (the `[run_subprocess]` / `⟦branch_protection_lib⟧` trace) captured but never shown
     # (TRDD-PJD6XV66 review, 2026-09-08 — 2 of the 7 failures in the 39-min gate were in this file).
     first = _run(repo)
-    assert "BRPROT-001" in first.stdout, first.stderr                # first: fires
+    assert first.stdout == "", first.stderr                       # first: a proposal, no printed line (TRDD-PMCQ2765)
     assert len(list(proposals.glob("TRDD-*.md"))) == 1
     assert _run(repo).stdout == ""                              # second: already proposed → quiet
     assert len(list(proposals.glob("TRDD-*.md"))) == 1, "a recurring finding must not stack proposals"
@@ -222,7 +227,7 @@ def test_dedupe_then_rearm(tmp_path: Path) -> None:
     assert not (project_dir / "design" / "refused").exists()
 
     again = _run(repo)
-    assert "BRPROT-001" in again.stdout, again.stderr                # regression: re-alerts
+    assert again.stdout == "", again.stderr                          # regression: a new proposal, still no printed line
     assert len(list(proposals.glob("TRDD-*.md"))) == 2, "a NEW proposal beside the withdrawn card"
 
 
@@ -235,21 +240,18 @@ def test_disabled_env_silent(tmp_path: Path) -> None:
 
 # ---- TRDD-157OH2D7: fix-skill hint + linear-history detection --------------
 
-def test_unprotected_line_carries_BOTH_remedies(tmp_path: Path) -> None:
-    """The line offers the two remedies that answer different questions — "handle it for me" (approve
-    the proposal; an agent does it at the next slot) and "show me what you'd change first"
-    (/janitor-github-config-fix, plan-first). It DROPS the old 'will not change repo settings'
-    anti-suggestion (the root cause the user reported)."""
+def test_unprotected_finding_is_a_proposal_and_prints_nothing(tmp_path: Path) -> None:
+    """Owner order 2026-12-17 (TRDD-PMCQ2765): the janitor daemon approves and works the proposal itself, so the
+    heartbeat carries no line at all — neither the approval command nor the old plan-first pointer."""
     r = _run(_make_repo(tmp_path))
-    assert "BRPROT-001" in r.stdout, r.stderr
-    assert "/janitor-support-open-ticket TRDD-" in r.stdout
-    assert "/janitor-github-config-fix" in r.stdout
-    assert "will not change repo settings" not in r.stdout
+    assert r.stdout == "", f"no printed line any more; got: {r.stdout!r}"
+    (text,) = _open_proposals(tmp_path)
+    assert "BRPROT-001" in text, r.stderr
 
 
 def test_linear_history_line_fires_on_protected_repo(tmp_path: Path) -> None:
-    """A PROTECTED repo whose active branch ruleset carries required_linear_history → a
-    distinct LINEAR HISTORY line (blocks merges) + the fix pointer, and NO UNPROTECTED nag."""
+    """A PROTECTED repo whose active branch ruleset carries required_linear_history → ONE BRPROT-002
+    proposal (blocks merges) for the daemon, no printed line, and NO UNPROTECTED proposal."""
     r = _run(
         _make_repo(tmp_path),
         {
@@ -264,10 +266,10 @@ def test_linear_history_line_fires_on_protected_repo(tmp_path: Path) -> None:
         },
     )
     assert r.returncode == 0, r.stderr
-    assert "BRPROT-002" in r.stdout, r.stderr
-    assert "LINEAR HISTORY" in r.stdout
-    assert "/janitor-github-config-fix" in r.stdout
-    assert "BRPROT-001" not in r.stdout  # it IS protected — only the linear-history problem
+    assert r.stdout == "", f"no printed line any more (TRDD-PMCQ2765); got: {r.stdout!r}"
+    (text,) = _open_proposals(tmp_path)
+    assert "BRPROT-002" in text, r.stderr
+    assert "BRPROT-001" not in text  # it IS protected — only the linear-history problem
 
 
 def test_linear_history_line_falsified_without_the_rule(tmp_path: Path) -> None:

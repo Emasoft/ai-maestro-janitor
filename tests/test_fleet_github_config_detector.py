@@ -210,15 +210,16 @@ def _proposals(tmp_path: Path) -> list[Path]:
 
 def test_proposes_a_fix_when_THIS_repo_is_the_drifted_one(tmp_path: Path) -> None:
     """The fleet line only NOTIFIES. For the repo we are actually standing in, the janitor also
-    proposes the fix and hands back the one command that authorizes it."""
+    proposes the fix; the daemon approves it itself, so no approval command is printed (TRDD-PMCQ2765)."""
     _with_origin(tmp_path, "o/a")
 
     r = _run(tmp_path, [{"slug": "o/a", "code": "UNPROTECTED", "detail": "d"}])
 
-    assert "GHCFG-001" in r.stdout
-    assert "/janitor-support-open-ticket TRDD-" in r.stdout
+    assert "GitHub-config drift" in r.stdout
+    assert "/janitor-support-open-ticket" not in r.stdout, "the approval line is gone (TRDD-PMCQ2765)"
     assert len(_proposals(tmp_path)) == 1
-
+    (card,) = _proposals(tmp_path)
+    assert "GHCFG-001" in card.read_text(encoding="utf-8"), "the proposal must carry the finding code"
 
 def test_NEVER_writes_a_proposal_OR_a_line_about_ANOTHER_repo(tmp_path: Path) -> None:
     """The load-bearing boundary, TIGHTENED by the user directive (2026-07-17): another
@@ -239,7 +240,7 @@ def test_a_repo_fixed_while_the_fleet_is_still_dirty_has_its_proposal_WITHDRAWN(
     """The clear path that the fleet-is-clean check alone would miss: our repo gets fixed while some
     OTHER repo is still broken. Without this, the stale proposal sits on our board forever."""
     _with_origin(tmp_path, "o/mine")
-    assert "GHCFG-001" in _run(tmp_path, [{"slug": "o/mine", "code": "UNPROTECTED", "detail": "d"}]).stdout
+    assert "GitHub-config drift" in _run(tmp_path, [{"slug": "o/mine", "code": "UNPROTECTED", "detail": "d"}]).stdout
     assert len(_proposals(tmp_path)) == 1
 
     _run(tmp_path, [{"slug": "o/other", "code": "UNPROTECTED", "detail": "d"}])
@@ -353,7 +354,7 @@ def test_no_pr_review_is_raised_even_when_the_repos_own_prrd_says_false(tmp_path
     _prrd(tmp_path, "false")
     r = _run(tmp_path, [], age_s=3600, server=[{"slug": "o/proj", **_NO_PR}])
     assert r.returncode == 0, r.stderr
-    assert "GHCFG-001" in r.stdout
+    assert "no required PR review" in r.stdout
     assert len(_proposals(tmp_path)) == 1
 
 def test_no_pr_review_is_still_raised_when_the_repos_own_prrd_says_true(tmp_path: Path) -> None:
@@ -362,7 +363,7 @@ def test_no_pr_review_is_still_raised_when_the_repos_own_prrd_says_true(tmp_path
     _prrd(tmp_path, "true")
     r = _run(tmp_path, [], age_s=3600, server=[{"slug": "o/proj", **_NO_PR}])
     assert "NO_PR_REVIEW" in r.stdout or "no required PR review" in r.stdout
-    assert "GHCFG-001" in r.stdout
+    assert "no required PR review" in r.stdout
     assert len(_proposals(tmp_path)) == 1
 
 
@@ -403,7 +404,7 @@ def test_other_repos_never_print_and_nothing_is_dropped_now_that_a_pr_is_always_
         tmp_path, [], age_s=3600,
         server=[{"slug": "o/proj", **_NO_PR}, {"slug": "o/elsewhere", **_NO_PR}],
     )
-    assert "GHCFG-001" in r.stdout
+    assert "no required PR review" in r.stdout
     assert "elsewhere" not in r.stdout + r.stderr
     log_file = tmp_path / "proj" / ".janitor" / "logs" / "fleet-github-config.log"
     log = log_file.read_text(encoding="utf-8") if log_file.exists() else ""

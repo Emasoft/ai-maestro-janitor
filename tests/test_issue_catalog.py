@@ -217,17 +217,17 @@ def test_the_same_defect_in_two_places_is_two_findings(project: Path) -> None:
     assert len(_proposals(project)) == 2
 
 
-def test_a_project_finding_proposes_once_but_KEEPS_REMINDING(project: Path) -> None:
-    """The asymmetry the user asked for. ONE proposal — 288 fires a day must not write 288 TRDDs. But
-    the RECOMMENDATION repeats, because nothing is fixed until someone runs the command, and a reminder
-    that stops after one line is a finding silently dropped (that line may have landed in a compaction).
+def test_a_project_finding_proposes_once_and_NEVER_prints_a_reminder(project: Path) -> None:
+    """ONE proposal — 288 fires a day must not write 288 TRDDs — and no printed line on any raise. Nobody is asked
+    to approve it: the janitor daemon approves and works it itself (owner order 2026-12-17, TRDD-PMCQ2765).
     """
     first = issue_catalog.raise_issue("WFSEC-001", where="ci.yml:42", now=NOW)
     again = issue_catalog.raise_issue("WFSEC-001", where="ci.yml:42", now=NOW + 300)
     assert len(_proposals(project)) == 1, "a recurring finding must not author a second proposal"
     assert again.trdd == first.trdd
     assert first.first_seen and not again.first_seen
-    assert again.command in again.line, "the janitor must keep recommending until it is approved"
+    assert not first.line and not again.line, "no approval line is printed any more"
+    assert again.command, "the command is still returned, for the daemon and the ticket CLI"
 
 
 def test_the_reminder_STOPS_once_the_fix_is_approved(project: Path) -> None:

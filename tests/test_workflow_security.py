@@ -272,19 +272,19 @@ def _proposals(project_dir: Path) -> list[Path]:
     ]
 
 
-def test_a_finding_proposes_a_fix_with_the_approval_command(tmp_path: Path) -> None:
-    """These are the USER's workflows, so the janitor may only offer. It authors a proposal TRDD and
-    hands back the one command that authorizes an agent to fix it — a finding whose remedy the reader
-    has to go and look up is a finding that gets skipped."""
+def test_a_finding_proposes_a_fix_and_prints_nothing(tmp_path: Path) -> None:
+    """These are the USER's workflows, so the janitor only proposes: it authors a proposal TRDD for the janitor
+    daemon, which approves and works it itself (owner order 2026-12-17, TRDD-PMCQ2765). The heartbeat carries no
+    approval command and no finding line."""
     _write_wf(tmp_path, "vuln.yml", VULN_WF)
 
     r = _run(tmp_path)
 
-    assert "WFSEC-001" in r.stdout
-    assert "/janitor-support-open-ticket TRDD-" in r.stdout
+    assert "/janitor-support-open-ticket" not in r.stdout, f"the approval line is gone (TRDD-PMCQ2765); got: {r.stdout!r}"
     props = _proposals(tmp_path)
     assert len(props) == 1
     body = props[0].read_text(encoding="utf-8")
+    assert "WFSEC-001" in body, "the proposal TRDD must carry the finding code"
     assert "shell-injection-expr" in body, "the ticket must name the exact rule and line to fix"
     assert "column: proposal" in body, "NOT authorized to execute until someone approves"
 
@@ -298,7 +298,7 @@ def test_many_findings_of_one_CLASS_are_ONE_proposal(tmp_path: Path) -> None:
 
     r = _run(tmp_path)
 
-    assert r.stdout.count("/janitor-support-open-ticket") == 1
+    assert "/janitor-support-open-ticket" not in r.stdout, f"the approval line is gone (TRDD-PMCQ2765); got: {r.stdout!r}"
     assert len(_proposals(tmp_path)) == 1
 
 
@@ -306,7 +306,7 @@ def test_a_fixed_workflow_WITHDRAWS_its_proposal(tmp_path: Path) -> None:
     """Fixed by hand → the proposal must leave the board. A design board carrying vulnerabilities that
     no longer exist teaches its reader to stop trusting the board."""
     _write_wf(tmp_path, "vuln.yml", VULN_WF)
-    assert "WFSEC-001" in _run(tmp_path).stdout
+    assert "[workflow-security]" in _run(tmp_path).stdout
     assert len(_proposals(tmp_path)) == 1
 
     _write_wf(tmp_path, "vuln.yml", SAFE_WF)  # the user fixed it themselves

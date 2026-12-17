@@ -79,13 +79,13 @@ def _proposals(project: Path) -> list[Path]:
 
 
 def test_a_repeating_project_finding_opens_exactly_one_proposal(project: Path) -> None:
-    """3 entries of one (code, src) -> ONE proposal TRDD with the approve command; a second fire adds none."""
+    """3 entries of one (code, src) -> ONE proposal TRDD and no printed line; a second fire adds none."""
     _seed("ADVISORY-STALE-STASH", "stale-stash")
     out = _run(project)
-    assert "/janitor-support-open-ticket TRDD-" in out
+    assert out == "", "no approval line any more (TRDD-PMCQ2765)"
     assert len(_proposals(project)) == 1
     assert tickets.load_all() == [], "a PROJECT finding must not open a ticket"
-    assert _run(project) == "", "an open proposal is left to the hourly ticket-dispatch reminder"
+    assert _run(project) == "", "an open proposal stays silent: the daemon approves it itself (TRDD-PMCQ2765)"
     assert len(_proposals(project)) == 1
 
 
@@ -135,7 +135,7 @@ def test_two_close_entries_do_not_repeat_but_two_an_hour_apart_do(project: Path)
     _seed("ADVISORY-DIRTY-TREE", "dirty-tree", n=2, span=60)
     assert _run(project) == "" and _proposals(project) == []
     _seed("ADVISORY-REPO-STATE", "repo-state", n=2, span=3600)
-    assert "TRDD-" in _run(project) and len(_proposals(project)) == 1
+    assert _run(project) == "" and len(_proposals(project)) == 1
 
 
 def test_rows_of_one_sweep_sharing_a_ts_are_one_observation_not_a_recurrence(project: Path) -> None:
@@ -231,7 +231,7 @@ def test_a_janitor_withdrawn_proposal_has_a_nonzero_floor_that_blocks_old_entrie
     assert card.column == "refused" and card.withdrawn and card.updated > 0
     assert _run(project) == "", "the old entries pre-date the withdrawal"
     _seed("ADVISORY-STALE-STASH", "stale-stash", end=int(time.time()) + 7300)
-    assert "TRDD-" in _run(project)
+    assert _run(project) == "", "a new entry after the withdrawal opens a proposal and prints nothing (TRDD-PMCQ2765)"
     assert len(_proposals(project)) == 2
 
 

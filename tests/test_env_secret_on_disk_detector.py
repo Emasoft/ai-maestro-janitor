@@ -67,7 +67,7 @@ def test_planted_value_is_reported_by_name_once_and_never_printed_or_stored(tmp_
     first = _run(tmp_path, project, value)
     assert first.returncode == 0, first.stderr
     assert value not in first.stdout and value not in first.stderr
-    assert first.stdout.count("CRED-002") == 2 and f"value of {_NAME}" in first.stdout
+    assert first.stdout.count("[env-secret-on-disk] URGENT") == 2 and f"value of {_NAME}" in first.stdout
     assert "reports_dev/dump.txt, line 1 (untracked and ignored)" in first.stdout
     assert "notes.txt, line 1 (untracked)" in first.stdout
     assert "Rotating the secret is YOUR decision" in first.stdout
@@ -82,7 +82,7 @@ def test_a_cleaned_file_withdraws_its_finding(tmp_path: Path) -> None:
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {value}\n")
-    assert "CRED-002" in _run(tmp_path, project, value).stdout
+    assert "[env-secret-on-disk] URGENT" in _run(tmp_path, project, value).stdout
     cursor = project / ".janitor" / "state" / "env-secret-on-disk.cursor.json"
     assert list(json.loads(cursor.read_text())["flagged"]) == [str(target)]  # TRDD-ZFD3KBM3: an object path -> fingerprints, no longer a list of paths
     target.write_text("cleaned\n")
@@ -186,7 +186,7 @@ def test_more_leaking_files_than_the_cap_are_all_reported_over_the_passes(tmp_pa
         os.utime(target, (5000.0 - i, 5000.0 - i))
     raised = 0
     for _ in range(4):
-        raised += _run(tmp_path, project, value).stdout.count("CRED-002")
+        raised += _run(tmp_path, project, value).stdout.count("[env-secret-on-disk] URGENT")
     assert raised == 9
 
 
@@ -229,7 +229,7 @@ def test_a_file_named_after_the_value_is_reported_by_folder_and_the_value_is_sto
     (project / "reports_dev" / f"cache-{value}.json").write_text("{}\n")
     out = _run(tmp_path, project, value)
     assert value not in out.stdout and value not in out.stderr
-    assert "CRED-002" in out.stdout and f"value of {_NAME}" in out.stdout and "reports_dev" in out.stdout
+    assert "[env-secret-on-disk] URGENT" in out.stdout and f"value of {_NAME}" in out.stdout and "reports_dev" in out.stdout
     assert _files_holding(tmp_path, value, set()) == []
 
 
@@ -287,7 +287,7 @@ def test_an_old_state_file_keeps_flagged_and_drops_the_cursor(tmp_path: Path) ->
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {value}\n")
-    assert "CRED-002" in _run(tmp_path, project, value).stdout
+    assert "[env-secret-on-disk] URGENT" in _run(tmp_path, project, value).stdout
     target.write_text("cleaned\n")
     state_file = project / ".janitor" / "state" / "env-secret-on-disk.cursor.json"
     state_file.write_text(json.dumps({
@@ -323,7 +323,7 @@ def _flag_then_force_a_reread(tmp_path: Path, project: Path, value: str, retries
     failed reads already saved against it when given. `body` replaces the default one-line content (the value must stay in it)."""
     target = project / "reports_dev" / "dump.txt"
     target.write_text(body if body is not None else f"leak {value}\n")
-    assert "CRED-002" in _run(tmp_path, project, value).stdout
+    assert "[env-secret-on-disk] URGENT" in _run(tmp_path, project, value).stdout
     state = _cursor(project)
     assert list(state["flagged"]) == [str(target)]  # TRDD-ZFD3KBM3: "flagged" is an object path -> fingerprints now, no longer a list of paths
     os.utime(target, (100.0, 100.0))
@@ -593,7 +593,7 @@ def test_a_finding_of_secret_a_stays_after_a_clean_pass_that_holds_only_secret_b
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     assert _cursor(project)["flagged"] == {str(target): [_fp(tmp_path, a)]}
     target.write_text("cleaned\n")
     _force_reread(project, target)
@@ -608,7 +608,7 @@ def test_a_finding_of_secret_a_is_withdrawn_by_a_clean_pass_that_holds_a_and_b(t
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     target.write_text("cleaned\n")
     _force_reread(project, target)
     _run_env(tmp_path, project, {_NAME: a, _NAME_B: b})
@@ -622,7 +622,7 @@ def test_a_clean_pass_drops_only_the_fingerprints_of_the_secrets_it_holds(tmp_pa
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {a} and {b}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a, _NAME_B: b}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a, _NAME_B: b}).stdout
     assert _cursor(project)["flagged"] == {str(target): sorted([_fp(tmp_path, a), _fp(tmp_path, b)])}
     target.write_text("cleaned\n")
     _force_reread(project, target)
@@ -637,7 +637,7 @@ def test_an_old_bare_path_entry_is_never_withdrawn_by_a_clean_read(tmp_path: Pat
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     target.write_text("cleaned\n")
     _force_reread(project, target, flagged=[str(target)])
     _run_env(tmp_path, project, {_NAME: a})
@@ -661,7 +661,7 @@ def test_a_flagged_file_deleted_with_no_trash_copy_is_withdrawn(tmp_path: Path) 
     project = _project(tmp_path)
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     target.unlink()
     _run_env(tmp_path, project, {_NAME: a})
     assert _cursor(project)["flagged"] == {}
@@ -675,7 +675,7 @@ def test_a_flagged_file_moved_to_the_trash_keeps_its_finding_until_the_copy_is_g
     (project / ".gitignore").write_text("reports_dev/\n.janitor/\n.trashcan/\n")  # the copy is then reached by the trash tier only, which skips an unsettled batch
     target = project / "reports_dev" / "dump.txt"
     target.write_text(f"leak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     batch = project / ".trashcan" / time.strftime("%Y%m%d_%H%M%S%z")
     (batch / "reports_dev").mkdir(parents=True)
     os.replace(target, batch / "reports_dev" / "dump.txt")
@@ -695,7 +695,7 @@ def test_a_file_cut_by_the_hard_bound_gains_the_fingerprint_of_a_new_secret_and_
     target = project / "reports_dev" / "dump.txt"
     # B first (inside the first 64-byte chunk, before the cut), then 200 chunks of padding, then A at the END: pass 1 holds only A and reads the whole file.
     target.write_text(f"{b}\n" + "x" * (64 * 200) + f"\nleak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     _force_reread(project, target)
     _cut_pass(tmp_path, project, a, also={_NAME_B: b})
     log = (project / ".janitor" / "logs" / "env-secret-on-disk.log").read_text().splitlines()
@@ -711,7 +711,7 @@ def test_a_flagged_file_in_a_folder_named_with_leading_dots_is_inside_the_projec
     target = project / "..cache" / "dump.txt"
     target.parent.mkdir()
     target.write_text(f"leak {a}\n")
-    assert "CRED-002" in _run_env(tmp_path, project, {_NAME: a}).stdout
+    assert "[env-secret-on-disk] URGENT" in _run_env(tmp_path, project, {_NAME: a}).stdout
     assert list(_cursor(project)["flagged"]) == [str(target)]
     batch = project / ".trashcan" / time.strftime("%Y%m%d_%H%M%S%z")
     (batch / "..cache").mkdir(parents=True)
