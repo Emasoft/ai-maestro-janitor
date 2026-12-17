@@ -178,7 +178,8 @@ def tracked(directory: Path, timeout_s: float) -> bool:
     env["GIT_OPTIONAL_LOCKS"] = "0"
 
     def git(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([exe("git", env), "-C", str(directory), *args], capture_output=True, text=True, timeout=timeout_s, check=False, env=env)
+        # janitor#245: read-only git must not take index.lock
+        return subprocess.run([exe("git", env), "-C", str(directory), *args], capture_output=True, text=True, timeout=timeout_s, check=False, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0"})
 
     # WHY the work-tree check first: inside a .git folder (the default hooks folder) git is not in any work
     # tree and `ls-files -- .` lists the WHOLE index, which would read as tracked hooks.
