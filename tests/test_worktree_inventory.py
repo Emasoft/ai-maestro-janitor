@@ -61,6 +61,17 @@ def _git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(var, val)
 
 
+@pytest.fixture(autouse=True)
+def _pin_state_to_this_files_copy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # WHY: other test files do `del sys.modules["state"]` and reimport (conftest._live_state_modules
+    # documents it), so this file's module-level `state` can be a STALE copy. The detector loaded by
+    # `_load_detector()` runs its own `import state` against sys.modules; if that differs from the copy
+    # this file patches, `state.project_root` is never patched, the detector resolves the conftest
+    # scratch project (not a git repo), `main_checkout` is None and `main()` returns 0 silently.
+    # That was the suite-only failure of publish run 7 and 8. Pinning sys.modules fixes the order dependence.
+    monkeypatch.setitem(sys.modules, "state", state)
+
+
 @pytest.fixture
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     """A repo on `main` with one linked worktree per class; HOME/Code is a symlink to the real Code."""
