@@ -4,7 +4,7 @@ title: Janitor solves every ticket and proposal itself with background agents an
 column: todo
 status: tasked
 created: 2026-12-17T19:57:04+0100
-updated: 2026-12-17T21:44:18+0100
+updated: 2026-12-17T22:02:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -48,3 +48,6 @@ Audit report: reports_dev/autonomy-audit/report.md (pending). Mods-expert design
 - Auto-approval kinds: only code-defect and dependency-advisory. Never auto-approved: leaked-credential, branch-protection, security-workflow, github-config, ledger-finding-project. Opt-in marker per project: .janitor/state/auto-approve.on, absent by default; it is created for this project once the release is installed.
 - Open until built: the pre-commit gate hook still asks the main agent to spawn the repair agent (audit rows 6, 7); the security agent, gitignore-fix, github-config-fix and reload skills still ask the user (rows 16 to 19); the nudge covers only dev and todo cards and ignores open issues (audit section C); no merge consumer for janitor job branches and no consumer of NEEDS-TRDD lines was found in the repo (rows 21, 23); proposals of the excluded kinds have no machine verdict yet and need one (park with the reason); a daemon move of a tracked proposal card dirties the tree, so the move must be committed by a step the janitor controls.
 - Evidence: reports_dev/autonomy-audit/report.md and reports_dev/mods-expert/janitor-mod-design.md.
+- Open risk, provenance: the auto-approve loop filters only on the ticket kind, so any card in design/proposals/ of an allowlisted kind is approved in an opted-in project. Planned check: require the ticket-origin field that propose() writes. Not built.
+- Open risk, worktree read: the ticket worktree is cut from HEAD, but approve() leaves the promoted card uncommitted in the main tree. The launch prompt names the project root, so the agent should read the card there. Untested.
+- Open risk, silent proposals: proposals of the excluded kinds and proposals in projects without the marker print nothing now. Worker 2 also changed detector tests to assert empty output for branch protection, workflow security and GitHub config. Before shipping, check that the findings ledger still records those findings. Note: commit 6e77ada3a (auto-commit) changes the ticket-dispatch detector while the tests that assert it land in f9d8e55a5, so 6e77ada3a alone fails them on bisect.
