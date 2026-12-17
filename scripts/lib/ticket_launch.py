@@ -21,10 +21,18 @@ import bg_launch  # sibling in scripts/lib/
 import fleet_scan  # sibling in scripts/lib/
 import global_state  # sibling in scripts/lib/
 import state  # sibling in scripts/lib/
+import ticket_proposal  # sibling in scripts/lib/
 import tickets  # sibling in scripts/lib/
 
 _SCRATCH_MAX_AGE_S = 86400
 _BLOCKED_MAX_S = 6 * 3600
+
+# Owner order 2026-12-17 (TRDD-PMCQ2765): the janitor approves its own proposals, so no human or main agent has to. The
+# scope is bounded: only these kinds (a fix in the project's own code, made on a worktree branch the agent does not
+# merge), never a credential, branch-protection, workflow, GitHub-config or ledger proposal (those stay in
+# proposals/ untouched), and only in a project that opted in by creating this marker file in its state dir.
+AUTO_APPROVE_KINDS = ("code-defect", "dependency-advisory")
+AUTO_APPROVE_MARKER = "auto-approve.on"
 
 
 def _log(msg: str) -> None:
@@ -98,11 +106,35 @@ def _check_blocked(blocked: bool, now: int) -> None:
     elif now - since > _BLOCKED_MAX_S:
         raise RuntimeError(f"no launch was possible for {(now - since) // 3600} h: another session holds the slot or cannot be listed")
 
+
+def _auto_approve(root: Path, state_dir: Path, now: int) -> None:
+    """Approve at most ONE allowlisted proposal of the project at `root`, exactly as a manual approve does.
+
+    Owner order 2026-12-17 (TRDD-PMCQ2765): no janitor proposal waits on a human or on the main agent. It runs only
+    with the global knob on AND the project's own opt-in marker present. `approve()` moves the card in design/
+    (proposal -> planned) and so leaves that tree dirty: the daemon never commits it. Never raises: a fault here must
+    not stop the launch beat, so it is only logged."""
+    if not tickets.config("TICKETS_AUTO_APPROVE") or not (state_dir / AUTO_APPROVE_MARKER).is_file():
+        return
+    try:
+        for p in ticket_proposal.pending(str(root)):
+            if p.kind not in AUTO_APPROVE_KINDS:
+                continue  # left untouched in proposals/, and not even logged
+            ok, msg = ticket_proposal.approve(p.trdd, project_dir=str(root), now=now, state_dir=state_dir)
+            _log(f"{root}: auto-approved TRDD-{p.trdd}: {msg}" if ok else f"{root}: auto-approve of TRDD-{p.trdd} refused: {msg}")
+            if ok:
+                return
+    except Exception as exc:  # noqa: BLE001 - never raised into the daemon
+        _log(f"{root}: auto-approve failed: {exc}")
+
+
 def _launch_ticket(roots: list[Path], now: int, errors: list[Exception]) -> bool:
     """Launch the worst due ticket of the projects at `roots`; True if a session may have started."""
     due: list[tuple[tickets.Ticket, Path]] = []
     for root in roots:
         state_dir = root / ".janitor" / "state"
+        # Before the tickets-dir check: a project with a proposal and no ticket yet has no tickets dir (TRDD-PMCQ2765).
+        _auto_approve(root, state_dir, now)
         if not tickets.tickets_dir(state_dir).is_dir():
             continue
         try:

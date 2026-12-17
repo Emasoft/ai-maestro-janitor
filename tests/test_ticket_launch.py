@@ -26,6 +26,7 @@ import daemon  # noqa: E402
 import global_state  # noqa: E402
 import state  # noqa: E402
 import ticket_launch  # noqa: E402
+import ticket_proposal  # noqa: E402
 import tickets  # noqa: E402
 from exe_path import exe  # noqa: E402
 
@@ -420,3 +421,121 @@ def test_only_old_finished_scratch_folders_made_here_are_removed(env: Env) -> No
     for kept in (live, young, touched, foreign, worktree):
         assert kept.is_dir(), kept
     assert link.is_symlink() and (outside / "keep").exists()
+
+
+# --- the daemon approves its own bounded proposals (owner order 2026-12-17, TRDD-PMCQ2765) ---------------------------
+# Scope under test: only AUTO_APPROVE_KINDS, only in a project with the opt-in marker, only with the global knob on.
+
+
+def _propose(root: Path, kind: str, key: str, *, now: int) -> str:
+    out = ticket_proposal.propose(
+        kind=kind, title=f"finding {key}", detail="detail", severity="high", dedupe_key=key, origin="test", project_dir=str(root), now=now
+    )
+    assert out is not None
+    return out[0]
+
+
+def _opt_in(root: Path) -> None:
+    """The per-project opt-in: without this file nothing is approved, whatever the kind."""
+    (_sdir(root) / ticket_launch.AUTO_APPROVE_MARKER).write_text("")
+
+
+def _cards(root: Path, folder: str) -> list[str]:
+    d = root / "design" / folder
+    return sorted(p.name for p in d.glob("TRDD-*.md")) if d.is_dir() else []
+
+
+def test_approve_forwards_state_dir_to_open_ticket(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = env.project("p")
+    uid = _propose(root, "code-defect", "k1", now=env.now)
+    seen: list[Path | None] = []
+    real = tickets.open_ticket
+
+    def spy(**kw: Any) -> tuple[tickets.Ticket | None, str]:
+        seen.append(kw.get("state_dir"))
+        return real(**kw)
+
+    monkeypatch.setattr(tickets, "open_ticket", spy)
+    ok, msg = ticket_proposal.approve(uid, project_dir=str(root), now=env.now, state_dir=_sdir(root))
+    assert ok, msg
+    assert seen == [_sdir(root)]
+    assert len(tickets.load_all(_sdir(root))) == 1
+    assert tickets.load_all() == [], "the daemon's own store must not get the ticket"
+
+
+def test_auto_approve_approves_exactly_one_pending_proposal_per_call(env: Env) -> None:
+    root = env.project("p")
+    _opt_in(root)
+    ids = {_propose(root, "code-defect", "k1", now=env.now), _propose(root, "dependency-advisory", "k2", now=env.now)}
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    (t,) = tickets.load_all(_sdir(root))
+    assert t.status == tickets.OPEN and t.trdd in ids
+    assert len(_cards(root, "proposals")) == 1 and len(_cards(root, "tasks")) == 1
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    assert len(tickets.load_all(_sdir(root))) == 2 and _cards(root, "proposals") == []
+
+
+@pytest.mark.parametrize("value", ["0", "false"])
+def test_auto_approve_does_nothing_with_the_global_knob_off(env: Env, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_TICKETS_AUTO_APPROVE", value)
+    root = env.project("p")
+    _opt_in(root)
+    _propose(root, "code-defect", "k1", now=env.now)
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    assert tickets.load_all(_sdir(root)) == [] and len(_cards(root, "proposals")) == 1
+
+
+def test_auto_approve_does_nothing_without_the_project_marker(env: Env) -> None:
+    root = env.project("p")
+    _propose(root, "code-defect", "k1", now=env.now)
+    _propose(root, "dependency-advisory", "k2", now=env.now)
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    assert tickets.load_all(_sdir(root)) == []
+    assert len(_cards(root, "proposals")) == 2 and _cards(root, "tasks") == []
+
+
+@pytest.mark.parametrize("kind", ["leaked-credential", "branch-protection", "security-workflow", "github-config", "ledger-finding-project"])
+def test_a_kind_outside_the_allowlist_is_never_auto_approved(env: Env, kind: str) -> None:
+    root = env.project("p")
+    _opt_in(root)
+    _propose(root, kind, "k1", now=env.now)
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    assert tickets.load_all(_sdir(root)) == []
+    assert len(_cards(root, "proposals")) == 1 and _cards(root, "tasks") == []
+
+
+def test_a_disallowed_proposal_does_not_block_an_allowed_one(env: Env) -> None:
+    root = env.project("p")
+    _opt_in(root)
+    _propose(root, "leaked-credential", "k1", now=env.now)
+    _propose(root, "code-defect", "k2", now=env.now)
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    (t,) = tickets.load_all(_sdir(root))
+    assert t.kind == "code-defect"
+    assert len(_cards(root, "proposals")) == 1 and len(_cards(root, "tasks")) == 1
+
+
+def test_a_beat_auto_approves_then_launches_the_ticket(env: Env) -> None:
+    root = env.project("p")
+    _opt_in(root)
+    _propose(root, "code-defect", "k1", now=env.now)
+    env.beat(root)
+    (t,) = tickets.load_all(_sdir(root))
+    assert t.status == tickets.DISPATCHED
+    (run,) = env.launches()
+    assert t.id in run["argv"][-1]
+
+
+@pytest.mark.parametrize("broken", ["approve", "pending"])
+def test_a_fault_in_auto_approve_never_reaches_the_daemon(env: Env, monkeypatch: pytest.MonkeyPatch, broken: str) -> None:
+    root = env.project("p")
+    _opt_in(root)
+    _propose(root, "code-defect", "k1", now=env.now)
+
+    def boom(*args: Any, **kw: Any) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(ticket_proposal, broken, boom)
+    ticket_launch._auto_approve(root, _sdir(root), env.now)
+    env.beat(root)
+    assert env.launches() == [] and tickets.load_all(_sdir(root)) == []

@@ -1,9 +1,9 @@
-"""ticket-dispatch (TRDD-CGYMUKO6) — the reminder for PROJECT findings, and no ticket output (TRDD-JM1U649N).
+"""ticket-dispatch (TRDD-CGYMUKO6) — no reminder and no ticket output (TRDD-JM1U649N, TRDD-PMCQ2765).
 
-The reminder is the half that is easy to get wrong, and it was: a PROJECT finding produces a PROPOSAL
-and **no ticket at all**, so the scheduler's "no tickets → return" fast path silently swallowed every
-reminder for exactly the findings the janitor is forbidden to fix by itself. The first test here is
-that bug, written down so it cannot come back.
+Owner order 2026-12-17 (TRDD-PMCQ2765): the janitor daemon approves PROJECT proposals itself, so the detector
+no longer reminds a human or a main agent to approve anything and prints nothing at all. The first test here
+is that decision written down, so a reminder cannot come back: a PROJECT finding produces a PROPOSAL and no
+ticket, and the heartbeat stays silent about it.
 
 The detector is run as a SUBPROCESS on purpose: it resolves its state through `lru_cache`d paths, which are
 process-global. Testing it in-process would test a carefully-mocked shape, not the thing that runs on the
@@ -77,37 +77,39 @@ def _propose(project: Path, title: str, *, severity: str = "high", key: str = ""
     return out[0]
 
 
-def test_the_reminder_fires_even_with_an_EMPTY_ticket_queue(project: Path) -> None:
-    """THE regression. A PROJECT finding makes a proposal, not a ticket — so the queue is empty, and an
-    early `if not tickets: return` would make the janitor go silent about precisely the findings it may
-    not fix on its own. Nothing is fixed until someone runs the command, so the command must be said."""
+def test_a_PROJECT_proposal_prints_no_approval_reminder(project: Path) -> None:
+    """Owner order 2026-12-17 (TRDD-PMCQ2765): nobody — human or main agent — is asked to approve a proposal.
+    A PROJECT finding makes a proposal and no ticket, and the heartbeat says nothing about it: the janitor
+    daemon approves it itself. The proposal stays on the board for the daemon to pick up."""
     uid = _propose(project, "attacker-controlled expression in a run: block")
     assert tickets.load_all() == [], "a PROJECT finding must NOT create a ticket"
 
     out = _run(project)
 
-    assert f"/janitor-support-open-ticket TRDD-{uid}" in out
-    assert "await YOUR approval" in out
+    assert out == ""
+    (waiting,) = ticket_proposal.pending(str(project))
+    assert uid in waiting.trdd, "the proposal must stay on the board for the daemon"
 
 
-def test_the_reminder_is_rate_limited(project: Path) -> None:
-    """A standing finding is worth an hourly line, not one every 5 minutes: a nag that recurs 288 times
-    a day trains its reader to ignore it, which is how findings get lost."""
+def test_a_standing_proposal_is_never_reminded(project: Path) -> None:
+    """The old hourly "await YOUR approval" nag is gone: a standing proposal is silent on every fire, and the
+    cooldown stamp the old reminder kept is dropped."""
     _propose(project, "a workflow is vulnerable")
+    stamp = state.state_dir() / "ticket-remind-at.ts"
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text(str(NOW), encoding="utf-8")
 
-    assert "await YOUR approval" in _run(project)
-    assert _run(project) == "", "a second fire inside the cooldown must be silent"
+    assert _run(project) == ""
+    assert _run(project) == ""
+    assert not stamp.exists(), "the old reminder stamp must be deleted"
 
 
-def test_the_reminder_is_capped_and_counts_the_rest(project: Path) -> None:
-    """Bounded output: a repo with 30 findings must not put 30 lines into every session's context."""
+def test_many_proposals_print_nothing(project: Path) -> None:
+    """A repo with 5 findings puts no line at all into the session context: there is no reminder to cap."""
     for i in range(5):
         _propose(project, f"finding number {i}", key=f"k{i}")
 
-    out = _run(project)
-
-    assert out.count("/janitor-support-open-ticket") == 3
-    assert "…and 2 more" in out
+    assert _run(project) == ""
 
 
 
