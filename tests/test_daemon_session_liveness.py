@@ -825,6 +825,22 @@ def test_awaiting_user_unattended_esc_dismisses_and_records(tmp_path, monkeypatc
     assert any(e["code"] == "FLEET-AWAITING-DISMISS" for e in entries)
 
 
+def test_awaiting_dismiss_record_is_human_only_and_does_not_claim_a_verified_dismissal(tmp_path, monkeypatch) -> None:
+    """janitor#404: the row is marked actor=human (only the owner can act on it) and its text says the ESC was
+    sent and observed unverified, never that the prompt was dismissed."""
+    proj = tmp_path / "proj-esc-record"
+    fleet = [_inst("cron_dead", str(proj), {"tmux_pane": "%10"}, awaiting=True)]
+    _setup(monkeypatch, tmp_path, fleet)
+    monkeypatch.setattr(daemon.notify, "push", lambda **kw: "PUSHED")
+    monkeypatch.setattr(daemon.user_intent, "hid_idle_seconds", lambda **kw: 5000.0)
+    daemon.task_session_liveness()
+    ledger = proj / ".janitor" / "state" / "findings-ledger.ndjsonl"
+    entries = [json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()]
+    (row,) = [e for e in entries if e["code"] == "FLEET-AWAITING-DISMISS"]
+    assert row["actor"] == "human"
+    assert "observed unverified" in row["msg"] and "ESC-dismissed" not in row["msg"]
+
+
 # --- TRDD-WKTD5JTC: the retry-wedge ESC rung, exercised through the REAL daemon path ---
 
 def test_retry_wedged_trailing_enqueues_does_not_decline(tmp_path, monkeypatch) -> None:

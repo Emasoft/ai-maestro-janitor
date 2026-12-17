@@ -2299,8 +2299,8 @@ def task_session_liveness(fleet: list | None = None) -> None:
                         # only learn what was dismissed via the ledger (a stall would
                         # be worse, but a SILENT dismissal is worse still).
                         #
-                        # Gated on `esc_ok` since TRDD-N954KWUC P3: the record ASSERTS the
-                        # prompt was dismissed, and the policy table now refuses far more
+                        # Gated on `esc_ok` since TRDD-N954KWUC P3: the record states an ESC was sent to
+                        # the prompt (janitor#404: observed unverified, not a confirmed dismissal), and the policy table now refuses far more
                         # often than the old blind fire did (a live turn on screen, an
                         # unreadable readable-channel, an ESC that did not clear the dialog).
                         # An unconditional record there would tell the human their prompt was
@@ -2311,8 +2311,16 @@ def task_session_liveness(fleet: list | None = None) -> None:
                                 sev="HIGH",
                                 code="FLEET-AWAITING-DISMISS",  # <=24 chars: findings_ledger._clean cap
                                 src="daemon",
+                                # WHY (janitor#404): the remedy is "review what was asked", which only the owner can
+                                # do; marked human-only (as `_decline` does for FLEET-DECLINE-STALL) so ledger-to-card
+                                # files it as LEDGER-003, not LEDGER-001 (a repair agent for a human decision).
+                                actor="human",
                                 msg=(
-                                    f"pending prompt ESC-dismissed after "
+                                    # WHY (janitor#404): DONE only means the ESC was fired and accepted; the
+                                    # STALE_PROMPT step is Expect.ANY, which pane_policy logs "observed unverified"
+                                    # (pane_policy.py ~520-530). The dismissal is never read back, so the record
+                                    # must not claim "ESC-dismissed".
+                                    f"pending prompt ESC sent (observed unverified) after "
                                     f"{hid_awaiting:.0f}s unattended — nothing was "
                                     "answered; review what was asked"
                                 ),

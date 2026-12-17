@@ -94,7 +94,10 @@ REPEAT_WINDOW_SECS = 7 * 86400
 # writers always set actor="human" (measured 2026-11-29 under scripts/): FLEET-DECLINE-STALL (daemon.py `_decline`),
 # ITERM-AUTOMATION-TCC (dispatch.py `_phase_iterm_automation_alarm`), REPO-OUTSIDE-PUBLISH and REPO-RELEASE-GAP
 # (detectors/repo-state.py). Code-owned, never derived from ledger text.
-_HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "ITERM-AUTOMATION-TCC", "REPO-OUTSIDE-PUBLISH", "REPO-RELEASE-GAP"})
+# WHY (janitor#404): FLEET-AWAITING-DISMISS (daemon.py, the unattended ESC at a pending human prompt) is added: its
+# remedy is "review what was asked", only the owner can act, yet it was carded LEDGER-001 (a repair agent). Its writer
+# now also sets actor="human"; the code entry covers rows already in the ledger without an actor.
+_HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "FLEET-AWAITING-DISMISS", "ITERM-AUTOMATION-TCC", "REPO-OUTSIDE-PUBLISH", "REPO-RELEASE-GAP"})
 
 _SEV_TO_TICKET = {
     "CRITICAL": "critical",
@@ -200,7 +203,12 @@ def _candidates() -> list[Candidate]:
         if not counted:
             continue
         first, last = int(counted[0]["ts"]), int(counted[-1]["ts"])
-        if not is_open and not (len(counted) >= REPEAT_COUNT or (len(counted) >= 2 and last - first >= REPEAT_SPAN_S)):
+        # WHY (janitor#415): one sweep of a detector (orphaned-memory-maint over a claim backlog) writes one row per
+        # item in the SAME second; 12 same-`ts` MEMPASS-STALE-CLAIM rows carded LEDGER-001 as a "recurrence". Rows
+        # sharing a `ts` are ONE observation, so the repeat test counts distinct `ts` values. `Candidate.count` stays
+        # the row count (card text only). Actionable repeats still card: they have distinct ts (janitor#370).
+        distinct_fires = len({int(e["ts"]) for e in counted})
+        if not is_open and not (distinct_fires >= REPEAT_COUNT or (distinct_fires >= 2 and last - first >= REPEAT_SPAN_S)):
             continue
         # WHY: the src table is coarse (one src, e.g. "daemon", covers findings with different remedies), so the
         # emitting detector can mark one entry human-only (actor="human", janitor#234). Such a group is the owner's

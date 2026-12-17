@@ -138,6 +138,38 @@ def test_two_close_entries_do_not_repeat_but_two_an_hour_apart_do(project: Path)
     assert "TRDD-" in _run(project) and len(_proposals(project)) == 1
 
 
+def test_rows_of_one_sweep_sharing_a_ts_are_one_observation_not_a_recurrence(project: Path) -> None:
+    """janitor#415: 12 rows written by ONE detector sweep in the same second must not card as a recurrence; the
+    same rows seen in 3 distinct sweeps (or 2 sweeps an hour apart) still do."""
+    now = int(time.time()) - 100
+    for i in range(12):
+        findings_ledger.record(sev="MEDIUM", code="HOOK-TIMEOUT-SCAN", src="hook-timeout-scan", msg=f"claim {i}", now=now)
+    assert _run(project) == "" and tickets.load_all() == [], "one same-second burst is one observation"
+    for k in (1, 2):
+        findings_ledger.record(sev="MEDIUM", code="HOOK-TIMEOUT-SCAN", src="hook-timeout-scan", msg=f"sweep {k}", now=now + k)
+    _run(project)
+    (t,) = tickets.load_all()
+    assert t.dedupe_key == "LEDGER:HOOK-TIMEOUT-SCAN:hook-timeout-scan", "three distinct ts values are a genuine repeat"
+
+
+def test_two_bursts_an_hour_apart_still_card(project: Path) -> None:
+    """janitor#415/#370: collapsing a burst to one observation must not hide a real recurrence across sweeps."""
+    now = int(time.time()) - 100
+    for ts in (now - 3700, now):
+        for i in range(5):
+            findings_ledger.record(sev="MEDIUM", code="HOOK-TIMEOUT-SCAN", src="hook-timeout-scan", msg=f"claim {i}", now=ts)
+    _run(project)
+    assert len(tickets.load_all()) == 1
+
+
+def test_fleet_awaiting_dismiss_without_an_actor_is_the_human_card(project: Path) -> None:
+    """janitor#404: legacy FLEET-AWAITING-DISMISS rows carry no actor; the code alone routes them to LEDGER-003."""
+    _seed("FLEET-AWAITING-DISMISS", "daemon", sev="HIGH")
+    _run(project)
+    (t,) = tickets.load_all()
+    assert t.kind == "ledger-finding-human"
+
+
 def test_info_ticketed_never_surface_and_own_codes_are_skipped(project: Path) -> None:
     _seed("SOME-INFO", "stale-stash", sev="INFO")
     _seed("TICKETED-STALE-STASH", "stale-stash")
