@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-11T15:36:05+0100
+updated: 2026-12-17T22:17:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -51,3 +51,9 @@ approval-datetime: 2026-12-10T11:34:59+0100
 Check before adopting any release that has it (owner has not approved; shield is never weakened on real secrets): only a backtick string of ${...} parts with only - _ . : / outside them, also before the first and after the last part; dot access only, no [...]; call arguments are nothing, plain names, member accesses or integers of 1-2 digits. Tests must show these stay reported: literal prefix, literal suffix, bracket index with a long number, call with a 3+ digit number or a string. The prefix, suffix and bracket limits are requested from the peer, not yet confirmed.
 Also required: each ${...} part is only a plain name, member access or call, with no quotes and no :- or || fallback. Must stay reported: ${PASS:-realsecret} and ${x || "realsecret"}. Owner was asked for a yes or no on the whole exemption; until a yes, do not adopt a release that has it.
 Peer secrets-shield-core-eb accepted the prefix, suffix, bracket-index, long-number, ${PASS:-...} and ${x || "..."} tests, to be added only if the owner says yes. This supersedes "not yet confirmed" above. Nothing implemented.
+
+## Dependency order 2026-12-17
+
+- Owner order 2026-12-17: the janitor and secrets-shield-core must not both maintain the shield; the janitor consumes the library from Emasoft/secrets-shield-core releases.
+- Route agreed with the library session: vendor a pinned release tag with its vendor tool (a commit sha and a checksum per file are recorded in a pin file), then run the janitor's own tests against it, then delete the janitor's duplicate pattern code. The library tag does not exist yet: its v0.3.0 is a plan, its full suite showed only load-sensitive timing failures, and no checksum was published.
+- Library issues filed for the janitor shapes: 16 (numeric literals and glyph runs, our issue 410) and 17 (more than 50 percent masked, our issue 402). The held loosening of issue 410 stays in the stash, uncommitted, and is dropped after the library fix lands. Library issues 7, 13, 14 and 15 do not block adoption per the library session. Known risk: the mid-line pass hides more, so exact-output tests of the janitor may need updating.
