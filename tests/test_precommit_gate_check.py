@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -20,15 +21,25 @@ pytestmark = pytest.mark.real_subprocess("git", "python3")
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "scripts" / "lib"))
+import precommit_wiring as pw  # noqa: E402
 from exe_path import exe  # noqa: E402
 
 _HOOK = _ROOT / "scripts" / "hooks" / "on-prompt-submit-precommit-gate.py"
 _HOOKS_JSON = _ROOT / "hooks" / "hooks.json"
 _DATA_NAME = "ai-maestro-janitor-ai-maestro-plugins"
 _STUB = "shield-hook-stub.py"
-_PRECOMMIT_WITH_GATE = "#!/bin/sh\nexec /somewhere/shield-hook-stub.py\n"
 _PROMPT = "please refactor the parser module"
 _COVERING_IGNORE = ".env\n.env.*\nid_rsa*\n*.pem\n*.key\n"
+
+
+def _write_managed(hook: Path, stub: Path) -> None:
+    """Write the generated (managed) pre-commit for `stub`, executable.
+
+    WHY the real generated text (TRDD-DLU7IZG2, janitor#400): the prompt hook now counts the gate present only when the
+    pre-commit IS that text; a file that merely names the stub no longer counts.
+    """
+    hook.write_text(pw.hook_text(stub, None), encoding="utf-8")
+    hook.chmod(0o755)
 
 
 class Box:
@@ -64,15 +75,25 @@ class Box:
         done = subprocess.run([exe("git"), *args], cwd=cwd or self.repo, capture_output=True, text=True,
                               timeout=60, check=True, env=env)
         return done.stdout
+
+    def shield_env(self) -> dict[str, str]:
+        """The environment of a `shield_hook.py install` run: HOME, XDG and global git config all inside tmp, no plugin data override."""
+        env = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.xdg),
+               "GIT_CONFIG_GLOBAL": str(self.git_global), "GIT_CONFIG_NOSYSTEM": "1"}
+        env.pop("CLAUDE_PLUGIN_DATA", None)
+        return env
+
     @property
     def hooks(self) -> Path:
         return Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks").strip())
 
     def install_gate(self, *, stub: bool = True) -> None:
+        """The MANAGED gate: the exact generated hook text, executable, and an executable stub in the DATA dir."""
         self.hooks.mkdir(parents=True, exist_ok=True)
-        (self.hooks / "pre-commit").write_text(_PRECOMMIT_WITH_GATE)
+        _write_managed(self.hooks / "pre-commit", self.data / _STUB)
         if stub:
             (self.data / _STUB).write_text("#!/usr/bin/env python3\n")
+            (self.data / _STUB).chmod(0o755)
 
     @property
     def stamp(self) -> Path:
@@ -245,32 +266,77 @@ def test_harness_task_notifications_are_skipped(box: Box) -> None:
     assert not box.stamp.exists()
 
 
+# The repo-owned launcher contract: the shape of git-hooks/prepare-commit-msg (statements; comments are free).
+_LAUNCHER = (
+    "#!/usr/bin/env bash\n"
+    "# prepare-commit-msg hook: the index secret scan.\n"
+    "set -euo pipefail\n"
+    "cd \"$(git rev-parse --show-toplevel)\"\n"
+    "uv run python scripts/lib/staged_secret_scan.py || {\n"
+    "  echo \"prepare-commit-msg: secret scan blocked the commit (see output above).\"\n"
+    "  exit 1\n"
+    "}\n"
+)
+
+
+def _write_exec(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
 def _provided_by_repo(box: Box, *, marker: str, engine: bool) -> None:
-    """Write a pre-commit carrying `marker` as its text, and optionally a second hook that runs the engine."""
+    """Write an executable pre-commit carrying `marker`, and with `engine` the real fail-closed launcher plus the engine at the repo top.
+
+    Without `engine` the prepare-commit-msg only MENTIONS the engine (the shape the old substring test accepted).
+    """
     box.hooks.mkdir(parents=True, exist_ok=True)
-    (box.hooks / "pre-commit").write_text(f"#!/bin/sh\n{marker}\nexit 0\n")
+    _write_exec(box.hooks / "pre-commit", f"#!/bin/sh\n{marker}\nexit 0\n")
     if engine:
-        (box.hooks / "prepare-commit-msg").write_text("#!/bin/sh\nexec python3 scripts/lib/staged_secret_scan.py\n")
+        _write_exec(box.hooks / "prepare-commit-msg", _LAUNCHER)
+        (box.repo / "scripts" / "lib").mkdir(parents=True, exist_ok=True)
+        (box.repo / "scripts" / "lib" / "staged_secret_scan.py").write_text("# synthetic engine, never run here\n")
+    else:
+        _write_exec(box.hooks / "prepare-commit-msg", "#!/bin/sh\nexec python3 scripts/lib/staged_secret_scan.py || true\n")
     assert not (box.data / _STUB).exists()
 
 
-def test_the_provided_by_repo_marker_with_the_engine_counts_as_the_gate(box: Box) -> None:
-    """Marker comment line plus another hook in the folder that runs staged_secret_scan.py: silent, no stub needed."""
+def test_the_provided_by_repo_marker_with_the_launcher_counts_as_the_gate(box: Box) -> None:
+    """Positive control: marker comment line plus the real fail-closed launcher and the engine at the repo top: silent, no stub."""
     _provided_by_repo(box, marker="# janitor-gate: provided-by-repo  (own secret scan and UBS)", engine=True)
     done = box.run()
     assert (done.returncode, done.stdout) == (0, "")
     assert json.loads(box.stamp.read_text())["emitted"] == 0
 
 
-def test_the_marker_without_the_engine_does_not_count(box: Box) -> None:
-    """A bare marker comment in a hooks folder that runs no secret engine must not silence detection."""
+def test_the_marker_with_a_launcher_that_only_mentions_the_engine_does_not_count(box: Box) -> None:
+    """A prepare-commit-msg that names the engine but is not the fail-closed shape must not silence detection."""
     _provided_by_repo(box, marker="# janitor-gate: provided-by-repo", engine=False)
+    assert "GATE-REPAIR-PROMPT" in _context(box.run())
+
+def test_a_fail_open_launcher_with_the_engine_present_does_not_count(box: Box) -> None:
+    """The engine exists at the repo top, but the launcher swallows its failure (`|| true`): not the fail-closed shape, not repo-owned."""
+    _provided_by_repo(box, marker="# janitor-gate: provided-by-repo", engine=True)
+    _write_exec(box.hooks / "prepare-commit-msg", "#!/bin/sh\nuv run python scripts/lib/staged_secret_scan.py || true\n")
     assert "GATE-REPAIR-PROMPT" in _context(box.run())
 
 
 def test_the_engine_named_only_in_the_pre_commit_itself_does_not_count(box: Box) -> None:
-    """The engine has to be run by another file: mentioning it in the marked pre-commit proves nothing."""
+    """The engine has to be run by the launcher: mentioning it in the marked pre-commit proves nothing."""
     _provided_by_repo(box, marker="# janitor-gate: provided-by-repo staged_secret_scan.py", engine=False)
+    assert "GATE-REPAIR-PROMPT" in _context(box.run())
+
+
+def test_an_unrelated_sibling_running_the_engine_does_not_count(box: Box) -> None:
+    """Negative control: the launcher shape in commit-msg (not the effective prepare-commit-msg) does not wire the gate."""
+    _provided_by_repo(box, marker="# janitor-gate: provided-by-repo", engine=True)
+    (box.hooks / "prepare-commit-msg").rename(box.hooks / "commit-msg")
+    assert "GATE-REPAIR-PROMPT" in _context(box.run())
+
+
+def test_the_launcher_without_the_engine_at_the_repo_top_does_not_count(box: Box) -> None:
+    """The launcher would run a missing engine (uv run fails, but the gate is not the scan): not repo-owned."""
+    _provided_by_repo(box, marker="# janitor-gate: provided-by-repo", engine=True)
+    (box.repo / "scripts" / "lib" / "staged_secret_scan.py").unlink()
     assert "GATE-REPAIR-PROMPT" in _context(box.run())
 
 
@@ -281,7 +347,7 @@ def test_the_engine_named_only_in_the_pre_commit_itself_does_not_count(box: Box)
     "# janitor-gate: provided-by-repo-not",
 ])
 def test_a_marker_that_is_not_a_whole_comment_line_does_not_count(box: Box, marker: str) -> None:
-    """Prose, an echo, a trailing comment or a longer token is not the marker, even with the engine present."""
+    """Prose, an echo, a trailing comment or a longer token is not the marker, even with the launcher present."""
     _provided_by_repo(box, marker=marker, engine=True)
     assert "GATE-REPAIR-PROMPT" in _context(box.run())
 
@@ -293,7 +359,7 @@ def test_core_hooks_path_decides_where_the_gate_is_looked_for(box: Box) -> None:
     custom.mkdir()
     box.git("config", "core.hooksPath", str(custom))
     assert "GATE-REPAIR-PROMPT" in _context(box.run())
-    (custom / "pre-commit").write_text(_PRECOMMIT_WITH_GATE)
+    _write_managed(custom / "pre-commit", box.data / _STUB)
     box.age_stamp(checked_s=0)
     # the custom pre-commit file is a different file than the stamp remembers, so the backoff ends
     assert box.run().stdout == ""
@@ -423,3 +489,125 @@ def test_the_host_global_ignore_does_not_decide_what_is_covered(box: Box) -> Non
     (box.xdg / "git").mkdir()
     (box.xdg / "git" / "ignore").write_text(_COVERING_IGNORE)
     assert box.run().stdout == ""
+
+
+
+# ---- tracked hooks folders: warn, never order an append, a commit or an overwrite (TRDD-DLU7IZG2, janitor#400) ----------
+
+
+def _tracked_hooks(box: Box, pre_commit: str) -> Path:
+    """A committed core.hooksPath folder `git-hooks` holding one executable pre-commit with this text."""
+    hooks = box.repo / "git-hooks"
+    hooks.mkdir()
+    _write_exec(hooks / "pre-commit", pre_commit)
+    box.git("add", "git-hooks/pre-commit")
+    box.git("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "hooks")
+    box.git("config", "core.hooksPath", "git-hooks")
+    return hooks
+
+
+def _early_exit_hook(box: Box) -> str:
+    """Static text of the #400 shape: UBS succeeds and the hook exits 0 BEFORE the appended stub call (never run here)."""
+    return (
+        "#!/bin/sh\n# ubs check\nif ubs --staged; then\n  exit 0\nfi\nexit 1\n"
+        f"'{box.data / _STUB}' || exit $?\n"
+    )
+
+
+def _forbidden_orders(text: str) -> None:
+    """The instruction must not tell anyone to append to, overwrite or commit the hook."""
+    for gone in ("Append", "append that", "add: ", "`add:` line", "after its existing checks", "tracked-line-added", "keep the file executable"):
+        assert gone not in text, gone
+
+
+def test_a_tracked_hook_that_exits_before_the_appended_stub_is_unverified_and_only_warned(box: Box) -> None:
+    """The #400 case: stub present and named, but unreachable on the clean path. Warning only, no agent, bytes and mode unchanged."""
+    box.install_gate()  # the DATA-dir stub exists and is executable; the default hooks folder is not used any more
+    hooks = _tracked_hooks(box, _early_exit_hook(box))
+    hook = hooks / "pre-commit"
+    before = (hook.read_bytes(), stat.S_IMODE(hook.stat().st_mode))
+    done = box.run()
+    assert done.returncode == 0
+    text = _context(done)
+    assert text.startswith("JANITOR PRE-COMMIT GATE UNVERIFIED:"), text
+    assert str(hook) in text and "review" in text
+    assert "GATE-REPAIR-PROMPT" not in text  # no agent is spawned for a hook only the owner may change
+    _forbidden_orders(text)
+    assert (hook.read_bytes(), stat.S_IMODE(hook.stat().st_mode)) == before
+    assert json.loads(box.stamp.read_text())["emitted"] != 0  # the 30-minute backoff applies to the warning too
+
+
+def test_a_tracked_unverified_hook_with_an_ignore_gap_orders_only_the_ignore_repair(box: Box) -> None:
+    """Gap plus tracked unverified hook: the agent prompt is for the .gitignore, and its exit-3 step forbids touching the hook."""
+    box.install_gate()
+    _tracked_hooks(box, _early_exit_hook(box))
+    (box.repo / ".gitignore").write_text("build/\n")
+    text = _context(box.run())
+    assert text.startswith("JANITOR CREDENTIAL IGNORE RULES MISSING:"), text
+    head = text.split("<<<GATE-REPAIR-PROMPT")[0]
+    assert "JANITOR PRE-COMMIT GATE UNVERIFIED:" in head
+    assert "Do NOT add a line to, edit, replace or commit any hook file" in text
+    _forbidden_orders(text)
+
+
+def test_a_tracked_repo_owned_wiring_is_silent(box: Box) -> None:
+    """Positive control in a tracked folder: the declared pre-commit plus the real launcher and engine stay silent."""
+    hooks = _tracked_hooks(box, "#!/usr/bin/env bash\n# janitor-gate: provided-by-repo  (own scan)\nexit 0\n")
+    _write_exec(hooks / "prepare-commit-msg", _LAUNCHER)
+    (box.repo / "scripts" / "lib").mkdir(parents=True)
+    (box.repo / "scripts" / "lib" / "staged_secret_scan.py").write_text("# synthetic engine, never run here\n")
+    done = box.run()
+    assert (done.returncode, done.stdout) == (0, "")
+
+
+@pytest.mark.parametrize("pinned", [False, True])
+def test_a_gate_installed_by_shield_hook_reads_as_present(box: Box, pinned: bool) -> None:
+    """The hook text `shield_hook.py install` writes (unpinned, or pinned with --plugin-root) must read as present,
+    or a healthy gate would be reported missing and a repair agent spawned every 30 minutes."""
+    env = box.shield_env()
+    pin = ["--plugin-root", str(_ROOT)] if pinned else []
+    done = subprocess.run([sys.executable, str(_ROOT / "scripts" / "shield_hook.py"), "install", "--repo", str(box.repo), *pin],
+                          capture_output=True, text=True, timeout=60, check=False, env=env)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert ("--plugin-root" in (box.hooks / "pre-commit").read_text()) is pinned
+    done = box.run()
+    assert (done.returncode, done.stdout) == (0, "")
+
+
+def test_a_warning_only_stamp_waits_a_day_not_thirty_minutes(box: Box) -> None:
+    """No agent can clear an unverified tracked hook, so the warning alone repeats after a day; an edit ends the wait at once."""
+    box.install_gate()
+    hooks = _tracked_hooks(box, _early_exit_hook(box))
+    assert _context(box.run()).startswith("JANITOR PRE-COMMIT GATE UNVERIFIED:")
+    box.age_stamp(checked_s=31 * 60)
+    assert box.run().stdout == ""
+    box.age_stamp(checked_s=25 * 3600)
+    assert _context(box.run()).startswith("JANITOR PRE-COMMIT GATE UNVERIFIED:")
+    (hooks / "pre-commit").write_text(_early_exit_hook(box) + "# edited\n")
+    assert _context(box.run()).startswith("JANITOR PRE-COMMIT GATE UNVERIFIED:")
+
+def test_a_stamp_from_before_warn_only_keeps_the_thirty_minute_backoff(box: Box) -> None:
+    """A stamp written by an older hook has no `warn_only` key: it is read as a repair stamp, so the 30-minute rule holds."""
+    box.install_gate()
+    _tracked_hooks(box, _early_exit_hook(box))
+    assert box.run().stdout
+    data = json.loads(box.stamp.read_text())
+    data.pop("warn_only")
+    box.stamp.write_text(json.dumps(data))
+    box.age_stamp(checked_s=29 * 60)
+    assert box.run().stdout == ""
+    box.age_stamp(checked_s=31 * 60)
+    assert _context(box.run()).startswith("JANITOR PRE-COMMIT GATE UNVERIFIED:")
+
+
+def test_a_tracked_hooks_folder_without_a_pre_commit_names_the_folder(box: Box) -> None:
+    """No pre-commit in the tracked folder: the warning names the folder, not a file that does not exist."""
+    hooks = box.repo / "git-hooks"
+    hooks.mkdir()
+    _write_exec(hooks / "pre-push", "#!/bin/sh\nexit 0\n")
+    box.git("add", "git-hooks/pre-push")
+    box.git("-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-qm", "hooks")
+    box.git("config", "core.hooksPath", "git-hooks")
+    text = _context(box.run())
+    assert text.startswith("JANITOR PRE-COMMIT GATE UNVERIFIED:") and "has no pre-commit file" in text, text
+    assert "GATE-REPAIR-PROMPT" not in text
