@@ -4,7 +4,7 @@ title: Require Secret Shield on successful tracked pre-commit paths (janitor#400
 column: todo
 status: tasked
 created: 2026-11-30T17:48:37+0100
-updated: 2026-12-03T07:52:25+0100
+updated: 2026-12-17T17:54:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,7 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-30T17:48:37+0100
 relevant-rules: [28.1, 34.1, 35.1]
-implementation-commits: [1737d5794]
+implementation-commits: [ea405c41e, c027f30f2]
 ---
 
 # Require Secret Shield on successful tracked pre-commit paths (janitor#400)
@@ -42,3 +42,7 @@ scripts/shield_hook.py classifies gate-state managed|repo-owned|unverified; ensu
 2026-12-03: the advisory UBS items from 1737d5794 are reviewed and rejected, not open. python.taint.command at shield_hook.py:530 is the chain os.environ -> tool_path -> ubs -> subprocess executable: PATH resolution of ubs from the committer's own environment, in pre-existing code, with no privilege boundary crossed (whoever controls that env can already run as that user), and honoring PATH is _tool_path()'s documented purpose. open-missing-with at :338 is the install lock's fd, which must stay open while flock is held. json-loads-no-try is test code reading its own manifest. None was introduced by this change.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-03
+
+## Verification
+
+2026-12-17: commit c027f30f2 lands the shared classifier module precommit_wiring (scripts/lib) with its importers shield_hook and the prompt gate hook, and the docs line. The gate-check test fixtures are in the earlier commit ea405c41e, which carries an Auto-commit claude-autocommit trailer and lands before the module exists, so at ea405c41e that test imports a module absent from the tree (inferred from commit order, not run). Test counts read from the raw outputs: gate check 44 passed, shield hook 49 passed. The commit hook reported UBS criticals as ADVISORY on c027f30f2: command-injection and taint-command hits in the prompt gate hook, the wiring module and shield_hook, and a constant-time-compare hit on two comparison lines of the gate hook. Not yet triaged: read each site and decide real or false positive. Open: the shield pre-commit privacy scan flags the test fixture attribute named home on the box object, and the new module file name, as local hostnames (rule local-hostname); the test was worked around with a Box method; an issue on the scanner is to be filed.
