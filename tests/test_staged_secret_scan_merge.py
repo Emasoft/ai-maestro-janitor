@@ -51,7 +51,7 @@ class Repo:
         self.git("config", "commit.gpgsign", "false")
 
     def git(self, *args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([exe("git"), *args], cwd=self.repo, env=_env(self.home, self.tmp), capture_output=True, text=True, check=True)
+        return subprocess.run([exe("git"), *args], cwd=self.repo, env=_env(self.home, self.tmp), capture_output=True, text=True, check=True, timeout=60)
 
     def write(self, rel: str, text: str) -> None:
         (self.repo / rel).write_text(text, encoding="utf-8")
@@ -62,7 +62,7 @@ class Repo:
         self.git("commit", "-q", "-m", message)
 
     def scan(self) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, str(SCRIPT)], cwd=self.repo, env=_env(self.home, self.tmp), capture_output=True, text=True, check=False)
+        return subprocess.run([sys.executable, str(SCRIPT)], cwd=self.repo, env=_env(self.home, self.tmp), capture_output=True, text=True, check=False, timeout=60)
 
 
 def _merge_in_progress(r: Repo) -> None:
@@ -76,15 +76,44 @@ def _merge_in_progress(r: Repo) -> None:
     assert (r.repo / ".git" / "MERGE_HEAD").is_file()
 
 
+def _publish_side(r: Repo) -> None:
+    """Make the merged-in parent public: a remote-tracking ref at the side tip, as a fetch leaves it.
+
+    WHY: only a parent reachable from a remote-tracking ref counts as public; a local branch or tag may hold an unscanned commit.
+    """
+    r.git("update-ref", "refs/remotes/origin/side", r.git("rev-parse", "side").stdout.strip())
+
+
 def test_flagged_line_held_only_by_the_merged_in_parent_is_not_reported(tmp_path: Path) -> None:
     r = Repo(tmp_path)
     _merge_in_progress(r)
+    _publish_side(r)
     assert r.scan().returncode == 0
+
+
+def test_line_held_only_by_an_unpublished_parent_is_still_reported(tmp_path: Path) -> None:
+    # WHY: a local side branch committed with no scan was never gated; the merge must not let its secret line through as pre-existing.
+    r = Repo(tmp_path)
+    _merge_in_progress(r)
+    out = r.scan()
+    assert out.returncode == 1
+    assert "cfg.txt:1" in out.stdout
+
+
+def test_line_held_only_by_a_parent_with_a_local_tag_is_still_reported(tmp_path: Path) -> None:
+    # WHY: a local tag can sit on an unscanned commit, so it does not make the parent public.
+    r = Repo(tmp_path)
+    _merge_in_progress(r)
+    r.git("tag", "side-tag", "side")
+    out = r.scan()
+    assert out.returncode == 1
+    assert "cfg.txt:1" in out.stdout
 
 
 def test_new_flagged_line_in_the_merge_resolution_is_still_reported(tmp_path: Path) -> None:
     r = Repo(tmp_path)
     _merge_in_progress(r)
+    _publish_side(r)
     r.write("cfg.txt", f"token = {FLAGGED}\ntoken = {NEW_FLAGGED}\n")
     r.git("add", "cfg.txt")
     assert r.scan().returncode == 1
@@ -105,6 +134,7 @@ def test_without_a_merge_a_line_held_only_by_another_branch_is_still_reported(tm
 def test_unreadable_parent_blob_is_not_treated_as_pre_existing(tmp_path: Path) -> None:
     r = Repo(tmp_path)
     _merge_in_progress(r)
+    _publish_side(r)
     # The staged blob differs from the parent blob, so FLAGGED survives only in the merged-in parent.
     r.write("cfg.txt", f"token = {FLAGGED}\nkeep = 1\n")
     r.git("add", "cfg.txt")

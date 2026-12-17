@@ -19,7 +19,7 @@ The scanner and bun start in the PLUGIN folder, never in the committing repo: bu
 
 Blocking rule. A staged finding blocks unless its whole line text is also in the HEAD blob of the
 same path (the rename source when renamed), or, during a merge in progress, in the blob of that same path in a
-merge parent (a merge adds no line that is not already in a commit). An existing fixture line is not re-flagged, a new one is.
+PUBLISHED merge parent (reachable from a remote-tracking ref; a merge adds no line that is not already in a commit, and an unpublished parent was never gated). An existing fixture line is not re-flagged, a new one is.
 A finding with no line number cannot be compared and blocks. The commit message has no baseline: any
 finding blocks. v1 never rewrites a file: a marker written into a working file that is not restorable
 could overwrite uncommitted content; redaction belongs to the vault-backed redact path, later.
@@ -181,10 +181,26 @@ def _read_blobs(root: Path, oids: set[str], kind: str = "blob") -> dict[str, byt
     return result
 
 
+def _is_published(root: Path, sha: str) -> bool:
+    """True only when `sha` is reachable from a remote-tracking ref (`refs/remotes`), i.e. it is already public.
+
+    WHY: a merge adds no line that was not already in a commit, but a line may only count as pre-existing when the commit holding it
+    is already public: then blocking the merge adds no secrecy. A local side branch committed with no scan (no hook ran, or
+    `--no-verify`) is not public, so its secret line must stay reported. A local tag does not count: it can sit on an unscanned
+    commit. Fail closed: any git error, timeout or empty answer is unpublished, so the line stays reported.
+    """
+    try:
+        out = _git(root, ["for-each-ref", "--count=1", "--format=%(refname)", "--contains", sha, "refs/remotes"])
+    except ScannerError:
+        return False
+    return bool(out.strip())
+
+
 def _merge_parents(root: Path) -> tuple[str, ...]:
-    """Every commit a merge in progress is merging in (each line of MERGE_HEAD under the git dir), or () when none is in progress.
+    """Every PUBLISHED commit a merge in progress is merging in (each line of MERGE_HEAD under the git dir), or () when none is in progress.
 
     WHY the file and not `rev-parse MERGE_HEAD` alone: an octopus merge lists several parents there and rev-parse names only the first.
+    WHY only published ones (`_is_published`): an unpublished parent was never gated, so its lines must not become pre-existing.
     A MERGE_HEAD that cannot be read gives (): nothing becomes pre-existing, so the scan stays strict.
     """
     try:
@@ -198,7 +214,8 @@ def _merge_parents(root: Path) -> tuple[str, ...]:
         text = (gitdir / "MERGE_HEAD").read_text(encoding="ascii")
     except (OSError, UnicodeDecodeError):
         return ()
-    return tuple(ln.strip() for ln in text.splitlines() if ln.strip())
+    parents = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return tuple(p for p in parents if _is_published(root, p))
 
 
 def _merge_parent_lines(root: Path, parents: tuple[str, ...], path: str) -> set[bytes]:
@@ -461,7 +478,7 @@ def _name_in_range(f: Finding) -> Finding:
 def scan_index(root: Path) -> ScanResult:
     """Scan the staged blobs. The exemption list is the INDEX version of `.janitor-secret-allow`; its base is the one at HEAD.
 
-    During a merge in progress a flagged line also counts as pre-existing when its path holds it in a merge parent (see `_merge_parents`).
+    During a merge in progress a flagged line also counts as pre-existing when its path holds it in a PUBLISHED merge parent (see `_merge_parents`); an unpublished parent was never gated, so it adds nothing.
     """
     return _scan_blobs(root, _staged_blobs(root), {}, _load_allow(root, None), _base_allow(root, "HEAD"), merge_parents=_merge_parents(root))
 
