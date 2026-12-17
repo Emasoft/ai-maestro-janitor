@@ -204,6 +204,24 @@ def cprint(msg: str) -> None:
 # wedged suite an order of magnitude below anything a human would wait out.
 _TEST_SUITE_TIMEOUT_SEC = 3600
 
+
+def _pytest_workers() -> str:
+    """xdist worker count for the gate: env `JANITOR_PUBLISH_PYTEST_WORKERS`, default "auto".
+
+    WHY: on a host shared with other sessions the 16-way "auto" default made time-budgeted
+    tests (worktree inventory, lane scheduling, shield timing) fail INSIDE the release gate
+    while they pass alone. The default stays "auto"; the override only lets the operator
+    lower parallelism. Only "auto" or an integer 1..64 is honoured: a bad value must never
+    break the gate or silently disable xdist, so anything else falls back to "auto".
+    """
+    raw = os.environ.get("JANITOR_PUBLISH_PYTEST_WORKERS", "auto")
+    if raw == "auto":
+        return raw
+    if len(raw) <= 2 and raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 64:
+        return raw
+    return "auto"
+
+
 # The ONE definition of how this plugin's suite is run. There are TWO call sites (the G4
 # gate and the step-3 runner, which differ only in their subprocess helper and their
 # browser-orphan cleanup), and on 2026-08-14 adding `-n auto` to one of them left the other
@@ -242,8 +260,11 @@ _TEST_SUITE_TIMEOUT_SEC = 3600
 # them, so without it `--timeout` can meet a pytest that has no such flag and
 # exit 4 — turning the gate into a hard publish failure on any host whose venv
 # was not synced with the extra. CI passes `--extra dev` for the same reason.
+#
+# The `-n` value is `_pytest_workers()`: "auto" unless env JANITOR_PUBLISH_PYTEST_WORKERS
+# lowers it (see that function for why).
 _PYTEST_CMD = ["uv", "run", "--extra", "dev", "pytest", "tests/", "-x", "-q", "--tb=short",
-               "-n", "auto", "--dist", "loadgroup", "--timeout=300", "--timeout-method=thread",
+               "-n", _pytest_workers(), "--dist", "loadgroup", "--timeout=300", "--timeout-method=thread",
                # A crashed xdist worker must fail the run, not be replaced: with the default
                # restart the 2026-10-07 13:43 run hung for 120 s+ (reproduced, TRDD-9KKPFYTP).
                "--max-worker-restart=0"]
