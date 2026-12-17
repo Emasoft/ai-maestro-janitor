@@ -4,7 +4,7 @@ title: Janitor solves every ticket and proposal itself with background agents an
 column: todo
 status: tasked
 created: 2026-12-17T19:57:04+0100
-updated: 2026-12-17T19:57:04+0100
+updated: 2026-12-17T21:44:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -42,3 +42,9 @@ Audit report: reports_dev/autonomy-audit/report.md (pending). Mods-expert design
 ## Approval log
 
 - 2026-12-17T19:57:04+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Scope addenda and open rows 2026-12-17
+
+- Auto-approval kinds: only code-defect and dependency-advisory. Never auto-approved: leaked-credential, branch-protection, security-workflow, github-config, ledger-finding-project. Opt-in marker per project: .janitor/state/auto-approve.on, absent by default; it is created for this project once the release is installed.
+- Open until built: the pre-commit gate hook still asks the main agent to spawn the repair agent (audit rows 6, 7); the security agent, gitignore-fix, github-config-fix and reload skills still ask the user (rows 16 to 19); the nudge covers only dev and todo cards and ignores open issues (audit section C); no merge consumer for janitor job branches and no consumer of NEEDS-TRDD lines was found in the repo (rows 21, 23); proposals of the excluded kinds have no machine verdict yet and need one (park with the reason); a daemon move of a tracked proposal card dirties the tree, so the move must be committed by a step the janitor controls.
+- Evidence: reports_dev/autonomy-audit/report.md and reports_dev/mods-expert/janitor-mod-design.md.
