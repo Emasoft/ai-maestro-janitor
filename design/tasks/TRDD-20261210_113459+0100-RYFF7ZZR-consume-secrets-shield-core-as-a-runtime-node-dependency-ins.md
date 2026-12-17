@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-17T22:17:47+0100
+updated: 2026-12-17T22:33:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -55,5 +55,6 @@ Peer secrets-shield-core-eb accepted the prefix, suffix, bracket-index, long-num
 ## Dependency order 2026-12-17
 
 - Owner order 2026-12-17: the janitor and secrets-shield-core must not both maintain the shield; the janitor consumes the library from Emasoft/secrets-shield-core releases.
-- Route agreed with the library session: vendor a pinned release tag with its vendor tool (a commit sha and a checksum per file are recorded in a pin file), then run the janitor's own tests against it, then delete the janitor's duplicate pattern code. The library tag does not exist yet: its v0.3.0 is a plan, its full suite showed only load-sensitive timing failures, and no checksum was published.
-- Library issues filed for the janitor shapes: 16 (numeric literals and glyph runs, our issue 410) and 17 (more than 50 percent masked, our issue 402). The held loosening of issue 410 stays in the stash, uncommitted, and is dropped after the library fix lands. Library issues 7, 13, 14 and 15 do not block adoption per the library session. Known risk: the mid-line pass hides more, so exact-output tests of the janitor may need updating.
+- Route agreed with the library session: vendor a pinned release tag with its vendor tool (a commit sha and a checksum per file are recorded in a pin file), then run the janitor's own tests against it, then delete the janitor's duplicate pattern code. The library tag does not exist yet: its v0.3.0 is a plan, per the library session its full suite showed 10 growth and timing failures at host load 83 to 86, not verified as load-only, and no checksum was published.
+- Library issues filed for the janitor shapes: 16 (numeric literals and glyph runs, our issue 410) and 17 (more than 50 percent masked, our issue 402). The held loosening of issue 410 stays in the stash, uncommitted, and is dropped after the library fix lands. Per the library session, issues 13, 14 and 15 are fixed or documented in v0.3.0 and do not block adoption; issue 7 stays open (steps 3 and 4 unbuilt) and blocks only a consumer that relies on those shapes. Known risk: the mid-line pass hides more, so exact-output tests of the janitor may need updating.
+- Stash caution: the stash that holds the held loosening also holds an edit of card IRAZ965A, an edit of the env-key usage note and three untracked live-secret cards. Restore or keep those first; only the two shield files are dropped, never the whole stash entry by a bare drop.
