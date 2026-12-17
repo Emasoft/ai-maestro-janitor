@@ -518,3 +518,36 @@ def test_scratch_revets_each_base_before_allocating(tmp_path: Path, monkeypatch:
     with pytest.raises(scanner.ScannerError, match="no safe temporary directory"):
         scanner._scratch_dir()
     assert calls == [safe, resolved]
+
+
+def test_a_temp_base_below_a_linked_worktree_reached_by_an_alias_falls_back_and_leaves_the_checkout_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """TMPDIR names a symlink to a SUBFOLDER of a linked worktree (`.git` is a file): rejected, the scan runs in the safe base.
+
+    WHY a subfolder and an alias (TRDD-U0CP02AS): the `.git` entry sits on an ANCESTOR of the canonical path, not on the
+    path the environment names, so only a walk over the resolved ancestry finds it.
+    """
+    checkout = tmp_path / "linked-checkout"
+    nested = checkout / "build" / "tmp"
+    nested.mkdir(parents=True)
+    (checkout / ".git").write_text("gitdir: /nonexistent/worktrees/x\n", encoding="utf-8")
+    alias = tmp_path / "tmp-alias"
+    alias.symlink_to(nested, target_is_directory=True)
+    safe = tmp_path / "safe-temp"
+    safe.mkdir()
+    monkeypatch.setattr(scanner, "_temp_bases", lambda: [alias, safe])
+    before = sorted(str(p.relative_to(checkout)) for p in checkout.rglob("*"))
+    trees: list[Path] = []
+
+    def fake_scanner(tree: Path, findings_file: Path) -> list[dict[str, object]]:
+        trees.append(tree)
+        assert (tree / "a.txt").read_bytes() == b"synthetic\n"
+        return [{"type": "finding", "path": "a.txt", "line": 1, "kind": "synthetic"}]
+
+    monkeypatch.setattr(scanner, "_run_scanner", fake_scanner)
+    assert scanner._scan_tree({"a.txt": b"synthetic\n"}) == [scanner.Finding("a.txt", 1, "synthetic")]
+    assert len(trees) == 1 and trees[0].parent.parent == safe.resolve()
+    # Nothing was created in the checkout, and the private scratch dir is gone.
+    assert sorted(str(p.relative_to(checkout)) for p in checkout.rglob("*")) == before
+    assert list(safe.iterdir()) == []
