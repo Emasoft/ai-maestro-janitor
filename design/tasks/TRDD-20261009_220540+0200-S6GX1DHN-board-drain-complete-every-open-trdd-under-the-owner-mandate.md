@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: dev
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-13T01:57:20+0100
+updated: 2026-12-17T14:04:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -149,6 +149,7 @@ CORRECTION, written at 2026-10-10 23:37 by the clock: the times that head this s
 - 2026-11-16 18:12 (main agent) CORRECTION to the "3.9.9 NOT published" line above: it was written at 18:10, not 18:25 (the stamp was typed, not read from the clock). Verified since: publish.log line 315 shows the publish ran CPV v5.16.2; validate shows 19 ERROR rows corpus-wide, none naming S6GX1DHN.
 - 2026-11-20T04:14:10+0100 main-agent: stays in dev across the next patch release (after v3.9.8); its open work spans several releases and is not finished, so no column move is made for the publish.
 2026-11-29 main-agent: stays in dev across release 3.11.0; it is the umbrella of the standing board drain, which continues after the release.
+2026-12-17 owner order (verbatim): "read all issues on the github repo. fix them all. (why you are not the one saying this? the janitor is supposed to check the github repo for new issues and report to the main agent!)". State: 98 open issues on Emasoft/ai-maestro-janitor (list in reports_dev/main-agent/open-issues-20261217.tsv). Finding: scripts/detectors/github-issues-watch.py exists and runs, but it lists only the 50 newest issues (--limit 50) and keeps one project-wide seen-map, so a drift line printed to any earlier fire or session is consumed once and never repeated; a new comment on an issue older than the 50 newest is never seen. Both are inferred from the code, not yet measured, and become a fix card. Plan: map each open issue to its card and commit, split into fixed-unreleased, held, open, and auto-filed audit rows, then drain the open ones in batches by workers, then release.
 
 ## Rules added by the review of 4de85716
 
