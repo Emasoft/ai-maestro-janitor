@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: dev
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-17T14:04:53+0100
+updated: 2026-12-17T14:29:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -150,6 +150,7 @@ CORRECTION, written at 2026-10-10 23:37 by the clock: the times that head this s
 - 2026-11-20T04:14:10+0100 main-agent: stays in dev across the next patch release (after v3.9.8); its open work spans several releases and is not finished, so no column move is made for the publish.
 2026-11-29 main-agent: stays in dev across release 3.11.0; it is the umbrella of the standing board drain, which continues after the release.
 2026-12-17 owner order (verbatim): "read all issues on the github repo. fix them all. (why you are not the one saying this? the janitor is supposed to check the github repo for new issues and report to the main agent!)". State: 98 open issues on Emasoft/ai-maestro-janitor (list in reports_dev/main-agent/open-issues-20261217.tsv). Finding: scripts/detectors/github-issues-watch.py exists and runs, but it lists only the 50 newest issues (--limit 50) and keeps one project-wide seen-map, so a drift line printed to any earlier fire or session is consumed once and never repeated; a new comment on an issue older than the 50 newest is never seen. Both are inferred from the code, not yet measured, and become a fix card. Plan: map each open issue to its card and commit, split into fixed-unreleased, held, open, and auto-filed audit rows, then drain the open ones in batches by workers, then release.
+2026-12-17 owner order (verbatim): "nothing to act on? there are hundreds of tickets opened by the various claude code instances, and the janitor daemon is supposed to handle them using background claude --bg agents. then why the daemon is so inefficient and even send messages to the various claudes that those tickets require my intervention or decision? i already told you that the janitor is the one responsible to ensure work continuity even in my absence. so those tickets must be solved by the janitor itself without any main claude or user involved!". Verified facts: (1) the installed plugin 3.11.1 has no triage_needs_human and its ticket-dispatch.py still prints NEED A HUMAN; the branch has the 2026-12-04 retirement of needs_human (TRDD-JM1U649N) but it is unreleased, 180 commits past v3.11.1. (2) In this project's store 4 tickets are still needs_human (ages 167 to 298 h, recurrences 12 to 53) and 1 is open; the hundreds the owner mentions are not in this store and are not yet counted. (3) The branch still prints a standing reminder that janitor proposals await the owner approval (scripts/detectors/ticket-dispatch.py _proposal_reminder), which contradicts the order. (4) bg_launch caps are MAX_CONCURRENT 1 and MAX_LAUNCHES_PER_DAY 8, memory chores take part of the 8. Conclusions: release the branch first, then remove the owner-approval reminder and let bounded proposals be worked by the janitor, then measure the real backlog across projects and size the caps to it.
 
 ## Rules added by the review of 4de85716
 
