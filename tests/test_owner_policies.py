@@ -86,13 +86,13 @@ def test_open_ticket_refuses_worktree_review_even_with_the_mode_on(
     explicit_state = tmp_path / "explicit-state"
     explicit_state.mkdir()
     monkeypatch.setattr(tickets.state, "state_dir", lambda: default_state)
-    for kwargs in ({"state_dir": explicit_state}, {}):
+    for explicit in (explicit_state, None):
         ticket, why = tickets.open_ticket(
             kind="worktree-review",
             title="t",
             evidence=["e"],
             trdd="3Q2S97DT",
-            **kwargs,
+            state_dir=explicit,
         )
         assert ticket is None
         assert "unknown ticket kind" in why, why
