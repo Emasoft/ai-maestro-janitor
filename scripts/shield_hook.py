@@ -34,8 +34,6 @@ from __future__ import annotations
 import argparse
 import fcntl
 import os
-import re
-import shlex
 import shutil
 import signal
 import subprocess
@@ -49,12 +47,28 @@ sys.path.insert(0, str(_HERE / "lib"))
 import transcript_redact  # noqa: E402
 from arm_prepare import install_stub, resolve_data_dir  # noqa: E402
 from exe_path import exe  # noqa: E402
+
+# WHY imported, not defined here: the prompt hook (scripts/hooks/on-prompt-submit-precommit-gate.py) classifies the same
+# wiring, and one shared definition keeps the two from disagreeing about the gate state (TRDD-DLU7IZG2, janitor#400).
+from precommit_wiring import (  # noqa: E402
+    CHAINED,
+    ENGINE_NAME,
+    GATE_MANAGED,
+    GATE_REPO_OWNED,
+    HOOK,
+    LAUNCHER,
+    MARKER,
+    PATH_PREFIX,
+    PATH_PREFIX_ENV,
+    STUB_NAME,
+    hook_text,
+)
+from precommit_wiring import gate_state as _gate_state  # noqa: E402
+from precommit_wiring import is_managed_text as _is_managed_text  # noqa: E402
+from precommit_wiring import read_text as _read_text  # noqa: E402
+from precommit_wiring import tracked as _tracked_dir  # noqa: E402
 from staged_secret_scan import ScannerError, _disclose_exemptions, _report, scan_index  # noqa: E402
 
-MARKER = "# janitor-shield-hook: installed by /janitor-secrets-shield-scan --install-hook, remove with --uninstall-hook"
-HOOK = "pre-commit"
-CHAINED = "pre-commit.pre-janitor"
-STUB_NAME = "shield-hook-stub.py"
 BUN_INSTALL = "brew install oven-sh/bun/bun"
 UBS_INSTALL = "brew install dicklesworthstone/tap/ubs"
 UPDATE_JANITOR = "claude plugin update ai-maestro-janitor@ai-maestro-plugins --scope user"
@@ -65,16 +79,6 @@ ALLOW_FILE = ".janitor-secret-allow"  # the engine's allow-list, at the reposito
 # (janitor issues #405, #412). Bounded on purpose — a timeout still REFUSES the commit (fail closed), it is never treated as a pass.
 UBS_TIMEOUT_S = 900
 LOCK_WAIT_S = 120
-ENGINE_NAME = "staged_secret_scan.py"  # scripts/lib: the janitor commit-time secret engine (TRDD-FNPDFZWU), run by the hook as is
-ENGINE_REL = "scripts/lib/" + ENGINE_NAME  # the engine the launcher runs, at the repository top
-REPO_OWNER_DECLARATION = "janitor-gate: provided-by-repo"  # git-hooks/pre-commit: the repository owns the hook wiring
-LAUNCHER = "prepare-commit-msg"  # the repo-owned fail-closed secret-scan launcher
-GATE_MANAGED = "managed"
-GATE_REPO_OWNED = "repo-owned"
-GATE_UNVERIFIED = "unverified"
-PATH_PREFIX_ENV = "JANITOR_SHIELD_PATH_PREFIX"
-# "~" is $HOME: the hook text keeps it as $HOME (resolved when the hook runs), scan-staged expands it.
-PATH_PREFIX = ("/opt/homebrew/bin", "/usr/local/bin", "~/.bun/bin", "~/.local/bin")
 # The languages UBS analyses (ubs --only); any other staged file is not handed to it.
 UBS_EXTENSIONS = frozenset(
     {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".rs", ".go", ".java", ".kt", ".kts", ".rb", ".swift", ".cs", ".ex", ".exs", ".sh", ".bash", ".php", ".sql"}
@@ -110,17 +114,18 @@ def hooks_dir(repo: Path) -> Path:
 
 
 def _tracked(directory: Path) -> bool:
-    """True when git tracks any file in the folder. Asked from inside the folder, so a core.hooksPath
-    that points into another repository is judged by that repository, not by a path prefix."""
-    if not directory.is_dir():
-        return False
-    # WHY the work-tree check first: inside a .git folder (the default hooks folder) git is not in any work
-    # tree and `ls-files -- .` lists the WHOLE index, which would read as tracked hooks.
-    inside = _git(directory, "rev-parse", "--is-inside-work-tree")
-    if inside.returncode != 0 or inside.stdout.strip() != "true":
-        return False
-    done = _git(directory, "ls-files", "--", ".")
-    return done.returncode == 0 and bool(done.stdout.strip())
+    """True when git tracks any file in the folder (precommit_wiring.tracked, with this tool's git timeout)."""
+    return _tracked_dir(directory, GIT_TIMEOUT_S)
+
+
+def _repo_top(repo: Path) -> Path:
+    """The work-tree top of `repo`, or `repo` itself when git names none (a bare repository).
+
+    WHY: the repo-owned launcher runs scripts/lib/staged_secret_scan.py from the repository top, so the classifier must
+    look for that engine there; a `--repo` that names a subfolder would otherwise read a real repo-owned gate as unverified.
+    """
+    done = _git(repo, "rev-parse", "--show-toplevel")
+    return Path(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else repo
 
 
 def _is_linked_worktree(repo: Path) -> bool:
@@ -148,44 +153,7 @@ def _missing_tools() -> list[tuple[str, str]]:
     return [(tool, hint) for tool, hint in (("bun", BUN_INSTALL), ("ubs", UBS_INSTALL)) if shutil.which(tool, path=path) is None]
 
 
-# -- hook text ----------------------------------------------------------------
-
-
-def hook_text(stub: Path, plugin_root: Path | None) -> str:
-    """The sh text of the installed pre-commit. The stub path is baked in (absolute, quoted)."""
-    pin = f" --plugin-root {shlex.quote(str(plugin_root))}" if plugin_root else ""
-    stub_q = shlex.quote(str(stub))
-    chained = "$hook_dir/" + CHAINED
-    default_prefix = ":".join("$HOME" + p[1:] if p.startswith("~") else p for p in PATH_PREFIX)
-    # WHY the PATH export comes first: git runs the hook with the PATH of whoever committed, and a minimal one
-    # (an agent harness, a GUI client, cron) has neither python3, bun nor ubs. Every later line, the chained original
-    # included, needs them. `${v:+$v:}` avoids a leading colon, which would put the current directory on PATH.
-    # WHY ${VAR-default}: only an UNSET variable takes the default, so the tests (and a user) can set it empty.
-    # WHY the stub and python3 checks live in the sh text: a missing stub or python3 must not turn into a
-    # silent pass, nor into a bare "command not found"; the committer gets the tool, the command, the next step.
-    return (
-        "#!/bin/sh\n"
-        f"{MARKER}\n"
-        f"janitor_path=${{{PATH_PREFIX_ENV}-{default_prefix}}}\n"
-        'PATH="${janitor_path:+$janitor_path:}$PATH"; export PATH\n'
-        "hook_dir=$(dirname \"$0\")\n"
-        f"if [ -x \"{chained}\" ]; then\n"
-        f"  \"{chained}\" \"$@\" || exit $?\n"
-        "fi\n"
-        f"if [ ! -x {stub_q} ]; then\n"
-        f"  echo \"janitor shield pre-commit: commit REFUSED, the stub {stub} is missing.\" >&2\n"
-        "  echo \"  install it:  /janitor-secrets-shield-scan --install-hook   (run in Claude Code, in this repository)\" >&2\n"
-        "  echo \"  then proceed: run the same git commit again.\" >&2\n"
-        "  exit 1\n"
-        "fi\n"
-        "if ! command -v python3 >/dev/null 2>&1; then\n"
-        "  echo \"janitor shield pre-commit: commit REFUSED, python3 is not on PATH.\" >&2\n"
-        "  echo \"  install it:  brew install python\" >&2\n"
-        "  echo \"  then proceed: run the same git commit again.\" >&2\n"
-        "  exit 1\n"
-        "fi\n"
-        f"exec {stub_q}{pin}\n"
-    )
+# -- hook text: hook_text() and the wiring classifier live in scripts/lib/precommit_wiring.py --------------------
 
 
 def _is_ours(path: Path) -> bool:
@@ -194,83 +162,6 @@ def _is_ours(path: Path) -> bool:
         return path.is_file() and not path.is_symlink() and MARKER in path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
         return False
-
-
-def _read_text(path: Path) -> str | None:
-    """The file text, or None when it is not a readable regular file."""
-    try:
-        return path.read_text(encoding="utf-8") if path.is_file() else None
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-def _executable(path: Path) -> bool:
-    """True for an existing regular file with the executable bit set."""
-    return path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
-
-
-def _is_managed_text(text: str, stub: Path, plugin_root: Path | None) -> bool:
-    """True when the hook text is EXACTLY the generated hook, unpinned or pinned to a plugin folder.
-
-    WHY the whole text and not the marker: a wrapper someone edited still carries the marker, and overwriting it
-    would silently drop their change. The generated text is the only shape this tool may repair or replace.
-    """
-    if text == hook_text(stub, None) or (plugin_root is not None and text == hook_text(stub, plugin_root)):
-        return True
-    # A pinned hook read without knowing its pin (status): the pin is recovered from the last line and the WHOLE text
-    # must still equal the generated one for that pin, so any other edit stays unverified.
-    head = f"exec {shlex.quote(str(stub))} --plugin-root "
-    last = text.splitlines()[-1] if text.splitlines() else ""
-    if last.startswith(head):
-        try:
-            return text == hook_text(stub, Path(shlex.split(last[len(head):])[0]))
-        except (ValueError, IndexError):
-            return False
-    return False
-
-
-def _launcher_statements(text: str) -> list[str]:
-    """The launcher non-comment statements, whitespace-normalized, so an indentation or spacing change alone does not decide."""
-    return [re.sub(r"\s+", " ", line).strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("#")]
-
-
-def _launcher_ok(text: str, repo: Path) -> bool:
-    """True when the launcher is the known fail-closed shape AND the engine it runs exists at the repository top.
-
-    WHY exact statements: a launcher that merely mentions the engine could end in `|| true`, which fails OPEN.
-    """
-    expected = [
-        "set -euo pipefail",
-        "cd \"$(git rev-parse --show-toplevel)\"",
-        f"uv run python {ENGINE_REL} || {{",
-        "echo \"prepare-commit-msg: secret scan blocked the commit (see output above).\"",
-        "exit 1",
-        "}",
-    ]
-    return _launcher_statements(text) == expected and (repo / ENGINE_REL).is_file()
-
-
-def _gate_state(target: Path, repo: Path, stub: Path, plugin_root: Path | None) -> str:
-    """managed, repo-owned or unverified, from the hook wiring alone; read-only, never runs a hook program.
-
-    WHY wiring identification and not a scan receipt: this says who owns the wiring, it does not prove a scan ran.
-    """
-    hook = target / HOOK
-    text = _read_text(hook)
-    if text is not None and _executable(hook) and _executable(stub) and _is_managed_text(text, stub, plugin_root):
-        return GATE_MANAGED
-    launcher = target / LAUNCHER
-    launcher_text = _read_text(launcher)
-    if (
-        text is not None
-        and REPO_OWNER_DECLARATION in text
-        and _executable(hook)
-        and launcher_text is not None
-        and _executable(launcher)
-        and _launcher_ok(launcher_text, repo)
-    ):
-        return GATE_REPO_OWNED
-    return GATE_UNVERIFIED
 
 
 # -- install / ensure / uninstall / status -------------------------------------
@@ -284,11 +175,6 @@ def _prepare_stubs(plugin_root: Path, data_dir: Path, pin: bool) -> Path:
         # The stub verifies the cached version with dispatcher-stub.py routines, loaded from beside it.
         install_stub(plugin_root, data_dir)
     return stub
-
-
-def _tracked_line(stub: Path, plugin_root: Path, pin: bool) -> str:
-    """The exact line the owner adds to a tracked pre-commit, after its existing checks."""
-    return shlex.quote(str(stub)) + (f" --plugin-root {shlex.quote(str(plugin_root))}" if pin else "") + " || exit $?"
 
 
 def _write_hook(target: Path, stub: Path, plugin_root: Path, pin: bool) -> str:
@@ -322,11 +208,13 @@ def cmd_install(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int
     target = hooks_dir(repo)
     if _tracked(target):
         # WHY first, before any write: a tracked hooks folder (husky style) belongs to the project, and writing there
-        # edits the project tree for every cloner. The owner adds the line by hand instead.
+        # edits the project tree for every cloner. WHY no "add this line" recipe any more (janitor#400): a line appended
+        # after the existing checks never runs when the hook exits 0 on its normal successful path, so the recipe could
+        # leave the shield unreachable while looking installed. Only a human who reads the hook can place the call.
         print(f"refused: the hooks folder {target} holds git-tracked files; nothing was written there.")
-        print(f"add this line to {target}/{HOOK}, after the existing checks, to run the shield on staged content:")
+        print(f"  review {target / HOOK} by hand: the shield must run on every path that ends in a successful commit,")
+        print("  not only after the last check; `status` reports gate-state (managed, repo-owned or unverified).")
         # WHY no stub install here: a refusal must change nothing at all, not even the DATA dir.
-        print(f"  {_tracked_line(data_dir / STUB_NAME, plugin_root, pin)}")
         return 1
     stub = _prepare_stubs(plugin_root, data_dir, pin)
     print(_write_hook(target, stub, plugin_root, pin))
@@ -359,7 +247,7 @@ def cmd_ensure(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
     # several sessions run at once; two unlocked installs could rename each other's temp file or chain the janitor hook onto itself.
     fd = _lock(data_dir)
     try:
-        state = _gate_state(target, repo, stub_path, pinned_root)
+        state = _gate_state(target, _repo_top(repo), stub_path, pinned_root)
         if state == GATE_MANAGED:
             print(f"ok: {target / HOOK}")
             return 0
@@ -375,7 +263,7 @@ def cmd_ensure(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
                 print(f"missing: {tool} ({hint})")
             return 4
         stub = _prepare_stubs(plugin_root, data_dir, pin)
-        state = _gate_state(target, repo, stub, pinned_root)
+        state = _gate_state(target, _repo_top(repo), stub, pinned_root)
         if state == GATE_MANAGED:
             # The pre-commit already names the stub (the owner added the line) and only the DATA-dir stub was missing.
             print(f"ok: {target / HOOK}")
@@ -414,7 +302,7 @@ def cmd_status(repo: Path, data_dir: Path) -> int:
     """Print the state as key=value lines; read-only, so it exits 0 in every gate state."""
     target = hooks_dir(repo)
     yes_no = {True: "yes", False: "no"}
-    state = _gate_state(target, repo, data_dir / STUB_NAME, None)
+    state = _gate_state(target, _repo_top(repo), data_dir / STUB_NAME, None)
     print(f"hooks-dir={target}")
     # WHY installed means managed only: a repo-owned or unverified hook is not this tool's install, whatever its marker says.
     print(f"installed={yes_no[state == GATE_MANAGED]}")

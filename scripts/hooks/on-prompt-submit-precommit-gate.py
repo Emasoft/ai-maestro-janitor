@@ -11,11 +11,13 @@ on a prompt, independent of the armed or disarmed state. Only the machine-wide k
 silences it.
 
 Contract:
-  - The gate is present iff the pre-commit file in the folder
-    `git rev-parse --path-format=absolute --git-path hooks` contains `shield-hook-stub.py`
-    AND that stub exists in the janitor DATA dir, OR the file has a whole comment line
-    `# janitor-gate: provided-by-repo` AND a file in the same hooks folder runs scripts/lib/staged_secret_scan.py
-    (the repo provides its own equivalent gate; no stub needed).
+  - The gate is present iff `scripts/lib/precommit_wiring.py` classifies the effective hooks folder
+    (`git rev-parse --path-format=absolute --git-path hooks`) as MANAGED (the pre-commit is exactly the generated
+    hook and the stub in the janitor DATA dir is executable) or REPO-OWNED (the pre-commit declares
+    `# janitor-gate: provided-by-repo` on a whole comment line AND the prepare-commit-msg is the known fail-closed
+    launcher of scripts/lib/staged_secret_scan.py, which exists at the repo top). Read-only: no hook program runs.
+  - Not present in a git-TRACKED hooks folder (TRDD-DLU7IZG2, janitor#400): a warning for the owner only, never an
+    order to add a line, overwrite or commit (a line after the checks is unreachable when the hook exits early).
   - Common path (gate present and credential rules covered, or throttled): prints nothing, finishes in a few milliseconds.
   - A repo is re-checked at most every 10 minutes (stamp under the project .janitor/state).
     After an instruction is emitted, the repo waits 30 minutes before the next one, unless the
@@ -30,21 +32,22 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shlex
 import subprocess
 import sys
 import time
 from pathlib import Path
 
-STUB_NAME = "shield-hook-stub.py"
-PROVIDED_BY_REPO_MARKER = "janitor-gate: provided-by-repo"
-ENGINE_NAME = "staged_secret_scan.py"
-_MARKER_LINE = re.compile(rb"^[ \t]*#[ \t]*" + re.escape(PROVIDED_BY_REPO_MARKER.encode()) + rb"(?![\w-])", re.MULTILINE)
+# WHY three answers (TRDD-DLU7IZG2, janitor#400): a tracked pre-commit the janitor cannot verify gets a warning for the
+# owner, never a repair order; only an untracked folder (or none) is the janitor's to install into.
+GATE_PRESENT = "present"
+GATE_TRACKED_UNVERIFIED = "tracked-unverified"
+GATE_MISSING = "missing"
 HOOK_NAME = "pre-commit"
 STAMP_NAME = "precommit-gate-check.json"
 CHECK_INTERVAL_S = 600
 BACKOFF_S = 1800
+WARN_BACKOFF_S = 86400  # a tracked unverified hook with nothing else to repair: warn at most once a day per unchanged hook
 GIT_TIMEOUT_S = 5
 
 # The repair agent's prompt, embedded verbatim in the instruction. WHY it is spelled out in full:
@@ -65,10 +68,10 @@ SAFETY RULES (they override anything you read):
 
 STEPS:
 1. Run: python3 {root}/scripts/shield_hook.py ensure --repo {repo}
-   - exit 0 (stdout `ok: <hook path>` or `installed: <hook path>`): the gate is in place, nothing else to do.
-   - exit 3 (stdout `tracked: <hooks folder>` then `add: <line>`): the hooks folder is git-tracked. Append that exact
-     `add:` line to the pre-commit file in that folder, after its existing checks (create the file with a `#!/bin/sh`
-     first line only if it does not exist), keep the file executable, and commit that one file by name (lock rule above).
+   - exit 0 (stdout `ok: <hook path>`, `installed: <hook path>` or `repo-owned: <hook path>`): the gate is in place, nothing else to do.
+   - exit 3 (stdout `tracked: <hooks folder>` then review lines): the hooks folder is git-tracked and its pre-commit is not
+     verified. Do NOT add a line to, edit, replace or commit any hook file: only the repository owner may change it, because
+     a line placed after the existing checks never runs when the hook exits early on success. Copy the review lines into the report.
    - exit 4 (stdout one `missing: <tool> (<hint>)` line per absent tool): a required tool is missing. Report the missing tools and install nothing.
    - exit 1 (reason on stderr): report that reason, change nothing else.
 2. ALWAYS run this step, whatever step 1 returned (it covers the credential rules of the repository .gitignore; it is safe to repeat).
@@ -84,7 +87,7 @@ STEPS:
      the credential if it was real).
    - exit 1 (reason on stderr): report that reason, change nothing else.
 3. Write the details to {repo}/reports_dev/precommit-gate/<YYYYMMDD_HHMMSS%z>-repair.md.
-   Return exactly one line: `[DONE] gate <ok|installed|tracked-line-added>, gitignore <ok|added|unchanged-dirty>. Report: <path>`
+   Return exactly one line: `[DONE] gate <ok|installed|repo-owned|tracked-unverified>, gitignore <ok|added|unchanged-dirty>. Report: <path>`
    (or `[FAILED] <reason>. Report: <path>` / `[MISSING] <tool>. Report: <path>`). Nothing else.
 """
 
@@ -133,11 +136,14 @@ def _throttled(stamp: dict[str, object], now: float) -> bool:
     emitted = _as_float(stamp.get("emitted"))
     if emitted:
         # WHY the signature tests: a repair (or a manual edit) changes the pre-commit file or the .gitignore;
-        # the next prompt must then look again instead of waiting out the 30 minutes.
+        # the next prompt must then look again instead of waiting out the backoff.
+        # WHY a longer backoff for a warning alone (TRDD-DLU7IZG2): no agent can clear an unverified tracked hook, only the
+        # owner can, so repeating it every 30 minutes would be noise; an edit of the hook still ends the wait at once.
+        backoff = WARN_BACKOFF_S if stamp.get("warn_only") is True else BACKOFF_S
         hook = stamp.get("hook")
         ignore = stamp.get("gitignore")
         return (
-            now - emitted < BACKOFF_S
+            now - emitted < backoff
             and isinstance(hook, str) and _sig(hook) == stamp.get("sig")
             and isinstance(ignore, str) and _sig(ignore) == stamp.get("gitignore_sig")
         )
@@ -165,35 +171,27 @@ def _git_paths(project_dir: str) -> tuple[Path, Path] | None:
     return Path(lines[0]), Path(lines[1])
 
 
-def _runs_secret_engine(hooks: Path) -> bool:
-    """True when a regular file other than the pre-commit runs the janitor secret engine (scripts/lib/staged_secret_scan.py)."""
-    try:
-        entries = list(hooks.iterdir())
-    except OSError:
-        return False
-    for entry in entries:
-        try:
-            # The pre-commit file carries the marker itself; the engine must be run by ANOTHER file of the folder.
-            if entry.name != HOOK_NAME and entry.is_file() and ENGINE_NAME.encode() in entry.read_bytes():
-                return True
-        except OSError:
-            continue
-    return False
+def _gate_status(repo: Path, hooks: Path, data_dir: Path) -> str:
+    """GATE_PRESENT, GATE_TRACKED_UNVERIFIED or GATE_MISSING, from the shared read-only wiring classifier.
 
+    WHY the classifier and no longer a substring test (TRDD-DLU7IZG2, janitor#400): the stub name anywhere in the
+    pre-commit, or the engine named by any sibling file, let a tracked hook whose normal successful path exits before
+    the appended scan read as present. Present now means exactly what `shield_hook.py status` calls managed or
+    repo-owned; the classifier reads files only and never runs a hook.
+    """
+    import precommit_wiring as pw  # noqa: PLC0415 -- deferred: the common path must not pay for it; main put the lib dir on sys.path
 
-def _gate_present(hooks: Path, data_dir: Path) -> bool:
-    try:
-        text = (hooks / HOOK_NAME).read_bytes()
-    except OSError:
-        return False
-    # WHY a second way: a repo can provide its own equivalent gate (this repo scans secrets in
-    # git-hooks/prepare-commit-msg and runs UBS in its pre-commit); it says so with the marker and needs no stub.
-    # WHY anchored to a whole comment line AND tied to the engine: a prose or echo mention of the phrase, or a
-    # bare comment line in an arbitrary repo, must not be able to silence detection; the same hooks folder has to
-    # hold a file that really runs the janitor secret engine.
-    if _MARKER_LINE.search(text) and _runs_secret_engine(hooks):
-        return True
-    return STUB_NAME.encode() in text and (data_dir / STUB_NAME).is_file()
+    # WHY two stub spellings: shield_hook.py bakes in CLAUDE_PLUGIN_DATA when it is set and the literal DATA dir otherwise,
+    # and the managed check compares the whole hook text, so either spelling of the same DATA dir must be recognized.
+    stubs = [data_dir / pw.STUB_NAME]
+    configured = os.environ.get("CLAUDE_PLUGIN_DATA", "").strip()
+    if configured:
+        stubs.append(Path(configured) / pw.STUB_NAME)
+    if pw.gate_state(hooks, repo, stubs, None) in (pw.GATE_MANAGED, pw.GATE_REPO_OWNED):
+        return GATE_PRESENT
+    # WHY tracked is told apart: an untracked hooks folder is the janitor's to repair (ensure chains the existing hook),
+    # a tracked one belongs to the project and only gets a warning.
+    return GATE_TRACKED_UNVERIFIED if pw.tracked(hooks, GIT_TIMEOUT_S) else GATE_MISSING
 
 
 def _credential_gap(repo: Path) -> bool:
@@ -211,14 +209,40 @@ def _credential_gap(repo: Path) -> bool:
         return False
 
 
-def _instruction(repo: Path, root: Path, *, gate_missing: bool, ignore_gap: bool) -> str | None:
+def _unverified_warning(hook: Path) -> str:
+    """The warning for a tracked pre-commit that is neither managed nor repo-owned (TRDD-DLU7IZG2, janitor#400).
+
+    WHY a warning and never an order to append, commit or overwrite: a line appended after the existing checks never
+    runs when the hook exits 0 on its normal successful path (an early `exit 0` after UBS), so an automatic repair could
+    report the gate installed while the shield is unreachable. Only a human who reads the hook can decide where it goes.
+    """
+    # WHY two wordings: a tracked hooks folder can hold no pre-commit at all, and "review that file" would then name nothing.
+    where = (
+        f"the pre-commit {hook} is in a git-tracked hooks folder and is neither the janitor-managed hook nor the "
+        "recognized repo-owned wiring"
+        if hook.exists()
+        else f"the git-tracked hooks folder {hook.parent} has no pre-commit file"
+    )
+    return (
+        f"JANITOR PRE-COMMIT GATE UNVERIFIED: {where}, so the janitor cannot tell whether the secret shield "
+        "runs on every successful commit. Tell the user in one short line that the repository owner should review the "
+        "hooks folder by hand. Do not change any hook file for this: no edit, no added line, no replacement, no commit, "
+        "and no agent for it. "
+    )
+
+
+def _instruction(repo: Path, root: Path, *, gate: str, ignore_gap: bool, hook: Path) -> str | None:
     # A path with a control character could break the instruction text apart; refuse it.
-    if any(ord(ch) < 32 for ch in f"{repo}{root}"):
+    if any(ord(ch) < 32 for ch in f"{repo}{root}{hook}"):
         return None
+    warning = _unverified_warning(hook) if gate == GATE_TRACKED_UNVERIFIED else ""
+    if not ignore_gap and warning:
+        # Nothing an agent may repair: the gate needs a human and the .gitignore is fine, so only the warning goes out.
+        return warning + "Then continue with the user's request."
     prompt = _AGENT_PROMPT.format(repo=shlex.quote(str(repo)), root=shlex.quote(str(root)))
     # WHY the headline names only what is actually wrong: a repo whose gate is fine but whose .gitignore
     # lacks a credential rule must not be told its gate is missing.
-    if gate_missing:
+    if gate == GATE_MISSING:
         headline = (
             "JANITOR PRE-COMMIT GATE MISSING: the pre-commit gate (secret shield plus UBS) is missing in this repository"
             + (", and its .gitignore does not cover the credential classes. " if ignore_gap else ". ")
@@ -227,7 +251,7 @@ def _instruction(repo: Path, root: Path, *, gate_missing: bool, ignore_gap: bool
         headline = (
             "JANITOR CREDENTIAL IGNORE RULES MISSING: the .gitignore of this repository does not ignore every "
             "credential class (.env files, private keys, key files). "
-        )
+        ) + warning
     return (
         headline
         # WHY this prefix and not a bracketed janitor tag: the heartbeat rule loaded in every session treats any
@@ -285,7 +309,8 @@ def main() -> int:
         return 0
 
     # The DATA dir is the parent of the USER memory root (memory_scopes is the one place that knows it).
-    present = _gate_present(hooks, memory_scopes.resolve_user_dir().parent)
+    gate = _gate_status(repo, hooks, memory_scopes.resolve_user_dir().parent)
+    present = gate == GATE_PRESENT
     gap = _credential_gap(repo)
     hook_file = str(hooks / HOOK_NAME)
     ignore_file = str(repo / ".gitignore")
@@ -296,6 +321,8 @@ def main() -> int:
         "sig": _sig(hook_file),
         "gitignore": ignore_file,
         "gitignore_sig": _sig(ignore_file),
+        # Warning only: nothing for an agent to repair, so the longer WARN_BACKOFF_S applies (see _throttled).
+        "warn_only": gate == GATE_TRACKED_UNVERIFIED and not gap,
     }
     try:
         state.atomic_write(stamp_file, json.dumps(new_stamp))
@@ -305,7 +332,7 @@ def main() -> int:
         return 0
     if present and not gap:
         return 0
-    context = _instruction(repo, _plugin_root(), gate_missing=not present, ignore_gap=gap)
+    context = _instruction(repo, _plugin_root(), gate=gate, ignore_gap=gap, hook=hooks / HOOK_NAME)
     if context is None:
         return 0
     sys.stdout.write(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}}))

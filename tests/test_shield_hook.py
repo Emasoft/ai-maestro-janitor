@@ -167,8 +167,11 @@ def test_existing_ubs_style_hook_is_kept_and_runs_first(box: Box) -> None:
     assert box.commits() == before
 
 
-def test_tracked_hooks_dir_is_refused_and_the_line_is_printed(box: Box) -> None:
-    """A core.hooksPath folder that git tracks is not written: install exits 1 and prints the line to add, naming the stub."""
+def test_tracked_hooks_dir_is_refused_and_no_line_is_printed(box: Box) -> None:
+    """A core.hooksPath folder that git tracks is not written: install exits 1 with manual-review guidance and NO line to paste.
+
+    WHY no line (janitor#400): a pasted line after the existing checks never runs when the hook exits 0 early.
+    """
     box.init()
     tracked = box.repo / "git-hooks"
     tracked.mkdir()
@@ -178,7 +181,8 @@ def test_tracked_hooks_dir_is_refused_and_the_line_is_printed(box: Box) -> None:
     box.git(box.repo, "config", "core.hooksPath", "git-hooks")
     done = box.hook("install")
     assert done.returncode == 1
-    assert "refused" in done.stdout and "shield-hook-stub.py" in done.stdout and "|| exit $?" in done.stdout
+    assert "refused" in done.stdout and "review" in done.stdout, done.stdout
+    assert "shield-hook-stub.py" not in done.stdout and "|| exit $?" not in done.stdout and "add this line" not in done.stdout
     assert sorted(p.name for p in tracked.iterdir()) == ["pre-push"]
 
 
@@ -900,7 +904,14 @@ def test_ensure_reports_an_unverified_tracked_hook_and_pastes_nothing(box: Box) 
     tracked = box.repo / "git-hooks"
     tracked.mkdir()
     hook = tracked / "pre-commit"
-    hook.write_text("#!/bin/sh\n# ubs-style check that succeeds\nubs --staged\nexec python3 scripts/lib/staged_secret_scan.py\n", encoding="utf-8")
+    # WHY this shape (janitor#400): the normal clean path exits 0 right after UBS, so the stub call appended below it is
+    # unreachable; a stub-name or engine-name test would call this hook wired. Static text only: no hook program runs here.
+    stub = box.data / "shield-hook-stub.py"
+    hook.write_text(
+        "#!/bin/sh\n# ubs-style check that succeeds\nif ubs --staged; then\n  exit 0\nfi\nexit 1\n"
+        f"\x27{stub}\x27 || exit $?\n# staged_secret_scan.py\n",
+        encoding="utf-8",
+    )
     hook.chmod(0o750)
     box.git(box.repo, "add", "git-hooks/pre-commit")
     box.git(box.repo, "commit", "-q", "-m", "hooks")
@@ -912,6 +923,10 @@ def test_ensure_reports_an_unverified_tracked_hook_and_pastes_nothing(box: Box) 
     assert "add:" not in done.stdout
     assert "review" in done.stdout
     assert (hook.read_bytes(), stat.S_IMODE(hook.stat().st_mode)) == before
+    # The stub the appended line names is present, so only the reachability of that line keeps this unverified.
+    assert stub.is_file()
+    status = box.hook("status").stdout
+    assert "gate-state=unverified" in status and "installed=no" in status, status
 
 
 def test_direct_install_refuses_a_tracked_hooks_dir_and_leaves_the_hook(box: Box) -> None:
