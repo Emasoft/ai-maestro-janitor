@@ -4,7 +4,7 @@ title: Janitor solves every ticket and proposal itself with background agents an
 column: todo
 status: tasked
 created: 2026-12-17T19:57:04+0100
-updated: 2026-12-17T22:02:19+0100
+updated: 2026-12-18T11:13:43+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -51,3 +51,4 @@ Audit report: reports_dev/autonomy-audit/report.md (pending). Mods-expert design
 - Open risk, provenance: the auto-approve loop filters only on the ticket kind, so any card in design/proposals/ of an allowlisted kind is approved in an opted-in project. Planned check: require the ticket-origin field that propose() writes. Not built.
 - Open risk, worktree read: the ticket worktree is cut from HEAD, but approve() leaves the promoted card uncommitted in the main tree. The launch prompt names the project root, so the agent should read the card there. Untested.
 - Open risk, silent proposals: proposals of the excluded kinds and proposals in projects without the marker print nothing now. Worker 2 also changed detector tests to assert empty output for branch protection, workflow security and GitHub config. Before shipping, check that the findings ledger still records those findings. Note: commit 6e77ada3a (auto-commit) changes the ticket-dispatch detector while the tests that assert it land in f9d8e55a5, so 6e77ada3a alone fails them on bisect.
+- Open (2026-12-18): janitor lines that ask a person to approve are still to be removed. In this checkout scripts/lib/tickets.py open_ticket (about L679) still says to approve the proposal with /janitor-ticket-open --trdd. The reported 'approve the fix with' (GHCFG/ledger) and 'await YOUR approval' wording was not found in scripts/*.py by text search, so its source is unverified (it may come from the installed release or a split string).
