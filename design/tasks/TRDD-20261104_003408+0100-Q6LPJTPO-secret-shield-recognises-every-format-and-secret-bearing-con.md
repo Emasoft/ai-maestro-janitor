@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-18T16:12:28+0100
+updated: 2026-12-18T16:25:11+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -153,6 +153,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-12-18T15:58:49+0100 — control rows added: every value hidden in its ordinary position, so the three misses come from position. hf_ glued to a letter is also visible; a GitHub token in serialized JSON text is visible to plain redact only. The glued-key forms have no KNOWN-MISSES.md entry and are expected fixable (not measured), so they stay backlog here. The GitHub-token escape case is the open defect TRDD-5VZTPXBJ; its known-defect test (known-misses.test.ts, awsSecretKeyAssignment) covers the AWS assignment too, although the card text names token rules only. Plain redact also runs in scripts/shield_scan through redactAll, so its misses reach the disk scan of non-JSONL text. The connection-string-key match on this card is in the sentence beginning 'known misses after a28d3631'; its value was not printed.
 - 2026-12-18T16:08:43+0100 — the commit gate's scanner (scripts/shield_scan/scan.ts, passes secrets and cards, this branch) run on fake values: in a .json file and in a numbered .txt line it misses the AWS assignment and the GitHub token after a literal backslash-n and the digit-free bearer in escaped JSON, and catches all three in a .jsonl file; it misses sk- and hf_ keys glued to a letter in all three. A plain token is caught in all three (probe reports_dev/main-agent/probe_scan.py).
 - 2026-12-18T16:12:26+0100 — main-agent ruling, the owner can veto: release run 11 goes first and these misses are fixed after it. The installed 3.11.1 scanner gives the same result for all six cases in all three file forms (probe_scan.py run on the plugin cache), so releasing adds none of these misses, and no untested pattern change enters the release.
+- 2026-12-18T16:25:10+0100 — the commit gate also misses the AWS assignment in a .jsonl file when the value holds a literal backslash-n (the doubly escaped row of probe_scan.py), so a .jsonl name does not cover it.
 
 ## Notes
 
