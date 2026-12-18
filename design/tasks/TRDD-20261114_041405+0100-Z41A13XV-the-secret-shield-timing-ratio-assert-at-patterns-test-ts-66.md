@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T21:33:04+0100
+updated: 2026-12-18T23:06:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -51,3 +51,4 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-18 CURRENT NEXT STEP (replaces the earlier 2026-12-18 next steps): at CPU 70 or less, run card, email, patterns and known test files outside publish (copy keeps every non-test file; counts, not exit code). No v3.11.1 comparison for card and email: their sources and tests are unchanged. For patterns.test.ts, which changed, compare with the v3.11.1 file. No publish run before this.
 2026-12-18 publish condition: run publish only if the isolated run has no failure in the card, email and known files, and patterns.test.ts has no failure that its v3.11.1 version does not also show in the same conditions. Otherwise do not publish: record the failing test names and counts here and diagnose them first.
 2026-12-18 correction: meeting the publish condition only permits trying publish. Publish step 2b runs the whole shield suite and fails on any failing test, including one that v3.11.1 also shows; such a failure still has to be fixed (limits are not raised).
+2026-12-18 isolated run (reports_dev/main-agent/iso-20261218b): head card+email+patterns+known = 908 pass 6 fail; v3.11.1 patterns.test.ts alone = 803 pass 0 fail. Publish condition NOT met. Failures: card '1-' repeated 1444 ms; email a-and-at-sign 1955 ms, a-dot 1163 ms, at-a-dot 2080 ms, one-address-per-line 1178 ms (limit 100); patterns ssh 'many whole keys' growth ratio. The ssh test exists in v3.11.1 and passed there; patterns.ts is unchanged since v3.11.1. CPU was about 97 to 100 percent during the runs, and head ran 4 files against 1, so load is a likely cause, not proved. Next step: at CPU 70 or less, run head patterns, card and email each alone.
