@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T19:02:03+0100
+updated: 2026-12-18T19:07:15+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -79,7 +79,8 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - jev-auto-allow already redacts some tool output with the library (inferred from output-redaction.ts and register.tsx).
 - The publish hold also covers commits 0e997b8d1 and 59f27524a: partly reviewed, their tests never run.
 - 2026-12-18 peer report, not checked here: escape-boundary miss fixed in library commit 8fcc22d on unpushed branch v050, in no release; remaining test comparison still running.
-- 2026-12-18 adoption gate is two-way, told to the library session: nothing the janitor's shield hides today may stop being hidden, and no masked value or ordinary text may become hidden, also right after a written backslash-n or percent escape. Truncated tokens are an open reading, see the bdf6a7e entry. Compare both ways at the library's tag.
+- 2026-12-18 adoption gate is two-way, told to the library session: nothing the janitor's shield hides today may stop being hidden, and no masked value or ordinary text may become hidden, also right after a written backslash-n or percent escape. A token or key cut by more than 50% of its original length is a false positive (owner) and must not become hidden; only smaller cuts are open, see the bdf6a7e entry. Compare both ways at the library's tag.
 - 2026-12-18 peer report, not checked here: library commit ae75a56 (branch v050, unpushed, no tag). Still visible there: glued sk- and hf_ keys, zero-width space, digit-free bearer in escaped JSON, token after a written u-escape, x-escape, colour code or form feed. At adoption adapt tests/test_secret_shield_jwtwide_last_pass.py (redactInto no longer ends with return out).
 - 2026-12-18 release 3.12.0 is pending: run 11 failed step 2b on 4 timing tests (TRDD-Z41A13XV). Run 12 is next, at CPU 70 or less. Load is the likely cause, not tested. If run 12 fails the same way, run the card and email test files alone and compare with v3.11.1 before any further run.
-- 2026-12-18 adopt bdf6a7e, not ae75a56 (peer report, not checked here). Truncated tokens are open: the owner's 50% case was an example, and his 2026-12-18 order counts incomplete tokens as already redacted with no threshold. Not a release or adoption blocker meanwhile (main-agent reading, vetoable): hiding one leaks nothing, and the janitor's shield already hides bare ghp_ plus 24 characters and three dots (probed with a fake value; after a written backslash-n it stays visible). Its patterns, pipeline, cookie-context and redact-bridge reruns are still owed.
+- 2026-12-18 adopt bdf6a7e, not ae75a56 (peer report, not checked here). Cuts of more than 50% are decided (owner: false positive). Smaller cuts are open, because the owner's 2026-12-18 order counts incomplete tokens as already redacted with no threshold. The smaller cuts are not a release or adoption blocker meanwhile (main-agent reading, vetoable): hiding one leaks nothing, and the janitor's shield already hides bare ghp_ plus 24 characters and three dots (probed with a fake value; after a written backslash-n it stays visible). Its patterns, pipeline, cookie-context and redact-bridge reruns are still owed.
+- 2026-12-18 long key cut by about 70% (fake sk-ant-api03- value, probed): the janitor's shield hides it bare and leaves it visible after a written backslash-n. The bare hiding is a false positive of ours, to fix at adoption. The library (its report) now also hides it after a written escape: that fails the gate. Told the library.
