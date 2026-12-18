@@ -4618,7 +4618,6 @@ powermods
 udqlnmwp
 unrewritable
 ticketless
-itermbug
 lexists
 casefolding
 xfail
