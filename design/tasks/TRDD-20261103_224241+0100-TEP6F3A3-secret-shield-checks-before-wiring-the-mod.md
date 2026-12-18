@@ -4,7 +4,7 @@ title: Secret-shield checks before wiring the mod
 column: design
 status: tasked
 created: 2026-11-03T22:42:41+0100
-updated: 2026-11-04T21:49:32+0100
+updated: 2026-12-18T13:49:27+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -40,3 +40,4 @@ If any check finds a blocker for wiring (for example an older Claude Code reject
 ## Approval log
 
 - 2026-11-03T22:42:41+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-18T13:49:27+0100 — moved here from TRDD-0Y3UW1NF, still unanswered, to measure before wiring: (E) do mod tool.call hooks, and so the write-back guard, fire for subagent and Workflow tool calls; (F) does any janitor Python hook rewrite tool output with a placeholder of another shape.
