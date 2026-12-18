@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T21:30:20+0100
+updated: 2026-12-18T21:33:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -50,3 +50,4 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-18 second correction: of run 12's four growth or linearity failures, three are in patterns.test.ts (changed since v3.11.1) and one, 'the time is linear in the text: 2000 values over 1 MB', is in known.test.ts (unchanged); none of the four is assessed. The isolated card and email run also compares the result with the v3.11.1 files. Method, untried: the copy keeps every non-test file, and the pass and fail counts are the result, not the exit code (the runner fails any run below its pass floor). Proposed, not started: run the timing tests as a separate gate step with the same limits, so the rest of the suite does not load them; it waits for the isolated run to show whether that helps.
 2026-12-18 CURRENT NEXT STEP (replaces the earlier 2026-12-18 next steps): at CPU 70 or less, run card, email, patterns and known test files outside publish (copy keeps every non-test file; counts, not exit code). No v3.11.1 comparison for card and email: their sources and tests are unchanged. For patterns.test.ts, which changed, compare with the v3.11.1 file. No publish run before this.
 2026-12-18 publish condition: run publish only if the isolated run has no failure in the card, email and known files, and patterns.test.ts has no failure that its v3.11.1 version does not also show in the same conditions. Otherwise do not publish: record the failing test names and counts here and diagnose them first.
+2026-12-18 correction: meeting the publish condition only permits trying publish. Publish step 2b runs the whole shield suite and fails on any failing test, including one that v3.11.1 also shows; such a failure still has to be fixed (limits are not raised).
