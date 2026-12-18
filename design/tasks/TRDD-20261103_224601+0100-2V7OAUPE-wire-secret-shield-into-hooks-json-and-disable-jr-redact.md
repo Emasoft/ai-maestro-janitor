@@ -4,7 +4,7 @@ title: Wire secret-shield into hooks.json and disable jr-redact
 column: blocked
 status: tasked
 created: 2026-11-03T22:46:01+0100
-updated: 2026-12-18T11:36:37+0100
+updated: 2026-12-18T11:43:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,11 +17,11 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-03T22:46:01+0100
-blocked-by: [0Y3UW1NF, TEP6F3A3, 3GP0D06D, KADV0ZO6, D3R3DVFV]
-unblock-when: [trdd:0Y3UW1NF terminal, trdd:TEP6F3A3 terminal, trdd:3GP0D06D terminal, trdd:KADV0ZO6 terminal, trdd:D3R3DVFV terminal]
+blocked-by: [0Y3UW1NF, TEP6F3A3, 3GP0D06D, KADV0ZO6, D3R3DVFV, OT4NW627]
+unblock-when: [trdd:0Y3UW1NF terminal, trdd:TEP6F3A3 terminal, trdd:3GP0D06D terminal, trdd:KADV0ZO6 terminal, trdd:D3R3DVFV terminal, trdd:OT4NW627 terminal]
 pre-block-column: design
-blocker-probe: for i in 0Y3UW1NF TEP6F3A3 3GP0D06D KADV0ZO6 D3R3DVFV; do trddgrep --porcelain show $i | cut -f3; done | grep -cE '^(complete|published|live)$'
-blocker-holds-if: not-match:^5$
+blocker-probe: for i in 0Y3UW1NF TEP6F3A3 3GP0D06D KADV0ZO6 D3R3DVFV OT4NW627; do trddgrep --porcelain show $i | cut -f3; done | grep -cE '^(complete|published|live)$'
+blocker-holds-if: not-match:^6$
 ---
 
 # Wire secret-shield into hooks.json and disable jr-redact

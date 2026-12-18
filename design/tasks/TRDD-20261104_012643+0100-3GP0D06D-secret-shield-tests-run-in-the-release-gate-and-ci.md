@@ -29,7 +29,7 @@ The secret-shield mod's tests (hooks/secret-shield/tests, run through the mods t
 Commit a runner for the mod tests (assembling the mod the way the scratch script does), add it to the publish gate next to pytest, ruff, mypy and pyright, and run it in CI. It fails closed when the runtime it needs is missing.
 Open question: can a CI runner get the mods test kit (claude-code/testing) and its runtime without interaction? If it cannot, the gate runs locally in publish.py only, and CI reports the missing step as a coverage gap rather than going permanently red.
 ## Done when
-A deliberate failing shield test makes the gate step fail when that step is run on its own, without publishing, and makes CI fail on a feature branch.
+A deliberate failing shield test makes the gate step fail when that step is run on its own, without publishing. CI is not required (ruling of 2026-12-18, Approval log).
 Found during TRDD-Q6LPJTPO (review of commit baeecd80).
 - The runner names hooks/secret-shield/tests explicitly and never runs a root-level bun test: _corpus_dev/ holds about 130 cloned untrusted repos with their own *.test.ts and *.spec.* files, which a root discovery would run (review finding, 2026-11-04).
 
@@ -50,6 +50,6 @@ Found during TRDD-Q6LPJTPO (review of commit baeecd80).
 
 ## Owner decisions open
 
-- decision:ci-claude-install — run the shield tests in CI (needs claude on the runner and a push to prove) or accept the local gate only.
-- decision:release-requires-claude — publish and the pre-push gate now hard-require claude and gate on the installed, unpinned Claude Code version; accept, or pin a version.
+- CLOSED 2026-12-18, see Approval log: decision:ci-claude-install — run the shield tests in CI (needs claude on the runner and a push to prove) or accept the local gate only.
+- CLOSED 2026-12-18, see Approval log: decision:release-requires-claude — publish and the pre-push gate now hard-require claude and gate on the installed, unpinned Claude Code version; accept, or pin a version.
 - 2026-11-14: the acceptance criterion of this card's EHT TRDD-Z41A13XV changed while this card sits in human_review. Old: the ratio assert passes 20 runs at load 45 or more. New: it, or its increment-1b replacement, passes 20 probes of the real module while 35 CPU-only workers run under the TRDD-OD5Z90YL D8 harness. Reason: load average lags and is moved by other sessions; contention is what the check must survive. Main-agent ruling under TRDD-S6GX1DHN; veto it here if the old criterion must stand.
