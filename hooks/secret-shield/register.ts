@@ -57,8 +57,8 @@ function writesMarker(tool: string, input: Record<string, unknown>): boolean {
 
 export const register: Register = (on, options) => {
   // WHY before the secret_shield_enabled return: markers already shown in a session outlive the option, so the
-  // guard runs whenever the module loads. Flat rule, no file read: no tracked file holds a literal marker
-  // (tests/test_no_literal_janitor_marker.py), so it blocks no legitimate edit.
+  // guard runs whenever the module loads. Flat rule, no file read: it relies on no tracked file holding a literal
+  // marker (tests/test_no_literal_janitor_marker.py fails while one does); an edit restating such a line is denied.
   // The matcher keeps it to the four tools it reads; a second matcher-less tool.call hook is refused at load.
   on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit', 'Bash'] }, async ($, e, next) => {
     if (writesMarker(e.tool, e as unknown as Record<string, unknown>)) return { deny: WRITE_BACK_DENY }

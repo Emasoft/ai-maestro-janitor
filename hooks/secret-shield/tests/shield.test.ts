@@ -308,7 +308,7 @@ test('a throw after next withholds the result', async ($, on) => {
   expect(ran).toBe(1)
 })
 
-test('a throw before next on a secret file denies', { options: { secret_shield_block_files: true } }, async ($, on) => {
+test('a throw before next on a read aimed at a secret file denies (the check fails before it judges the path)', { options: { secret_shield_block_files: true } }, async ($, on) => {
   const tool = stubTool(on)
   // The test kit sends only plain data, and no plain string path makes the check throw once it judged the file
   // secret (the toast is not awaited). So the read of .env comes as a list holding the path: the secret-file
