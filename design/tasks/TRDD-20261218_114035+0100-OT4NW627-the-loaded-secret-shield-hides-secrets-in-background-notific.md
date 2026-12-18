@@ -4,7 +4,7 @@ title: The loaded secret shield hides secrets in background notifications
 column: todo
 status: tasked
 created: 2026-12-18T11:40:35+0100
-updated: 2026-12-18T11:40:35+0100
+updated: 2026-12-18T11:51:28+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -26,3 +26,7 @@ Owner order 2026-12-18 on TRDD-RYFF7ZZR. prompt.submit cannot rewrite a notifica
 ## Approval log
 
 - 2026-12-18T11:40:35+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes
+
+- Accepted outcomes: the notification is rewritten, or, if the probe shows no mechanism can rewrite it, dropped or withheld, shown by test.

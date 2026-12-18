@@ -1,10 +1,10 @@
 ---
 trdd-id: 3GP0D06D
-title: secret-shield tests run in the release gate and CI
-column: human_review
+title: secret-shield tests run in the release gate
+column: blocked
 status: tasked
 created: 2026-11-04T01:26:43+0100
-updated: 2026-12-18T11:36:22+0100
+updated: 2026-12-18T11:51:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -19,14 +19,16 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-04T01:26:43+0100
 eht: [Z41A13XV]
 implementation-commits: [c0da4a21]
+blocked-by: [Z41A13XV]
+pre-block-column: human_review
 ---
 
-# secret-shield tests run in the release gate and CI
+# secret-shield tests run in the release gate
 
 ## Problem
 The secret-shield mod's tests (hooks/secret-shield/tests, run through the mods test kit) are run today only by a scratch runner script outside the repo. No committed runner exists. A grep found no reference to secret-shield in scripts/, tests/ or .github/ apart from the wiring-gate test, so publish.py and CI most likely do not run them; confirm this by reading publish.py's gate step first. If so, a release can ship a shield that fails its own tests, and every 'no behaviour change' step of TRDD-Q6LPJTPO rests on a worker happening to run the scratch script.
 ## Do
-Commit a runner for the mod tests (assembling the mod the way the scratch script does), add it to the publish gate next to pytest, ruff, mypy and pyright, and run it in CI. It fails closed when the runtime it needs is missing.
+Commit a runner for the mod tests (assembling the mod the way the scratch script does), add it to the publish gate next to pytest, ruff, mypy and pyright. No CI job (ruling of 2026-12-18). It fails closed when the runtime it needs is missing.
 Open question: can a CI runner get the mods test kit (claude-code/testing) and its runtime without interaction? If it cannot, the gate runs locally in publish.py only, and CI reports the missing step as a coverage gap rather than going permanently red.
 ## Done when
 A deliberate failing shield test makes the gate step fail when that step is run on its own, without publishing. CI is not required (ruling of 2026-12-18, Approval log).

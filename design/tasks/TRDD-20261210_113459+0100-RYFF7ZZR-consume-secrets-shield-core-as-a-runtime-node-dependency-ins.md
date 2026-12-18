@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T11:36:40+0100
+updated: 2026-12-18T11:51:25+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -71,3 +71,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - No mechanism can rewrite thinking, tool_use input or media blocks, or raw files already on disk. Evidence: reports_dev/shield-unify/mechanism.md section 5 and report.md.
 - Hold publish run 11 until the guard worker has reported, its diff is reviewed and its tests have run.
 - Not covered by wiring alone: no secret is stored in the DB, typed prompts are scanned only with an off-by-default option, the card-number pass does not run, values nested deeper than 12 levels are skipped (TRDD-UBWU9AQC).
+- Library session state, its message of 2026-12-18T11:51:23+0100 (not verified): 0.4.0 unpublished, waiting on its user's decision, no green full run, consumers reports-sanitizer, ghbook and claude-auto-allow not confirmed; vault recording, #16 and #17 not implemented and waiting on its user.
