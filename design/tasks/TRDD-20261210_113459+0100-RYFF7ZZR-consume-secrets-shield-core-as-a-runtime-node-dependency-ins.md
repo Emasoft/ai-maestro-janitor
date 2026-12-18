@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T21:24:13+0100
+updated: 2026-12-18T21:34:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -91,3 +91,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - 2026-12-18 the owed isolated run covers the card, email, patterns and known test files; the v3.11.1 comparison is only for patterns.test.ts (TRDD-Z41A13XV).
 - 2026-12-18 peer report, not checked here: library commit 53bf961 (v050, unreleased) stops the npmrc-auth-token value at a trailing backslash, so escaped JSON keeps parsing (the Q6LPJTPO npmrc criterion). Compare at the tag.
 - 2026-12-18 npmrc pattern: told the library this is not a consumer confirmation. hooks/secret-shield/tests/patterns.test.ts:1898 pins the old pattern text in the rule-order test and must be edited at adoption. Library reports the short case tested in 574b524 (not checked here).
+2026-12-18 by the library's report (unchecked): the escaped-quote npmrc miss is fixed locally on v050 (library card OMD9D9I5), unreleased; its npmrc pattern's optional quote is now written (?:\\*["'])? and our rule-list pin needs that form at adoption.
