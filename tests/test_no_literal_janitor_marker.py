@@ -30,6 +30,7 @@ def _git_grep(cwd: Path, *extra: str) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         check=False,
+        timeout=60,
     )
 
 
@@ -48,7 +49,8 @@ def test_the_pattern_finds_a_full_marker_and_not_the_placeholder(tmp_path: Path)
 def test_no_tracked_file_holds_a_literal_marker() -> None:
     if not (_REPO / ".git").exists():
         pytest.skip("not a git checkout: there are no tracked files to check")
-    found = _git_grep(_REPO)
+    # Archived cards are immutable (ruling on TRDD-0Y3UW1NF), so design/archived is not checked.
+    found = _git_grep(_REPO, "--", ":(exclude)design/archived")
     # git grep exits 1 when nothing matched, 0 on a match, and above 1 on an error.
     assert found.returncode in (0, 1), found.stderr
     assert found.returncode == 1, (

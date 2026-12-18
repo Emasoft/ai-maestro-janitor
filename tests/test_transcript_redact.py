@@ -20,7 +20,7 @@ from _fake_secrets import secret
 
 HOMES = ["/Users/runner"]
 FAKE_KEY = secret("gh" + "p_", "tkq-inc-a", 36)
-KEY_MARK = "[JANITOR-REDACTED:github-token]"
+KEY_MARK = "[JANITOR-" "REDACTED:github-token]"
 TIMEOUT_S = 120.0
 # The suite denies every real binary by default (tests/sandbox_guard.py); this file exists to run the REAL bun and the REAL bridge, so it opts in.
 pytestmark = pytest.mark.real_subprocess("bun")
@@ -222,7 +222,7 @@ def test_bridge_op_all_runs_every_pass_when_passes_is_absent() -> None:
     """Op all with no passes hides the secret, the email and the home path, and merges the counts of the passes."""
     text = f"key {FAKE_KEY} mail ada{chr(64)}mail.test at /Users/runner/proj/a.py"
     out = _bridge_one({"op": "all", "t": text, "homes": HOMES})
-    assert KEY_MARK in out["t"] and "[JANITOR-REDACTED:email]" in out["t"]
+    assert KEY_MARK in out["t"] and "[JANITOR-" "REDACTED:email]" in out["t"]
     assert "runner" not in out["t"] and "~/proj/a.py" in out["t"]
     assert out["h"] == {"github-token": 1, "email": 1, "home-path": 1}
 
