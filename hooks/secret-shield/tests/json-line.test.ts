@@ -4,7 +4,7 @@
 // The fakes are built at run time from generated bodies; a vendor prefix or a PEM marker is split in the source, and no assertion prints a value.
 import { describe, expect, test } from 'claude-code/testing'
 
-import { countOf, mapJsonLineStrings, propagates, redact, redactJsonLine } from '../patterns'
+import { countOf, mapJsonLineStrings, mark, propagates, redact, redactJsonLine } from '../patterns'
 
 const j = (...parts: string[]) => parts.join('')
 const BASE62 = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'
@@ -283,7 +283,7 @@ describe('redactJsonLine leaves a clean line alone', () => {
     const token = j('gh', 'p_') + b62('numbers', 36)
     const line = `{"b":12345678901234567890,"a":1.0e5,"s":"x ${token}","n":[1.50,2e3]}`
     const out = redactJsonLine(line)
-    expect(out.text).toBe('{"b":12345678901234567890,"a":1.0e5,"s":"x [JANITOR-REDACTED:github-token]","n":[1.50,2e3]}')
+    expect(out.text).toBe('{"b":12345678901234567890,"a":1.0e5,"s":"x ' + mark('github-token') + '","n":[1.50,2e3]}')
     expect(countOf(out.hits)).toBe(1)
   })
 
@@ -338,7 +338,7 @@ describe('redactJsonLine keeps a member whose key is a secret', () => {
       const out = redactJsonLine(line)
       const parsed = JSON.parse(out.text) as Record<string, unknown>
       expect(viewsOf(out.text).includes(token)).toBe(false)
-      expect(parsed.other).toBe('[JANITOR-REDACTED:github-token]')
+      expect(parsed.other).toBe(mark('github-token'))
       expect(Object.values(parsed)).toContain('plain text')
       expect(out.text.includes('undefined')).toBe(false)
     }

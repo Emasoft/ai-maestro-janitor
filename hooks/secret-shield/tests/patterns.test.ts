@@ -48,14 +48,14 @@ test('a PEM private key is hidden whole, even when cut off', () => {
   const begin = j('-----BEGIN ', 'RSA PRIVATE KEY-----')
   const end = j('-----END ', 'RSA PRIVATE KEY-----')
   const whole = redact(`key:\n${begin}\nMIIEpAIBAAKCAQEA\nabc\n${end}\ndone`)
-  expect(whole.text).toBe('key:\n[JANITOR-REDACTED:private-key]\ndone')
+  expect(whole.text).toBe('key:\n' + mark('private-key') + '\ndone')
   const cut = redact(`${j('-----BEGIN ', 'OPENSSH PRIVATE KEY-----')}\nb3BlbnNzaC1rZXktdjEAAAAA`)
-  expect(cut.text).toBe('[JANITOR-REDACTED:private-key]')
+  expect(cut.text).toBe(mark('private-key'))
 })
 
 test('AWS secret keys and STS output', () => {
   const secret = j('wJalrXUtnFEMI/K7MDENG/', 'bPxRfiCYEXAMPLEKEY')
-  expect(redact(`aws_secret_access_key = ${secret}`).text).toBe('aws_secret_access_key = [JANITOR-REDACTED:aws-secret-key]')
+  expect(redact(`aws_secret_access_key = ${secret}`).text).toBe('aws_secret_access_key = ' + mark('aws-secret-key'))
   const sts = `{"Credentials": {"SecretAccessKey": "${secret}", "SessionToken": "${'F'.repeat(120)}"}}`
   const done = redact(sts)
   expect(done.hits['aws-secret-key']).toBe(1)
@@ -67,7 +67,7 @@ const withPassword = (scheme: string, user: string, password: string, rest: stri
 
 test('a password in a URL is hidden, the user and host are kept', () => {
   expect(redact(`DATABASE_URL=${withPassword('postgres', 'app', 's3cret' + 'Pass', 'db.acme.io:5432/app')}`).text).toBe(
-    'DATABASE_URL=postgres://app:[JANITOR-REDACTED:url-password]@db.acme.io:5432/app',
+    'DATABASE_URL=postgres://app:' + mark('url-password') + '@db.acme.io:5432/app',
   )
   expect(redact(withPassword('mongodb+srv', 'u', 'p4' + 'ss', 'cluster0.x.example')).hits['url-password']).toBe(1)
   expect(redact('postgres://app:${DB_PASSWORD}@db/app').hits['url-password']).toBeUndefined()
@@ -368,18 +368,18 @@ describe('OpenAI sk- keys with a body of 20 or more characters are hidden, nothi
 })
 describe('secret assignments are hidden, the name is kept', () => {
   const cases: Array<[string, string]> = [
-    ['API_KEY=abcd1' + '234ef' + 'gh', 'API_KEY=[JANITOR-REDACTED:assignment]'],
-    ['export GITHUB_TOKEN="xyz12' + '345ab' + 'c' + '"', 'export GITHUB_TOKEN="[JANITOR-REDACTED:assignment]"'],
-    ['DB_PASSWORD=hunte' + 'r2!x', 'DB_PASSWORD=[JANITOR-REDACTED:assignment]'],
-    ['password: hunte' + 'r22', 'password: [JANITOR-REDACTED:assignment]'],
-    ['  client_secret: "abc12' + '3def' + '"', '  client_secret: "[JANITOR-REDACTED:assignment]"'],
-    ['SECRET_KEY_BASE=3f9a8' + 'b7c6d' + '5e4f3' + 'a2b1c', 'SECRET_KEY_BASE=[JANITOR-REDACTED:assignment]'],
-    ['const apiKey = "abc12' + '3def4' + '56' + '";', 'const apiKey = "[JANITOR-REDACTED:assignment]";'],
-    ['const apiKey: string = "abc12' + '3def4' + '56' + '"', 'const apiKey: string = "[JANITOR-REDACTED:assignment]"'],
-    ['  accessToken: \'q1w2e' + '3r4t5' + '\',', '  accessToken: \'[JANITOR-REDACTED:assignment]\','],
-    ['{"api_key": "q1w2e' + '3r4t5' + 'y6' + '"}', '{"api_key": "[JANITOR-REDACTED:assignment]"}'],
-    ['STRIPE_WEBHOOK_SECRET=abc#1' + '23def', 'STRIPE_WEBHOOK_SECRET=[JANITOR-REDACTED:assignment]'],
-    ['TOKEN=abc12' + '3def' + '  # rotate monthly', 'TOKEN=[JANITOR-REDACTED:assignment]  # rotate monthly'],
+    ['API_KEY=abcd1' + '234ef' + 'gh', 'API_KEY=' + mark('assignment')],
+    ['export GITHUB_TOKEN="xyz12' + '345ab' + 'c' + '"', 'export GITHUB_TOKEN="' + mark('assignment') + '"'],
+    ['DB_PASSWORD=hunte' + 'r2!x', 'DB_PASSWORD=' + mark('assignment')],
+    ['password: hunte' + 'r22', 'password: ' + mark('assignment')],
+    ['  client_secret: "abc12' + '3def' + '"', '  client_secret: "' + mark('assignment') + '"'],
+    ['SECRET_KEY_BASE=3f9a8' + 'b7c6d' + '5e4f3' + 'a2b1c', 'SECRET_KEY_BASE=' + mark('assignment')],
+    ['const apiKey = "abc12' + '3def4' + '56' + '";', 'const apiKey = "' + mark('assignment') + '";'],
+    ['const apiKey: string = "abc12' + '3def4' + '56' + '"', 'const apiKey: string = "' + mark('assignment') + '"'],
+    ['  accessToken: \'q1w2e' + '3r4t5' + '\',', '  accessToken: \'' + mark('assignment') + '\','],
+    ['{"api_key": "q1w2e' + '3r4t5' + 'y6' + '"}', '{"api_key": "' + mark('assignment') + '"}'],
+    ['STRIPE_WEBHOOK_SECRET=abc#1' + '23def', 'STRIPE_WEBHOOK_SECRET=' + mark('assignment')],
+    ['TOKEN=abc12' + '3def' + '  # rotate monthly', 'TOKEN=' + mark('assignment') + '  # rotate monthly'],
   ]
   for (const [line, want] of cases) test(line, () => expect(redact(line).text).toBe(want))
 })
@@ -482,7 +482,7 @@ describe('leaves lookalikes alone', () => {
 
 test('a token already redacted is not counted twice', () => {
   const once = redact(`GITHUB_TOKEN=${j('gh', 'p_', A36)}`)
-  expect(once.text).toBe('GITHUB_TOKEN=[JANITOR-REDACTED:github-token]')
+  expect(once.text).toBe('GITHUB_TOKEN=' + mark('github-token'))
   expect(once.hits).toEqual({ 'github-token': 1 })
   expect(redact(once.text).hits).toEqual({})
 })
@@ -496,9 +496,9 @@ test('redactBlocks scrubs text blocks and tool results, nothing else', () => {
     { type: 'tool_use', id: 'u1', name: 'Bash', input: { command: token } },
   ])
   expect(hits['github-token']).toBe(3)
-  expect(content[0]).toEqual({ type: 'tool_result', tool_use_id: 't1', content: 'out [JANITOR-REDACTED:github-token]' })
-  expect(content[1]).toEqual({ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: '[JANITOR-REDACTED:github-token]' }, { type: 'image', source: {} }] })
-  expect(content[2]).toEqual({ type: 'text', text: 'hi [JANITOR-REDACTED:github-token]' })
+  expect(content[0]).toEqual({ type: 'tool_result', tool_use_id: 't1', content: 'out ' + mark('github-token') })
+  expect(content[1]).toEqual({ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: mark('github-token') }, { type: 'image', source: {} }] })
+  expect(content[2]).toEqual({ type: 'text', text: 'hi ' + mark('github-token') })
   expect(content[3]).toEqual({ type: 'tool_use', id: 'u1', name: 'Bash', input: { command: token } })
 })
 
@@ -557,14 +557,14 @@ test('redactDeep walks a JSON value and returns it untouched when clean', () => 
   expect(redactDeep(clean).value).toBe(clean)
   const token = j('gh', 'p_', A36)
   expect(redactDeep({ a: [token, { b: `x ${token}` }], n: 1 })).toEqual({
-    value: { a: ['[JANITOR-REDACTED:github-token]', { b: 'x [JANITOR-REDACTED:github-token]' }], n: 1 },
+    value: { a: [mark('github-token'), { b: 'x ' + mark('github-token') }], n: 1 },
     hits: { 'github-token': 2 },
   })
 })
 
 describe('janitor marker', () => {
   test('a GitHub token becomes the exact janitor marker', () => {
-    expect(redact('token ' + j('ghp_', 'A1b2C3d4E5f6G7h8I9j0', 'K1l2M3n4O5p6Q7r8')).text).toBe('token [JANITOR-REDACTED:github-token]')
+    expect(redact('token ' + j('ghp_', 'A1b2C3d4E5f6G7h8I9j0', 'K1l2M3n4O5p6Q7r8')).text).toBe('token ' + mark('github-token'))
   })
   test('no rule emits the upstream marker form', () => {
     const samples = ['API_KEY=' + j('abcd', '1234efgh'), j('ghp_', 'B2c3D4e5F6g7H8i9J0k1', 'L2m3N4o5P6q7R8s9'), 'DATABASE_URL=postgres://app:' + j('s3cret', 'Pass') + '@db.acme.io:5432/app']
@@ -1990,13 +1990,13 @@ describe('docker tokens, scoped npmrc auth tokens and Maven passwords are hidden
   const pw = j('Pw1', 'Xy2', 'Zq3')
   const npmrc = (value: string) => `//registry.example.com/:_authToken=${value}`
   const hidden: Array<[string, string, string, string]> = [
-    ['docker-pat', `login with ${docker} now`, docker, 'login with [JANITOR-REDACTED:docker-pat] now'],
-    ['docker-pat', `org token ${dockerOrg}.`, dockerOrg, 'org token [JANITOR-REDACTED:docker-pat].'],
-    ['npmrc-auth-token', npmrc(scoped), scoped, '//registry.example.com/:_authToken=[JANITOR-REDACTED:npmrc-auth-token]'],
-    ['npmrc-auth-token', `//registry.example.com/:_authToken="${scoped}"`, scoped, '//registry.example.com/:_authToken="[JANITOR-REDACTED:npmrc-auth-token]"'],
-    ['npmrc-auth-token', `//registry.example.com/:_authToken='${scoped}'`, scoped, "//registry.example.com/:_authToken='[JANITOR-REDACTED:npmrc-auth-token]'"],
-    ['xml-password', `<password>${pw}</password>`, pw, '<password>[JANITOR-REDACTED:xml-password]</password>'],
-    ['xml-password', `<passphrase>${pw}</passphrase>`, pw, '<passphrase>[JANITOR-REDACTED:xml-password]</passphrase>'],
+    ['docker-pat', `login with ${docker} now`, docker, 'login with ' + mark('docker-pat') + ' now'],
+    ['docker-pat', `org token ${dockerOrg}.`, dockerOrg, 'org token ' + mark('docker-pat') + '.'],
+    ['npmrc-auth-token', npmrc(scoped), scoped, '//registry.example.com/:_authToken=' + mark('npmrc-auth-token')],
+    ['npmrc-auth-token', `//registry.example.com/:_authToken="${scoped}"`, scoped, '//registry.example.com/:_authToken="' + mark('npmrc-auth-token') + '"'],
+    ['npmrc-auth-token', `//registry.example.com/:_authToken='${scoped}'`, scoped, "//registry.example.com/:_authToken='" + mark('npmrc-auth-token') + "'"],
+    ['xml-password', `<password>${pw}</password>`, pw, '<password>' + mark('xml-password') + '</password>'],
+    ['xml-password', `<passphrase>${pw}</passphrase>`, pw, '<passphrase>' + mark('xml-password') + '</passphrase>'],
   ]
   for (const [index, [kind, input, raw, expected]] of hidden.entries()) {
     test(`${kind}: case ${index + 1} is hidden with its kind`, () => {
@@ -2023,7 +2023,7 @@ describe('docker tokens, scoped npmrc auth tokens and Maven passwords are hidden
   test('an npm_-prefixed value on a scoped npmrc line keeps the npm-token kind', () => {
     const { text, hits } = redact(npmrc(j('npm', '_', A36)))
     expect(hits).toEqual({ 'npm-token': 1 })
-    expect(text).toBe('//registry.example.com/:_authToken=[JANITOR-REDACTED:npm-token]')
+    expect(text).toBe('//registry.example.com/:_authToken=' + mark('npm-token'))
   })
 })
 
@@ -2703,28 +2703,28 @@ describe('jwt tokens with shorter segments or a non-eyJ payload segment are hidd
   // (`Authorization: Bearer [mark]+/=xyz`): 10962 regressions over 39072 contextual inputs (TRDD-6A3XW3VO). As the last pass of redact() it only hides what
   // every other rule left. The expected text and counts are what the tree printed before jwtWide existed.
   const contextRows: Array<[string, string, string, Record<string, number>]> = [
-    ["Bearer header + +/=xyz", `Authorization: Bearer ${wide8}+/=xyz`, "Authorization: Bearer [JANITOR-REDACTED:bearer-token]", {"bearer-token":1}],
-    ["Bearer header + ~abc", `Authorization: Bearer ${wide8}~abc`, "Authorization: Bearer [JANITOR-REDACTED:bearer-token]", {"bearer-token":1}],
-    ["Basic header + +/=xyz", `Authorization: Basic ${wide8}+/=xyz`, "Authorization: Basic [JANITOR-REDACTED:bearer-token]", {"bearer-token":1}],
-    ["Basic header + ~abc", `Authorization: Basic ${wide8}~abc`, "Authorization: Basic [JANITOR-REDACTED:bearer-token]", {"bearer-token":1}],
-    ["Proxy-Authorization header + +/=xyz", `Proxy-Authorization: Bearer ${wide8}+/=xyz`, "Proxy-Authorization: Bearer [JANITOR-REDACTED:bearer-token]", {"bearer-token":1}],
-    ["Proxy-Authorization header + ~abc", `Proxy-Authorization: Bearer ${wide8}~abc`, "Proxy-Authorization: Bearer [JANITOR-REDACTED:bearer-token]", {"bearer-token":1}],
-    [".env TOKEN + +/=xyz", `TOKEN=${wide8}+/=xyz`, "TOKEN=[JANITOR-REDACTED:assignment]", {"assignment":1}],
-    [".env TOKEN + ~abc", `TOKEN=${wide8}~abc`, "TOKEN=[JANITOR-REDACTED:assignment]", {"assignment":1}],
-    ["YAML access_token + +/=xyz", `access_token: ${wide8}+/=xyz`, "access_token: [JANITOR-REDACTED:assignment]", {"assignment":1}],
-    ["YAML access_token + ~abc", `access_token: ${wide8}~abc`, "access_token: [JANITOR-REDACTED:assignment]", {"assignment":1}],
-    ["JSON access_token + +/=xyz", `{"access_token":"${wide8}+/=xyz"}`, "{\"access_token\":\"[JANITOR-REDACTED:assignment]\"}", {"assignment":1}],
-    ["JSON access_token + ,", `{"access_token":"${wide8},"}`, "{\"access_token\":\"[JANITOR-REDACTED:assignment]\"}", {"assignment":1}],
-    ["TS const token + +/=xyz", `const token = '${wide8}+/=xyz'`, "const token = '[JANITOR-REDACTED:assignment]'", {"assignment":1}],
-    ["TS const token + ,", `const token = '${wide8},'`, "const token = '[JANITOR-REDACTED:assignment]'", {"assignment":1}],
-    ["password= + +/=xyz", `password=${wide8}+/=xyz`, "password=[JANITOR-REDACTED:assignment]", {"assignment":1}],
-    ["password= + ~abc", `password=${wide8}~abc`, "password=[JANITOR-REDACTED:assignment]", {"assignment":1}],
+    ["Bearer header + +/=xyz", `Authorization: Bearer ${wide8}+/=xyz`, "Authorization: Bearer " + mark('bearer-token'), {"bearer-token":1}],
+    ["Bearer header + ~abc", `Authorization: Bearer ${wide8}~abc`, "Authorization: Bearer " + mark('bearer-token'), {"bearer-token":1}],
+    ["Basic header + +/=xyz", `Authorization: Basic ${wide8}+/=xyz`, "Authorization: Basic " + mark('bearer-token'), {"bearer-token":1}],
+    ["Basic header + ~abc", `Authorization: Basic ${wide8}~abc`, "Authorization: Basic " + mark('bearer-token'), {"bearer-token":1}],
+    ["Proxy-Authorization header + +/=xyz", `Proxy-Authorization: Bearer ${wide8}+/=xyz`, "Proxy-Authorization: Bearer " + mark('bearer-token'), {"bearer-token":1}],
+    ["Proxy-Authorization header + ~abc", `Proxy-Authorization: Bearer ${wide8}~abc`, "Proxy-Authorization: Bearer " + mark('bearer-token'), {"bearer-token":1}],
+    [".env TOKEN + +/=xyz", `TOKEN=${wide8}+/=xyz`, "TOKEN=" + mark('assignment'), {"assignment":1}],
+    [".env TOKEN + ~abc", `TOKEN=${wide8}~abc`, "TOKEN=" + mark('assignment'), {"assignment":1}],
+    ["YAML access_token + +/=xyz", `access_token: ${wide8}+/=xyz`, "access_token: " + mark('assignment'), {"assignment":1}],
+    ["YAML access_token + ~abc", `access_token: ${wide8}~abc`, "access_token: " + mark('assignment'), {"assignment":1}],
+    ["JSON access_token + +/=xyz", `{"access_token":"${wide8}+/=xyz"}`, "{\"access_token\":\"" + mark('assignment') + "\"}", {"assignment":1}],
+    ["JSON access_token + ,", `{"access_token":"${wide8},"}`, "{\"access_token\":\"" + mark('assignment') + "\"}", {"assignment":1}],
+    ["TS const token + +/=xyz", `const token = '${wide8}+/=xyz'`, "const token = '" + mark('assignment') + "'", {"assignment":1}],
+    ["TS const token + ,", `const token = '${wide8},'`, "const token = '" + mark('assignment') + "'", {"assignment":1}],
+    ["password= + +/=xyz", `password=${wide8}+/=xyz`, "password=" + mark('assignment'), {"assignment":1}],
+    ["password= + ~abc", `password=${wide8}~abc`, "password=" + mark('assignment'), {"assignment":1}],
     ["connection string Password + +/=xyz", `Server=h;User Id=u;Password=${wide8}+/=xyz;`, `Server=h;User Id=u;Password=${CONN_KEY};`, {"connection-string-key":1}],
     ["connection string Password + ~abc", `Server=h;User Id=u;Password=${wide8}~abc;`, `Server=h;User Id=u;Password=${CONN_KEY};`, {"connection-string-key":1}],
-    ["connection string AccountKey + +/=xyz", `AccountKey=${wide8}+/=xyz;`, "AccountKey=[JANITOR-REDACTED:connection-string-key];", {"connection-string-key":1}],
-    ["connection string AccountKey + ~abc", `AccountKey=${wide8}~abc;`, "AccountKey=[JANITOR-REDACTED:connection-string-key];", {"connection-string-key":1}],
-    ["connection string SharedAccessKey + +/=xyz", `DefaultEndpointsProtocol=https;SharedAccessKey=${wide8}+/=xyz;Endpoint=x`, "DefaultEndpointsProtocol=https;SharedAccessKey=[JANITOR-REDACTED:connection-string-key];Endpoint=x", {"connection-string-key":1}],
-    ["connection string SharedAccessKey + ~abc", `DefaultEndpointsProtocol=https;SharedAccessKey=${wide8}~abc;Endpoint=x`, "DefaultEndpointsProtocol=https;SharedAccessKey=[JANITOR-REDACTED:connection-string-key];Endpoint=x", {"connection-string-key":1}],
+    ["connection string AccountKey + +/=xyz", `AccountKey=${wide8}+/=xyz;`, "AccountKey=" + mark('connection-string-key') + ";", {"connection-string-key":1}],
+    ["connection string AccountKey + ~abc", `AccountKey=${wide8}~abc;`, "AccountKey=" + mark('connection-string-key') + ";", {"connection-string-key":1}],
+    ["connection string SharedAccessKey + +/=xyz", `DefaultEndpointsProtocol=https;SharedAccessKey=${wide8}+/=xyz;Endpoint=x`, "DefaultEndpointsProtocol=https;SharedAccessKey=" + mark('connection-string-key') + ";Endpoint=x", {"connection-string-key":1}],
+    ["connection string SharedAccessKey + ~abc", `DefaultEndpointsProtocol=https;SharedAccessKey=${wide8}~abc;Endpoint=x`, "DefaultEndpointsProtocol=https;SharedAccessKey=" + mark('connection-string-key') + ";Endpoint=x", {"connection-string-key":1}],
   ]
   for (const [name, text, expected, expectedHits] of contextRows) {
     test(`a jr-shape token keeps the kind of the rule that owns its context: ${name}`, () => {

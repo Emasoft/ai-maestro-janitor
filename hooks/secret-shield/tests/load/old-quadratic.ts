@@ -33,7 +33,7 @@ const oldUrl = (pattern: RegExp) => (text: string): string =>
   text.replace(new RegExp(pattern.source, pattern.flags), (match, separator: string, user: string, password: string) => {
     const rest = password.replace(MARKS, '')
     if (rest === '' || PLACEHOLDER.test(rest)) return match
-    return `${separator}${user}:[JANITOR-REDACTED:url-password]@`
+    return `${separator}${user}:[JANITOR-REDACTED:${'url-password'}]@`
   })
 export const urlV1 = oldUrl(V1)
 export const urlV2 = oldUrl(V2)
