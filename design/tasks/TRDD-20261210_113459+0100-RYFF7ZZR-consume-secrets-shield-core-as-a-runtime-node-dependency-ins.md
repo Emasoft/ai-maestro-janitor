@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T13:35:52+0100
+updated: 2026-12-18T16:35:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -26,6 +26,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 - 2026-12-10T11:34:59+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-18T13:05:32+0100 — before publish run 11: close or re-column every dev card (project CLAUDE.md). Stash@{0}: restore only the IRAZ965A edit, the env-key usage note and the three live-secret cards by name; never drop the entry. Check that S6GX1DHN or its own card holds: issues-watch limit above 50, privacy-scan false-positive issue, temp-sweep MX696QSX, LAANID8O rewrite.
 - 2026-12-18T13:35:50+0100 — the hold on 0e997b8d1 and 59f27524a is met: five shield test runs passed (2, 32, 12, 30, mod runner 1375/0; runs used absolute paths, no cd). The worker's marker review of the four files found one defect, README.md:304 prose, fixed in a35659986. Displayed markers in patterns.test.ts are display redaction (no full literal on disk). Still before run 11: close or re-column the dev cards.
+- 2026-12-18T16:35:35+0100 — library session report, not verified here: optional passes for op jsonl is commit 42e6839 on its unpushed branch v050, in no release; with passes, the cards and email passes read string values only, so a card number written as a JSON number stays visible.
 
 ## Owner order
 
