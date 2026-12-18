@@ -285,7 +285,7 @@ describe('card pass: timing', () => {
     ['256 KB of "1-" repeated', '1-'.repeat(131072)],
     ['256 KB of a long valid-looking grouped run', grouped.repeat(Math.floor(262144 / grouped.length))],
   ]
-  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time, and a busy host pushed correct scans past 100 ms; a quadratic scan takes seconds or more.
+  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans passed 100 ms; a quadratic scan takes seconds or more.
   for (const [name, text] of inputs) {
     test(`${name} takes under 1000 ms`, () => {
       expect(minMs(() => r(text).text.length, 5).ms).toBeLessThan(1000)

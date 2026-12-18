@@ -187,7 +187,7 @@ describe('email pass: cloneAddresses hidden (rule G off)', () => {
     const line = e('git', 'host.net') + ':owner/repo\n'
     const lines = Math.floor(n / line.length)
     const text = line.repeat(lines)
-    // WHY the minimum of 5 timed runs after a warm-up (minMs): a single timing, cold JIT included, took 105 ms under host load (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time, and a busy host pushed correct scans past 100 ms. The hit count is asserted on a separate untimed call.
+    // WHY the minimum of 5 timed runs after a warm-up (minMs): a single timing, cold JIT included, took 105 ms under host load (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans passed 100 ms. The hit count is asserted on a separate untimed call.
     expect(minMs(() => hid(text).text.length, 5).ms).toBeLessThan(1000)
     expect(hid(text).hits.email ?? 0).toBe(lines)
   })
@@ -234,7 +234,7 @@ describe('email pass: known misses', () => {
 })
 
 describe('email pass: timing', () => {
-  // WHY 256 KB and 1000 ms: the scan reads each character a bounded number of times, so a text this size takes a few milliseconds; the report-sanitizer regex took 4 to 5 s for 64 KB on three of these shapes (measured 2026-11-17 on report-sanitizer f2def51: a-dot repeated then an at sign, an at sign then b-dot repeated, an at sign and b then c1-dot repeated), and four times longer per doubling. A quadratic scan would take over a minute at 256 KB.
+  // WHY 256 KB and 1000 ms: the scan reads each character a bounded number of times, so a text this size takes a few milliseconds; the report-sanitizer regex took 4 to 5 s for 64 KB on three of these shapes (measured 2026-11-17 on report-sanitizer f2def51: a-dot repeated then an at sign, an at sign then b-dot repeated, an at sign and b then c1-dot repeated), and four times longer per doubling.
   const n = 262144
   const inputs: Array<[string, string]> = [
     ['256 KB of at signs', '@'.repeat(n)],
@@ -247,7 +247,7 @@ describe('email pass: timing', () => {
     ['256 KB of one address per line', (e('user', 'host.net') + '\n').repeat(Math.floor(n / 14))],
     ['256 KB of a local part then one address', 'a'.repeat(n) + '@host.net'],
   ]
-  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time, and a busy host pushed unchanged scans past 100 ms; a quadratic scan takes seconds or more.
+  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans passed 100 ms; a quadratic scan takes seconds or more.
   for (const [name, text] of inputs) {
     test(name + ' takes under 1000 ms', () => {
       expect(minMs(() => r(text).text.length, 5).ms).toBeLessThan(1000)
