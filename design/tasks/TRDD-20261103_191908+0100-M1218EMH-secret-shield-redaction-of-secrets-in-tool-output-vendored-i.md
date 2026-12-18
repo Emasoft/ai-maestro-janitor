@@ -42,7 +42,7 @@ UNVERIFIED: what Claude Code older than 2.1.287 does with a "modules" key (risk:
 
 Plan (one bounded increment per commit, each done by a worker and verified before the next):
 1. Copy register.ts, patterns.ts, rows.ts and both test files into hooks/secret-shield/, plus the upstream LICENSE and a NOTICE naming commit 5bbf314e. Do NOT wire hooks/hooks.json yet.
-2. Placeholder: patterns.ts mark() returns [JANITOR-REDACTED:${kind}], and the MARK regex at patterns.ts:15 matches the new form; update the 27 test expectations; ADD one test asserting the exact literal [JANITOR-REDACTED:<kind>] for github-token and one asserting that no output contains "[REDACTED:".
+2. Placeholder: patterns.ts mark() returns [JANITOR-REDACTED:${kind}], and the MARK regex at patterns.ts:15 matches the new form; update the 27 test expectations; ADD one test asserting the exact github-token marker text and one asserting that no output contains "[REDACTED:".
 3. Options: plugin.json userConfig secret_shield_enabled (default false; false means register() registers nothing), secret_shield_block_files (default false), secret_shield_redact_prompts (default false); tests for the off path; verify which of userConfig and the settings.json env block reaches options.
 4. Wire hooks/hooks.json "modules": ["./secret-shield/register.ts"] LAST, then a live probe with the mods probe tool (never claude -p on this account): Read a file holding a fake token, confirm the model sees the placeholder and the session .jsonl holds no raw copy; confirm a Read followed by an Edit near a redacted line fails loudly instead of silently corrupting the file.
 5. Release gate: a separate card for a fail-closed claude plugin test step in publish.py.
