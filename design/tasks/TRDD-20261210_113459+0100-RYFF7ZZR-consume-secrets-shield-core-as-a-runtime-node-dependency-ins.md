@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T19:09:32+0100
+updated: 2026-12-18T19:10:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -85,3 +85,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - 2026-12-18 adopt bdf6a7e, not ae75a56 (peer report, not checked here). Cuts of more than 50% are decided (owner: false positive). Smaller cuts are open, because the owner's 2026-12-18 order counts incomplete tokens as already redacted with no threshold. The smaller cuts are not a release or adoption blocker meanwhile (main-agent reading, vetoable): hiding one leaks nothing, and the janitor's shield already hides bare ghp_ plus 24 characters and three dots (probed with a fake value; after a written backslash-n it stays visible). Its patterns, pipeline, cookie-context and redact-bridge reruns are still owed.
 - 2026-12-18 long key cut by about 70% (fake sk-ant-api03- value, probed): the janitor's shield hides it bare and leaves it visible after a written backslash-n. The bare hiding is a false positive of ours, to fix at adoption. The library (its report) now also hides it after a written escape: that fails the gate. Told the library.
 - 2026-12-18 peer report: the library will not change code for long cut keys (its issue 17 is open); it will put the owner's 50% rule to its user. Until then bdf6a7e and later fail the gate for long keys cut below half, after a written escape.
+- 2026-12-18 peer report, not checked here: on v050, pipeline, cookie-context, redact-bridge and 13 more test files pass; patterns.test.ts has 810 pass and 11 fail, all time or linearity limits by title, load not shown as the cause.
