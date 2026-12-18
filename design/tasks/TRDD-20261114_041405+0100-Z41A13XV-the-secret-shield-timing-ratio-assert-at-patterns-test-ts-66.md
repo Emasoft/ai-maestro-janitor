@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T23:06:59+0100
+updated: 2026-12-18T23:08:39+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -52,3 +52,5 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-18 publish condition: run publish only if the isolated run has no failure in the card, email and known files, and patterns.test.ts has no failure that its v3.11.1 version does not also show in the same conditions. Otherwise do not publish: record the failing test names and counts here and diagnose them first.
 2026-12-18 correction: meeting the publish condition only permits trying publish. Publish step 2b runs the whole shield suite and fails on any failing test, including one that v3.11.1 also shows; such a failure still has to be fixed (limits are not raised).
 2026-12-18 isolated run (reports_dev/main-agent/iso-20261218b): head card+email+patterns+known = 908 pass 6 fail; v3.11.1 patterns.test.ts alone = 803 pass 0 fail. Publish condition NOT met. Failures: card '1-' repeated 1444 ms; email a-and-at-sign 1955 ms, a-dot 1163 ms, at-a-dot 2080 ms, one-address-per-line 1178 ms (limit 100); patterns ssh 'many whole keys' growth ratio. The ssh test exists in v3.11.1 and passed there; patterns.ts is unchanged since v3.11.1. CPU was about 97 to 100 percent during the runs, and head ran 4 files against 1, so load is a likely cause, not proved. Next step: at CPU 70 or less, run head patterns, card and email each alone.
+2026-12-18 correction to the isolated-run note: the milliseconds listed there are whole test durations, not the measured values. Measured (limit under 100 ms): card '1-' 131; email a-and-at-sign 208, a-dot 117, at-a-dot 200, one-address-per-line 120. The ssh 'many whole keys' test ended 'out-of-rounds' (no linear verdict in 10 rounds, ratio 11.06). CPU readings: 37 percent before the start, 73 during the run (the only sample inside it), 97 after the head run, 100 after the base run; the during-run load is otherwise unknown, so load as the cause is a hypothesis.
+2026-12-18 CURRENT NEXT STEP (replaces the earlier CURRENT NEXT STEP line and the next step in the isolated-run note): at CPU 70 or less run the head patterns, card and email files each alone, only to diagnose. Passing alone does not predict publish, whose step 2b runs the whole shield suite together. If they pass alone, the fix to propose is a separate gate step for the timing tests with the same limits; if one fails alone, diagnose that test.
