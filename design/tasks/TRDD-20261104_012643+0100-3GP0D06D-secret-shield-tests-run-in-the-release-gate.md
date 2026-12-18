@@ -4,7 +4,7 @@ title: secret-shield tests run in the release gate
 column: blocked
 status: tasked
 created: 2026-11-04T01:26:43+0100
-updated: 2026-12-18T11:51:38+0100
+updated: 2026-12-18T11:52:17+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -21,6 +21,8 @@ eht: [Z41A13XV]
 implementation-commits: [c0da4a21]
 blocked-by: [Z41A13XV]
 pre-block-column: human_review
+blocker-probe: trddgrep --porcelain show Z41A13XV | cut -f3 | grep -cE '^(complete|published|live)$'
+blocker-holds-if: not-match:^1$
 ---
 
 # secret-shield tests run in the release gate
