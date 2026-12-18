@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-11-16T05:34:51+0100
+updated: 2026-12-18T15:53:36+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -146,6 +146,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-11-04 — owner (verbatim), asked 1. the license policy for adopting catalog rules (proposed: copy rules word for word only from MIT, Apache or BSD sources, credited in a NOTICE file; rewrite everything else in our own words): "1. ok"; asked 2. whether the secret shield's target should be the full mined catalog or only the list written from memory: "2. just collect all patterns, masks, regexes, heuristic, etc. from all projects to ensure to catch all secrets".
 - 2026-11-04 — owner (verbatim), asked 4. whether to leave or remove the archived catalog card's line naming a GitHub account as a suspected malware lure: "4. delete any suspicious repo. no exceptions." Read by the main agent as: remove every corpus clone the audit marks suspicious. The archived line itself stays until the owner gives an exact history-rewrite command.
 - 2026-11-16T02:56:18+0100 — column → todo by main-agent@ai-maestro-janitor. not worked in this session; queued so the dev column is true before the publish
+- 2026-12-18T15:53:34+0100 — three misses reported by the secrets-shield-core session, checked here on hooks/secret-shield/patterns.ts with fake values (reports_dev/main-agent/probe_misses.ts): (1) an AWS secret key assignment right after a literal backslash-n stays visible in redact, redactText and redactJsonLine; (2) an sk- key glued to a letter or underscore stays visible in all three; (3) a digit-free bearer token in escaped JSON stays visible in plain redact only (redactText and redactJsonLine hide it). Fixing (2) must not start hiding ordinary words that contain sk-, such as task- or risk- names. Not fixed before release run 11, so no untested pattern change enters it.
 
 ## Notes
 
