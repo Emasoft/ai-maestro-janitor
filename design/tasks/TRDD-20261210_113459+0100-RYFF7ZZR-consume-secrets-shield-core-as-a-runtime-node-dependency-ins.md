@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T19:46:34+0100
+updated: 2026-12-18T21:22:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -89,3 +89,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - 2026-12-18 the cut-value exception in both gate lines applies only to named key formats whose full length is known, and its test covers those formats; a value of a variable-length or unnamed format stays hidden. This narrows the earlier wording 'no complete key of any real format', which no finite test can show.
 - 2026-12-18 run 12 failed too (13 tests, TRDD-Z41A13XV). The isolated test run promised above is still owed; no further publish run before it.
 - 2026-12-18 the owed isolated run covers the card, email, patterns and known test files; the v3.11.1 comparison is only for patterns.test.ts (TRDD-Z41A13XV).
+- 2026-12-18 peer report, not checked here: library commit 53bf961 (v050, unreleased) stops the npmrc-auth-token value at a trailing backslash, so escaped JSON keeps parsing (the Q6LPJTPO npmrc criterion). Compare at the tag.
