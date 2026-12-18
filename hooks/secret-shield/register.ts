@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { addHits, countOf, isSecretFile, label, redactDeep, redactText, type Hits } from './patterns'
+import { addHits, countOf, isSecretFile, label, MARK_BODY, redactDeep, redactText, type Hits } from './patterns'
 import { shieldRow, withheldRow } from './rows'
 
 // This session's tally; a reload starts it over, the all-time totals are in $.store.
@@ -32,8 +32,40 @@ function report(hits: Hits): string {
   return lines.length === 0 ? '  nothing yet' : lines.join('\n')
 }
 
+// The write-back guard (TRDD-0Y3UW1NF). Redaction shows Claude a marker in place of a secret; a write that restates
+// that marker would put it over the real secret on disk. Built from MARK_BODY, the one source of the marker grammar.
+// Not global, so no lastIndex is carried between calls. The placeholder written with <kind> in angle brackets does
+// not match, which is the form docs and cards use.
+const FULL_MARKER = new RegExp(MARK_BODY)
+const WRITE_BACK_DENY =
+  'secret-shield: this text holds a marker that stands for a hidden secret; the real file holds the secret, not the marker. ' +
+  'Ask the user for the value or leave that line unchanged. To search for markers, use JANITOR-REDACTED without the brackets.'
+
+/** Whether `value` holds a full marker. A non-string or absent field counts as empty. */
+function holdsMarker(value: unknown): boolean {
+  return typeof value === 'string' && value.match(FULL_MARKER) !== null
+}
+
+/** Whether a tool call would write a marker: Edit old_string or new_string, Write content, NotebookEdit new_source (not a delete), Bash command. */
+function writesMarker(tool: string, input: Record<string, unknown>): boolean {
+  if (tool === 'Edit') return holdsMarker(input.old_string) || holdsMarker(input.new_string)
+  if (tool === 'Write') return holdsMarker(input.content)
+  if (tool === 'NotebookEdit') return input.edit_mode !== 'delete' && holdsMarker(input.new_source)
+  if (tool === 'Bash') return holdsMarker(input.command)
+  return false
+}
+
 export const register: Register = (on, options) => {
-  // off means no hook is registered at all; anything other than an explicit false
+  // WHY before the secret_shield_enabled return: markers already shown in a session outlive the option, so the
+  // guard runs whenever the module loads. Flat rule, no file read: no tracked file holds a literal marker
+  // (tests/test_no_literal_janitor_marker.py), so it blocks no legitimate edit.
+  // The matcher keeps it to the four tools it reads; a second matcher-less tool.call hook is refused at load.
+  on('tool.call', { tool: ['Edit', 'Write', 'NotebookEdit', 'Bash'] }, async ($, e, next) => {
+    if (writesMarker(e.tool, e as unknown as Record<string, unknown>)) return { deny: WRITE_BACK_DENY }
+    return next(e)
+  })
+
+  // off means no hook but the guard above is registered; anything other than an explicit false
   // (the default true, or a missing value) keeps the shield on, so it fails closed.
   if (options.secret_shield_enabled === false) return
   const blockFiles = options.secret_shield_block_files === true
@@ -103,7 +135,15 @@ export const register: Register = (on, options) => {
       // The tally is a nicety.
     }
     return ran.context === undefined ? { result: value as typeof ran.result } : { result: value as typeof ran.result, context: ran.context }
-  })
+  }).catch(($, e, next) => ({
+    // WHY (TRDD-D3R3DVFV): a hook with no .catch that throws or overruns is skipped. Before next that lets a
+    // blocked secret file be read; after next it lets the unredacted result through. This answer never calls
+    // next and calls no $ API, so it cannot fail itself, and every branch fails closed: after next a deny
+    // withholds the result, before next the call does not run, whether or not the file is a secret file.
+    deny: next.called
+      ? 'secret-shield could not scan the result of this tool call for secrets, so the result is withheld. Ask the user to check the output.'
+      : 'secret-shield failed while checking this tool call, so the call was not run. Try again, or ask the user.',
+  }))
 
   on('command.run', { command: 'janitor-secret-shield' }, async ($, e) => {
     const args = e.args.trim()

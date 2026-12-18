@@ -201,7 +201,7 @@ test('/janitor-secret-shield counts what this session hid', async ($, on) => {
   expect(status.text).toMatch(/Hidden all time \(5\):\n {2}5 GitHub tokens/)
 })
 
-test('secret_shield_enabled false registers no hook', { options: { secret_shield_enabled: false } }, async ($, on) => {
+test('secret_shield_enabled false registers no hook but the write-back guard', { options: { secret_shield_enabled: false } }, async ($, on) => {
   const names: string[] = []
   on('command.register', ($, e) => (names.push(e.name), { value: { command: e.name } }))
   on('session.start', () => ({ cwd: '/work' }))
@@ -213,4 +213,115 @@ test('secret_shield_enabled false registers no hook', { options: { secret_shield
 
   expect(out.result).toEqual({ stdout, stderr: '', interrupted: false })
   expect(names).toEqual([])
+})
+
+// The write-back guard (TRDD-0Y3UW1NF): a write that restates a marker would put it over the real secret.
+// Every marker here is built with mark(kind), so this file holds no literal one.
+const DENIED = /holds a marker that stands for a hidden secret/
+
+/** A stub for the real tool: `ran` counts the calls that reached it. */
+function stubTool(on: any) {
+  const seen = { ran: 0 }
+  on('tool.call', () => {
+    seen.ran += 1
+    return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+  })
+  return seen
+}
+
+test('the guard denies an Edit whose old_string holds a marker', async ($, on) => {
+  const tool = stubTool(on)
+  const out = await $.tool.call({ tool: 'Edit', file_path: '/w/.env', old_string: `KEY=${mark('aws-access-key')}`, new_string: 'KEY=x' })
+  expect(out.deny).toMatch(DENIED)
+  expect(tool.ran).toBe(0)
+})
+
+test('the guard denies an Edit whose new_string holds a marker', async ($, on) => {
+  const tool = stubTool(on)
+  const out = await $.tool.call({ tool: 'Edit', file_path: '/w/.env', old_string: 'KEY=x', new_string: `KEY=${mark('aws-access-key')}` })
+  expect(out.deny).toMatch(DENIED)
+  expect(tool.ran).toBe(0)
+})
+
+test('the guard denies a Write whose content holds a marker', async ($, on) => {
+  const tool = stubTool(on)
+  const out = await $.tool.call({ tool: 'Write', file_path: '/w/config.ts', content: `export const token = '${mark('github-token')}'\n` })
+  expect(out.deny).toMatch(DENIED)
+  expect(tool.ran).toBe(0)
+})
+
+test('the guard denies a NotebookEdit whose new_source holds a marker, and allows a delete', async ($, on) => {
+  const tool = stubTool(on)
+  const source = `key = "${mark('github-token')}"`
+  const replaced = await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/a.ipynb', cell_id: 'c1', new_source: source })
+  const deleted = await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/a.ipynb', cell_id: 'c1', new_source: source, edit_mode: 'delete' })
+  expect(replaced.deny).toMatch(DENIED)
+  expect(deleted.deny).toBeUndefined()
+  expect(tool.ran).toBe(1)
+})
+
+test('the guard denies a Bash command that holds a marker', async ($, on) => {
+  const tool = stubTool(on)
+  const out = await $.tool.call({ tool: 'Bash', command: `printf '%s\\n' 'TOKEN=${mark('github-token')}' >> .env` })
+  expect(out.deny).toMatch(DENIED)
+  expect(out.deny).toContain('use JANITOR-REDACTED without the brackets')
+  expect(tool.ran).toBe(0)
+})
+
+test('the guard allows each tool when its payload holds no marker, the bare word and the <kind> placeholder included', async ($, on) => {
+  const tool = stubTool(on)
+  const placeholder = '[JANITOR-REDACTED:<kind>]'
+  const outs = [
+    await $.tool.call({ tool: 'Edit', file_path: '/w/a.md', old_string: 'a', new_string: `shown as ${placeholder}` }),
+    await $.tool.call({ tool: 'Write', file_path: '/w/a.md', content: 'no marker here\n' }),
+    await $.tool.call({ tool: 'NotebookEdit', notebook_path: '/w/a.ipynb', cell_id: 'c1', new_source: 'x = 1' }),
+    await $.tool.call({ tool: 'Bash', command: 'grep -rn JANITOR-REDACTED src' }),
+  ]
+  for (const out of outs) expect(out.deny).toBeUndefined()
+  expect(tool.ran).toBe(4)
+})
+
+test('the guard stays on with secret_shield_enabled false', { options: { secret_shield_enabled: false } }, async ($, on) => {
+  const tool = stubTool(on)
+  const out = await $.tool.call({ tool: 'Write', file_path: '/w/a.env', content: `KEY=${mark('aws-access-key')}` })
+  const clean = await $.tool.call({ tool: 'Write', file_path: '/w/a.env', content: 'KEY=x' })
+  expect(out.deny).toMatch(DENIED)
+  expect(clean.deny).toBeUndefined()
+  expect(tool.ran).toBe(1)
+})
+
+// The .catch of the redaction hook (TRDD-D3R3DVFV): a throw on either side of next must fail closed.
+const WITHHELD_DENY = /could not scan the result of this tool call for secrets, so the result is withheld/
+const NOT_RUN_DENY = /failed while checking this tool call, so the call was not run/
+
+test('a throw after next withholds the result', async ($, on) => {
+  // The test kit sends only plain data, which the scan cannot fail on, so the failure is the call beneath:
+  // a stub that throws is skipped, next rejects, and the hook throws after it called next.
+  let ran = 0
+  on('tool.call', () => {
+    ran += 1
+    throw new Error('the tool failed')
+  })
+  const out = await $.tool.call({ tool: 'Bash', command: 'cat build.log' })
+  expect(out.deny).toMatch(WITHHELD_DENY)
+  expect(out.result).toBeUndefined()
+  expect(ran).toBe(1)
+})
+
+test('a throw before next on a secret file denies', { options: { secret_shield_block_files: true } }, async ($, on) => {
+  const tool = stubTool(on)
+  // The test kit sends only plain data, and no plain string path makes the check throw once it judged the file
+  // secret (the toast is not awaited). So the read of .env comes as a list holding the path: the secret-file
+  // check throws before next, the case where a hook with no .catch would be skipped and the read would run.
+  const out = await $.tool.call({ tool: 'Read', file_path: ['/work/.env'] as unknown as string })
+  expect(out.deny).toMatch(NOT_RUN_DENY)
+  expect(tool.ran).toBe(0)
+})
+
+test('a throw before next on an ordinary file denies too', { options: { secret_shield_block_files: true } }, async ($, on) => {
+  const tool = stubTool(on)
+  // A path that is not a string makes the secret-file check throw before next.
+  const out = await $.tool.call({ tool: 'Read', file_path: 42 as unknown as string })
+  expect(out.deny).toMatch(NOT_RUN_DENY)
+  expect(tool.ran).toBe(0)
 })
