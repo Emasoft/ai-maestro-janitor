@@ -1,10 +1,10 @@
 ---
 trdd-id: D3R3DVFV
 title: secret-shield tool.call needs a catch so an error cannot fail open
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-11-29T23:55:36+0100
-updated: 2026-12-18T12:27:19+0100
+updated: 2026-12-18T14:11:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -32,3 +32,8 @@ hooks/secret-shield/register.ts:68-106 has no .catch; a throw before next lets a
 - 2026-12-18T11:36:07+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on'); the owner can veto: the catch withholds in every branch and never calls next(e); this overrides the 'else next(e)' wording above (fail closed).
 - 2026-12-18T11:44:36+0100 — known cost of withholding in every branch: a shield bug that throws before next refuses every tool call in each session that loads the mod, until the mod is disabled. The owner can veto.
 - 2026-12-18T12:27:12+0100 — limits of what landed: the after-next test has no successful output to withhold (its stub throws); and when next(e) rejects for the tool's own reason, the model sees the shield's deny text instead of that error.
+- 2026-12-18T14:11:50+0100 — COMPLETE by main-agent@ai-maestro-janitor. catch landed and its tests pass.
+
+## Acceptance
+
+- [x] tool.call has a .catch that withholds in every branch and never calls next; tests pass (secret-shield runner 1375 pass, 0 fail)

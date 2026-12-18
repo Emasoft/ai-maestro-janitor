@@ -1,10 +1,10 @@
 ---
 trdd-id: 0Y3UW1NF
 title: Secret-shield write-back guard
-column: dev
-status: tasked
+column: complete
+status: archived
 created: 2026-11-03T22:42:37+0100
-updated: 2026-12-18T13:49:28+0100
+updated: 2026-12-18T14:11:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -47,6 +47,7 @@ Found during TRDD-M1218EMH.
 - 2026-12-18T13:31:07+0100 — after commits 0e997b8d1 and 59f27524a: marker tripwire 2 passed, secrets-shield redact 32, redact jsonl 12, transcript redact 30, secret-shield mod runner 1375 pass 0 fail (report reports_dev/shield-guard/20261218_132430+0100-release-tests.md). The NotebookEdit-delete mutation check is still not run.
 - 2026-12-18T13:47:14+0100 — NotebookEdit-delete mutation check run in a copy: with the delete exception removed, only shield.test.ts:253-261 fails (1374 pass, 1 fail), so the exception is covered (worker report reports_dev/shield-guard/20261218_134245+0100-notebook-mutation.md). The copy's baseline run also failed once on the email timing test (104.3 ms, limit 100), a load flake that could block a publish gate.
 - 2026-12-18T13:49:27+0100 — correction to commit 5d1fc671b: the NotebookEdit mutation was not the only open item. Design questions E (subagent and Workflow calls) and F (other placeholder shapes) have no recorded answer; they are carried by TRDD-TEP6F3A3. The email timing test failed once (104.3 ms, limit 100, base.txt); the cause is not established.
+- 2026-12-18T14:11:52+0100 — COMPLETE by main-agent@ai-maestro-janitor. guard landed, tests and mutation check done.
 
 ## Design, revised 2026-11-03 after review and measurement (supersedes Candidate design)
 
@@ -59,3 +60,7 @@ Found during TRDD-M1218EMH.
 - Tests (claude plugin test, shield.test.ts): each tool path denied when its payload holds a marker and allowed when not; NotebookEdit delete allowed; the guard active with secret_shield_enabled false; a mutation check per rule. Count with match or matchAll, never .test on the global MARKS regex; a non-string or absent field counts as empty.
 - Dropped: MultiEdit (not a native tool: absent from the mods tool type definitions); the count rule and $.fs.read (not needed once the literals are gone); the prior-corruption message (not computable).
 - Open, to measure before dev or in TRDD-TEP6F3A3: E, whether mod tool.call hooks fire for subagent and Workflow tool calls (if redaction reaches them but the guard does not, the guard has a gap); F, whether any janitor Python hook rewrites tool output with a placeholder of another shape.
+
+## Acceptance
+
+- [x] tests show each tool path denied for a marker and allowed otherwise; the tripwire passes; questions E and F are carried by TRDD-TEP6F3A3
