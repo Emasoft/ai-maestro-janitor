@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T18:57:41+0100
+updated: 2026-12-18T19:38:25+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -45,3 +45,4 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-11-16 (main agent): the 744-trial wall-vs-CPU measurement ran under plain bun (scratch script importing hooks/secret-shield/patterns.ts), outside the mod sandbox; its CPU-time result does not transfer to the gate, whose sandbox exposes only performance.now.
 2026-11-16 (main agent) publish 3.9.5 try 1 failed G3b on "the same growth followed by a short, self-contained URL password still hides exactly that password at both sizes" (Expected true, Received false; 119.68 ms); try 2 passed. A best-of-5 vs best-of-15 wall-time bench (reports_dev/main-agent/20261116_063558+0100-best-of-n.txt) gave 0 to 1 failures per 40 trials (20 for the URL shape) in each arm, ambient and with 14 busy workers, so it cannot tell the two apart; no best-of-N change is proposed. The card stays in todo under the TRDD-S6GX1DHN ruling, and no further full-core runs are made.
 2026-12-18: publish 3.12.0 run 11 failed step 2b on 4 absolute 100 ms timing tests (card pass 100.1 and 110.5 ms, email pass 123.6 and 134.8 ms; 1371 passed). The tests already take the best of 5. Log: reports_dev/main-agent/publish-20261217-run11.log. Limits unchanged; retry at low CPU.
+2026-12-18: run 12 also failed step 2b, 13 tests (1362 pass), all time or growth limits by their output; started at CPU 57% busy, 100% during the run. patterns.ts and the card and email test files are unchanged since v3.11.1 (git diff --stat: only register.ts and four test files differ), so the card and email failures are not a code regression; load is the likely cause. Retry at CPU 40% or less (main-agent ruling, limits unchanged).
