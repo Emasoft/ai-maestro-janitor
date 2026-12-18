@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T18:47:01+0100
+updated: 2026-12-18T18:57:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -80,3 +80,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - The publish hold also covers commits 0e997b8d1 and 59f27524a: partly reviewed, their tests never run.
 - 2026-12-18 peer report, not checked here: escape-boundary miss fixed in library commit 8fcc22d on unpushed branch v050, in no release; remaining test comparison still running.
 - 2026-12-18 adoption gate is two-way, told to the library session: nothing the janitor's shield hides today may stop being hidden, and no non-secret (truncated or masked values, ordinary text) may become hidden, also right after a written backslash-n or percent escape. Compare both ways at the library's tag.
+- 2026-12-18 peer report, not checked here: library commit ae75a56 (branch v050, unpushed, no tag). Still visible there: glued sk- and hf_ keys, zero-width space, digit-free bearer in escaped JSON, token after a written u-escape, x-escape, colour code or form feed. At adoption adapt tests/test_secret_shield_jwtwide_last_pass.py (redactInto no longer ends with return out).
