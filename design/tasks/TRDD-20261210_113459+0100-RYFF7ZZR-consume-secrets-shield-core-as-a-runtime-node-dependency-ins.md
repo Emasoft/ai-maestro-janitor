@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T18:22:06+0100
+updated: 2026-12-18T18:42:45+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -78,3 +78,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - Library session state, its message of 2026-12-18T11:51:23+0100 (not verified): 0.4.0 unpublished, waiting on its user's decision, no green full run, consumers reports-sanitizer, ghbook and claude-auto-allow not confirmed; vault recording, #16 and #17 not implemented and waiting on its user.
 - jev-auto-allow already redacts some tool output with the library (inferred from output-redaction.ts and register.tsx).
 - The publish hold also covers commits 0e997b8d1 and 59f27524a: partly reviewed, their tests never run.
+- 2026-12-18 peer report, not checked here: escape-boundary miss fixed in library commit 8fcc22d on unpushed branch v050, in no release; remaining test comparison still running.
