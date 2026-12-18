@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T10:33:22+0100
+updated: 2026-12-18T11:28:36+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -62,3 +62,10 @@ Peer secrets-shield-core-eb accepted the prefix, suffix, bracket-index, long-num
 ## Owner order 2026-12-18 to unify the shield library
 
 Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify the secrets-shield-core library. add to the Emasoft/secrets-shield-repo every feature that the janitor plugin version of it has over the the independent secrets-shield-code repository lib, so we can use the independent lib as a shared dependency and handle all secrets redsctions mantaining one codebase instead of two. Also ensure that the secrets-shield-core lib is using the same database files where we store the redacted secrets, instead of having two separate databases. the tables differences must be merged and the scripts updated. all must migrate to the secrets-shield-core library. the janitor must download it as a dependency and use it in its skills and hooks/mods. In particular the redaction of all tools outputs. I received notifications about tools output that are not redacted, and this should not happens. the janitor must redact all secrets before they enter the context and are read by the agents. all secrets must go in the db. of course partial secrets, like those showing only incomplete tokens or only the last 4 numbers of a credit card, or the beginning of a api key, etc. since those are to be considered as already redacted and not true secrets.
+
+## Plan 2026-12-18
+
+- Wire the current janitor shield first, then swap its pattern code for the library. Order: 0Y3UW1NF, TEP6F3A3, OD5Z90YL with KADV0ZO6, 3GP0D06D, AGOEWF2E, then 2V7OAUPE.
+- Error results go through the session.append tool-result door (probed only for a Bash error on 2.1.318); the wiring live probe must cover Bash success, Bash error and MCP results.
+- Library adoption gate: the repointed TypeScript and Python shield tests pass, and a comparison shows nothing hidden today becomes visible. Vault writes from live redaction need a library API first.
+- No mechanism can rewrite thinking, tool_use input or media blocks, or raw files already on disk. Evidence: reports_dev/shield-unify/mechanism.md section 5 and report.md.

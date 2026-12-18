@@ -4,7 +4,7 @@ title: Wire secret-shield into hooks.json and disable jr-redact
 column: blocked
 status: tasked
 created: 2026-11-03T22:46:01+0100
-updated: 2026-11-15T20:16:28+0100
+updated: 2026-12-18T11:27:57+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,7 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-03T22:46:01+0100
 blocked-by: [0Y3UW1NF, TEP6F3A3, 3GP0D06D, KADV0ZO6, AGOEWF2E]
-unblock-when: [trdd:0Y3UW1NF terminal, trdd:TEP6F3A3 terminal, trdd:3GP0D06D terminal, trdd:KADV0ZO6 terminal, trdd:AGOEWF2E terminal, decision:owner-answers-TEP6F3A3-wiring-gate, decision:hook-timeout-model-copy, decision:hook-timeout-stored-copy]
+unblock-when: [trdd:0Y3UW1NF terminal, trdd:TEP6F3A3 terminal, trdd:3GP0D06D terminal, trdd:KADV0ZO6 terminal, trdd:AGOEWF2E terminal]
 pre-block-column: design
 blocker-probe: for i in 0Y3UW1NF TEP6F3A3 3GP0D06D KADV0ZO6 AGOEWF2E; do trddgrep --porcelain show $i | cut -f3; done | grep -cE '^(complete|published|live)$'
 blocker-holds-if: not-match:^5$
@@ -53,6 +53,7 @@ Split out of TRDD-M1218EMH.
 - 2026-11-14T03:28:41+0100 — 6A3XW3VO removed from blocked-by by main-agent@ai-maestro-janitor: closed 2026-11-14, archived complete (closing commit SHA is in the commit message); removal committed with it.
 - 2026-11-14 — 6A3XW3VO closing commit: 699bf917
 - 2026-11-14T03:43:41+0100 — U5O72MGA removed from blocked-by: closed 2026-11-14, archived complete; JSON_ESCAPED linear in f38c30c8
+- 2026-12-18T11:27:52+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on') and the owner order of 2026-12-18 ('the janitor must redact all secrets before they enter the context and are read by the agents', full text on TRDD-RYFF7ZZR). Model copy: keep the withheld notice. Stored and shown copy: fail closed, so wiring includes a tool.call .catch that withholds (TRDD-D3R3DVFV). TRDD-TEP6F3A3 wiring-gate questions: wiring still waits for AGOEWF2E, and jr-redact was measured (J0TBHZ15, 6A3XW3VO complete). The three decision: predicates are removed; the owner can veto.
 
 ## Notes
 
