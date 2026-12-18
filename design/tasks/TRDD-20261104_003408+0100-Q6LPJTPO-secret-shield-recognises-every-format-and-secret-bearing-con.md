@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-18T16:08:57+0100
+updated: 2026-12-18T16:12:28+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -152,6 +152,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-12-18T15:53:34+0100 — three misses reported by the secrets-shield-core session, checked here on hooks/secret-shield/patterns.ts with fake values (reports_dev/main-agent/probe_misses.ts): (1) an AWS secret key assignment right after a literal backslash-n stays visible in redact, redactText and redactJsonLine; (2) an sk- key glued to a letter or underscore stays visible in all three; (3) a digit-free bearer token in escaped JSON stays visible in plain redact only (redactText and redactJsonLine hide it). Fixing (2) must not start hiding ordinary words that contain sk-, such as task- or risk- names. Not fixed before release run 11, so no untested pattern change enters it.
 - 2026-12-18T15:58:49+0100 — control rows added: every value hidden in its ordinary position, so the three misses come from position. hf_ glued to a letter is also visible; a GitHub token in serialized JSON text is visible to plain redact only. The glued-key forms have no KNOWN-MISSES.md entry and are expected fixable (not measured), so they stay backlog here. The GitHub-token escape case is the open defect TRDD-5VZTPXBJ; the AWS assignment case is not, that card covers token rules only. Plain redact also runs in scripts/shield_scan through redactAll, so its misses reach the disk scan of non-JSONL text. The connection-string-key match on this card is in the sentence beginning 'known misses after a28d3631'; its value was not printed.
 - 2026-12-18T16:08:43+0100 — the commit gate's scanner (scripts/shield_scan/scan.ts, passes secrets and cards, this branch) run on fake values: in a .json file and in a numbered .txt line it misses the AWS assignment and the GitHub token after a literal backslash-n and the digit-free bearer in escaped JSON, and catches all three in a .jsonl file; it misses sk- and hf_ keys glued to a letter in all three. A plain token is caught in all three (probe reports_dev/main-agent/probe_scan.py).
+- 2026-12-18T16:12:26+0100 — main-agent ruling, the owner can veto: release run 11 goes first and these misses are fixed after it. The installed 3.11.1 scanner gives the same 3 catch and miss rows (probe_scan.py run on the plugin cache), so releasing adds none of these misses, and no untested pattern change enters the release.
 
 ## Notes
 
