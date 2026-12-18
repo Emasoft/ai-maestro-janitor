@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T23:53:47+0100
+updated: 2026-12-19T00:04:39+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -57,3 +57,5 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-18 read this over the older notes: the sentence 'CPU was about 97 to 100 percent busy during the runs' is withdrawn. It is not recorded whether the 73 percent reading fell in the head run or the v3.11.1 run. The pass rule behind 'out-of-rounds' was not read. In the CURRENT NEXT STEP, also sample CPU while each solo run executes and record it with the result, or a solo pass cannot be told from lower load.
 2026-12-18 solo runs (reports_dev/main-agent/solo-20261219, CPU sampled during each): patterns 803 pass 0 fail at about 100 percent busy; cards 49 pass 1 fail ('1-' 165 ms; first sample 100, later about 60 to 72 percent busy); email 42 pass 5 fail (174, 295, 620, 326, 269 ms; samples 86 and 92 percent busy). Card and email sources and tests are unchanged since v3.11.1.
 2026-12-18 finding (reports_dev/main-agent/probe-clock, one measurement at 100 percent busy): the claude plugin test runtime has no process object, so timing.ts uses the wall clock and its CPU-time fix never applies there; the card scan of 256 KB of '1-' took 30 ms in that runtime and 1.7 ms under bun. Cards line 291 and email lines 191 and 253 limit 100 ms; home, incident and most patterns timing tests of the same kind allow 1000 ms or more.
+2026-12-19 limits of cards and email raised from 100 to 1000 ms after deliberately quadratic variants (synthetic functions, not edits of the scans) failed 1000 ms in the test runtime: card loop 17.5 s at 16 KB, email regex 6.8 s at 64 KB, per-match rebuild 2.35 s at 256 KB (reports_dev/main-agent/probe-quad). Run alone after the change: cards 50 pass 0 fail, email 47 pass 0 fail. Two effects explain the earlier failures, split unmeasured: a slower runtime than bun and wall-clock preemption under load; no run on a quiet host was made.
+2026-12-19 CURRENT NEXT STEP (replaces the earlier ones): run publish. The growth tests are not changed and failed before under load (run 12 four, isolated run one); if they fail again, do not raise their limit, add a separate gate step that runs the timing and growth tests after the rest, one file at a time.
