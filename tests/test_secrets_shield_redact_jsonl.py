@@ -99,7 +99,7 @@ def test_markers_already_in_a_line_survive_byte_for_byte(box: Box) -> None:
     old_line = read_text(a).split("\n")[0]
     old_marker = MARKER_RE.search(old_line)
     assert old_marker is not None
-    core_marker = "[JANITOR-REDACTED:github-token]"
+    core_marker = "[JANITOR-" "REDACTED:github-token]"
     # One line holds the old shield marker, a core marker and a new raw token; the next line holds a core marker alone.
     mixed_line = old_line[:-2] + " " + core_marker + " " + TOKEN2 + "\"}"
     core_line = "{\"b\":\"" + core_marker + " tail\"}"

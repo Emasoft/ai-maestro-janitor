@@ -564,7 +564,7 @@ test('redactDeep walks a JSON value and returns it untouched when clean', () => 
 
 describe('janitor marker', () => {
   test('a GitHub token becomes the exact janitor marker', () => {
-    expect(redact('token ' + j('ghp_', 'A1b2C3d4E5f6G7h8I9j0', 'K1l2M3n4O5p6Q7r8')).text).toBe('token ' + mark('github-token'))
+    expect(redact('token ' + j('ghp_', 'A1b2C3d4E5f6G7h8I9j0', 'K1l2M3n4O5p6Q7r8')).text).toBe('token ' + '[JANITOR-' + 'REDACTED:github-token]')
   })
   test('no rule emits the upstream marker form', () => {
     const samples = ['API_KEY=' + j('abcd', '1234efgh'), j('ghp_', 'B2c3D4e5F6g7H8i9J0k1', 'L2m3N4o5P6q7R8s9'), 'DATABASE_URL=postgres://app:' + j('s3cret', 'Pass') + '@db.acme.io:5432/app']

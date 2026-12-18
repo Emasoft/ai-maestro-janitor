@@ -301,7 +301,7 @@ read directly by the daemon — set them in your project's
 
 ### Secret shield (vendored, not active yet)
 
-A Claude Code mod in `hooks/secret-shield/` replaces API keys, tokens, private keys and passwords in known formats in tool output with `[JANITOR-REDACTED:<type>]` (for example `[JANITOR-REDACTED:github-token]`) before Claude sees them and before they are stored in the session transcript. Error results that reach Claude are covered too (TRDD-337UVA3J, probed for Bash on Claude Code 2.1.318; MCP error results were not probed). Whether the transcript's structured copy of a tool result (toolUseResult) keeps the raw text is unverified (TRDD-5KLWOC0U).
+A Claude Code mod in `hooks/secret-shield/` replaces API keys, tokens, private keys and passwords in known formats in tool output with `[JANITOR-REDACTED:<type>]` (for example `[JANITOR-REDACTED:<kind>]` for a GitHub token) before Claude sees them and before they are stored in the session transcript. Error results that reach Claude are covered too (TRDD-337UVA3J, probed for Bash on Claude Code 2.1.318; MCP error results were not probed). Whether the transcript's structured copy of a tool result (toolUseResult) keeps the raw text is unverified (TRDD-5KLWOC0U).
 
 It is vendored from Singh-AP/awesome-claude-mods, folder `mods/safety/secret-shield`, version 1.0.0, MIT (see `hooks/secret-shield/LICENSE` and `hooks/secret-shield/NOTICE`), and extended with the rule catalog in `hooks/secret-shield/rules/`. Known gaps are in `hooks/secret-shield/KNOWN-MISSES.md`.
 

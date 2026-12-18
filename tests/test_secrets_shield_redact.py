@@ -363,7 +363,7 @@ import {{ alignStretches, cutMarkers, CORE_MARKER, planRedaction, finalText, res
 import {{ mark }} from {json.dumps(str(SHIELD.parents[1] / "hooks" / "secret-shield" / "patterns.ts"))}
 const input = JSON.parse(await Bun.stdin.text())
 const out = {{
-  pin: new RegExp('^' + CORE_MARKER + '$').test(mark('github-token')) && mark('github-token') === '[JANITOR-REDACTED:github-token]',
+  pin: new RegExp('^' + CORE_MARKER + '$').test(mark('github-token')) && mark('github-token') === '[JANITOR-' + 'REDACTED:github-token]',
   align: input.align.map(([original, redacted]) => alignStretches(original, redacted)),
   cut: cutMarkers(input.cut),
 }}
@@ -374,15 +374,15 @@ console.log(JSON.stringify(out))
 def test_alignment_recovers_stretches_at_the_edges_next_to_each_other_and_fails_loudly(box: Box) -> None:
     """alignStretches: a secret at the start, at the end, two touching secrets (one stretch), a secret between literals, and an output that cannot be explained gives null; the core marker grammar matches mark()."""
     cases = [
-        ["SEC1 tail", "[JANITOR-REDACTED:k] tail"],
-        ["head SEC2", "head [JANITOR-REDACTED:k]"],
-        ["aSEC3SEC4b", "a[JANITOR-REDACTED:x][JANITOR-REDACTED:y]b"],
-        ["a SEC5, SEC6 b", "a [JANITOR-REDACTED:x], [JANITOR-REDACTED:y] b"],
-        ["abc", "a[JANITOR-REDACTED:k]x"],
+        ["SEC1 tail", "[JANITOR-" "REDACTED:k] tail"],
+        ["head SEC2", "head [JANITOR-" "REDACTED:k]"],
+        ["aSEC3SEC4b", "a[JANITOR-" "REDACTED:x][JANITOR-" "REDACTED:y]b"],
+        ["a SEC5, SEC6 b", "a [JANITOR-" "REDACTED:x], [JANITOR-" "REDACTED:y] b"],
+        ["abc", "a[JANITOR-" "REDACTED:k]x"],
         ["abc", "abd"],
         ["same", "same"],
     ]
-    got = box.bun_json(_ALIGN, {"align": cases, "cut": "p [JANITOR-REDACTED:z] q"})
+    got = box.bun_json(_ALIGN, {"align": cases, "cut": "p [JANITOR-" "REDACTED:z] q"})
     assert got["pin"] is True
     assert got["align"][0] == [{"value": "SEC1", "kind": "k"}, {"lit": " tail"}]
     assert got["align"][1] == [{"lit": "head "}, {"value": "SEC2", "kind": "k"}]
@@ -390,7 +390,7 @@ def test_alignment_recovers_stretches_at_the_edges_next_to_each_other_and_fails_
     assert got["align"][3] == [{"lit": "a "}, {"value": "SEC5", "kind": "x"}, {"lit": ", "}, {"value": "SEC6", "kind": "y"}, {"lit": " b"}]
     assert got["align"][4] is None and got["align"][5] is None
     assert got["align"][6] == [{"lit": "same"}]
-    assert got["cut"] == [{"seg": "p "}, {"lit": "[JANITOR-REDACTED:z]"}, {"seg": " q"}]
+    assert got["cut"] == [{"seg": "p "}, {"lit": "[JANITOR-" "REDACTED:z]"}, {"seg": " q"}]
 
 
 _PLAN = f"""
@@ -418,7 +418,7 @@ _NEW_UUID = "11111111-2222-4333-8444-555555555555"
 
 def test_plan_keeps_old_markers_and_the_restore_check_works_by_position(box: Box) -> None:
     """planRedaction leaves a shield marker and a core marker already in the text alone, redacts the raw token beside them, and restoreCheck passes only when the vault values put the original back."""
-    text = f"a {_OLD}\nb [JANITOR-REDACTED:github-token]\nc {TOKEN}\n"
+    text = f"a {_OLD}\nb [JANITOR-" f"REDACTED:github-token]\nc {TOKEN}\n"
     got = box.bun_json(_PLAN, {"text": text, "uuids": [_NEW_UUID]})
     assert got["stretches"] == 1 and got["distinct"] == 1 and got["hits"] == {"github-token": 1}
     assert got["final"] == text.replace(TOKEN, f"[REDACTED-BY-SECRET-SHIELD. Type: github-token. ID: {_NEW_UUID}]")
