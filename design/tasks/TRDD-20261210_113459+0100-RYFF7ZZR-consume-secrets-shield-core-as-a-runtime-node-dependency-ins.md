@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T19:10:50+0100
+updated: 2026-12-18T19:13:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -86,3 +86,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - 2026-12-18 long key cut by about 70% (fake sk-ant-api03- value, probed): the janitor's shield hides it bare and leaves it visible after a written backslash-n. The bare hiding is a false positive of ours, to fix at adoption. The library (its report) now also hides it after a written escape: that fails the gate. Told the library.
 - 2026-12-18 peer report: the library will not change code for long cut keys (its issue 17 is open); it will put the owner's 50% rule to its user. Until then bdf6a7e and later fail the gate for long keys cut below half, after a written escape.
 - 2026-12-18 peer report, not checked here: on v050, pipeline, cookie-context, redact-bridge and 13 more test files pass; patterns.test.ts has 810 pass and 11 fail, all time or linearity limits by title, load not shown as the cause.
+- 2026-12-18 the cut-value exception in both gate lines applies only to named key formats whose full length is known, and its test covers those formats; a value of a variable-length or unnamed format stays hidden. This narrows the earlier wording 'no complete key of any real format', which no finite test can show.
