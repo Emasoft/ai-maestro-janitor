@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-18T12:59:13+0100
+updated: 2026-12-18T13:05:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -24,6 +24,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 ## Approval log
 
 - 2026-12-10T11:34:59+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-18T13:05:32+0100 — before publish run 11: close or re-column every dev card (project CLAUDE.md). Stash@{0}: restore only the IRAZ965A edit, the env-key usage note and the three live-secret cards by name; never drop the entry. Check that S6GX1DHN or its own card holds: issues-watch limit above 50, privacy-scan false-positive issue, temp-sweep MX696QSX, LAANID8O rewrite.
 
 ## Owner order
 
