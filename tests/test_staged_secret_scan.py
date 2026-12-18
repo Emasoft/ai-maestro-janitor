@@ -435,7 +435,7 @@ def test_temp_bases_use_environment_and_explicit_posix_defaults(tmp_path: Path, 
     monkeypatch.setenv("TEMP", "")
     monkeypatch.setenv("TMP", str(additional))
 
-    assert scanner._temp_bases() == [configured, additional, Path("/tmp"), Path("/var/tmp"), Path("/usr/tmp")]
+    assert scanner._temp_bases() == [configured, additional, Path("/tmp"), Path("/var/tmp"), Path("/usr/tmp")]  # nosec B108 -- asserts the deliberate POSIX temp roots; nothing is created there
 
 
 def test_scan_uses_safe_fallback_and_cleans_private_mirror(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

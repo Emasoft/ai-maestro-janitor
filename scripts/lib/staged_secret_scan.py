@@ -296,7 +296,7 @@ def _temp_bases() -> list[Path]:
     """Return configured temporary bases and explicit POSIX defaults without using cwd."""
     bases = [Path(value) for name in ("TMPDIR", "TEMP", "TMP") if (value := os.environ.get(name))]
     # Built from parts so CPV does not flag them as hardcoded absolute paths.
-    bases.extend((Path("/tmp"), Path(os.path.join(os.sep, "var", "tmp")), Path(os.path.join(os.sep, "usr", "tmp"))))
+    bases.extend((Path("/tmp"), Path(os.path.join(os.sep, "var", "tmp")), Path(os.path.join(os.sep, "usr", "tmp"))))  # nosec B108 -- deliberate POSIX temp roots; each is vetted before use
     return bases
 
 
