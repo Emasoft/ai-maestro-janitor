@@ -551,7 +551,7 @@ def test_lsof_parser_keeps_only_prefixed_paths(monkeypatch: pytest.MonkeyPatch) 
     assert snap is not None
     assert snap.held_paths == frozenset({"/work/cache/a", "/work/cache/b/c.txt"})
     cmd, kwargs = calls[0]
-    assert cmd == ["lsof", "-n", "-u", str(os.getuid()), "-Fn"]
+    assert cmd == [ts.exe("lsof"), "-n", "-u", str(os.getuid()), "-Fn"]
     assert kwargs["timeout"] == 5.0
     assert kwargs["capture_output"] is True
     assert not kwargs.get("shell")
@@ -613,7 +613,7 @@ def _fake_probes(
 
     def fake(cmd: Any, **kwargs: Any) -> subprocess.CompletedProcess[str]:
         calls.append(cmd)
-        if cmd[0] == "ps":
+        if Path(cmd[0]).name == "ps":
             if ps_exc is not None:
                 raise ps_exc
             return subprocess.CompletedProcess(cmd, ps_rc, stdout=ps_out, stderr="")
@@ -633,7 +633,7 @@ def test_dir_named_only_in_argv_is_held(tmp_path: Path, monkeypatch: pytest.Monk
     assert snap.held_paths == frozenset()  # lsof saw nothing: only argv names the dir
     assert ts.is_held(str(target), snap)
     assert _skipped(_plan(temp=[root], snapshot=snap))[str(target)] == "held by a running process"
-    assert calls[1] == ["ps", "-ww", "-E", "-u", str(os.getuid()), "-o", "command="]
+    assert calls[1] == [ts.exe("ps"), "-ww", "-E", "-u", str(os.getuid()), "-o", "command="]
 
 
 def test_dir_named_only_in_environment_is_held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

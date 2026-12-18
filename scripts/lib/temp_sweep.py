@@ -20,6 +20,11 @@ import time
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 
+try:
+    from lib.exe_path import exe  # hook context: scripts/ on sys.path
+except ImportError:
+    from exe_path import exe  # type: ignore[no-redef]  # detector / test context: scripts/lib on sys.path
+
 # A walk that has not finished is not evidence of idleness: the unseen part may hold the
 # newest file. Both caps therefore turn into "not idle" (skip), never into "assume idle".
 MAX_WALK_ENTRIES = 200_000
@@ -103,7 +108,7 @@ def snapshot_open_files(prefixes: Sequence[str], *, timeout_s: float = LSOF_TIME
                 wanted.append(form)
     try:
         proc = subprocess.run(
-            ["lsof", "-n", "-u", str(os.getuid()), "-Fn"],
+            [exe("lsof"), "-n", "-u", str(os.getuid()), "-Fn"],
             capture_output=True,
             text=True,
             timeout=timeout_s,
@@ -159,7 +164,7 @@ def _command_tokens(wanted: Sequence[str], *, timeout_s: float) -> frozenset[str
     try:
         proc = subprocess.run(
             # -ww: never truncate a line; -E: append the environment (macOS ps).
-            ["ps", "-ww", "-E", "-u", str(os.getuid()), "-o", "command="],
+            [exe("ps"), "-ww", "-E", "-u", str(os.getuid()), "-o", "command="],
             capture_output=True,
             text=True,
             timeout=timeout_s,
