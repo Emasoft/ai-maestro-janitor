@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-18T21:24:14+0100
+updated: 2026-12-18T21:25:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -105,6 +105,7 @@ Done means the shield removes every format in this card's catalog and every cont
 - [ ] 2026-12-18 — redact, redactText and redactAll keep a JSON line valid when an unprefixed npmrc _authToken value is followed by an escaped quote (today they break it, the token stays hidden; redactJsonLine keeps it valid)
 - [ ] 2026-12-18 — fixing the written-escape misses does not newly hide a value cut by more than 50% of its original length (owner: false positive; the janitor already hides such a cut sk-ant- key when bare, probe reports_dev/main-agent/probe_long.ts, which is also to fix), and no complete key of any real format becomes visible (TRDD-RYFF7ZZR)
 - [ ] 2026-12-18 — plain redact hides an npmrc _authToken value wrapped in escaped quotes inside serialized JSON (visible today; redactText and redactJsonLine hide it; probed with a fake value)
+- [ ] 2026-12-18 — the commit gate catches that escaped-quote npmrc token in .json and numbered .txt files (MISSED today; .jsonl caught; probed with a fake value, reports_dev/main-agent/probe_scan_npmrc.py)
 
 ## Prerequisite
 
