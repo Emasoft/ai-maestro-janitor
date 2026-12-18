@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-18T18:04:42+0100
+updated: 2026-12-18T18:08:44+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -101,6 +101,8 @@ Done means the shield removes every format in this card's catalog and every cont
 - [ ] 2026-12-18T16:08:43+0100 — an AWS secret key assignment after a literal backslash-n is hidden by redactText and by plain redact (visible today in both)
 - [ ] 2026-12-18T16:08:43+0100 — a digit-free bearer token in escaped JSON is hidden by plain redact and caught by the commit gate in non-JSONL files (missed today)
 - [ ] 2026-12-18T18:04:40+0100 — a token split by a zero-width space is hidden by redactText, or the form is admitted in KNOWN-MISSES.md with its reason (visible today, probe reports_dev/main-agent/probe_misses2.ts)
+- [ ] 2026-12-18 — the zero-width-space case is also hidden by plain redact and caught by the commit gate (missed today in .json, .jsonl and numbered .txt, probe_scan.py)
+- [ ] 2026-12-18 — redact, redactText and redactAll keep a JSON line valid when an unprefixed npmrc _authToken value is followed by an escaped quote (today they break it, the token stays hidden; redactJsonLine keeps it valid)
 
 ## Prerequisite
 
@@ -156,6 +158,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-12-18T16:12:26+0100 — main-agent ruling, the owner can veto: release run 11 goes first and these misses are fixed after it. The installed 3.11.1 scanner gives the same result for all six cases in all three file forms (probe_scan.py run on the plugin cache), so releasing adds none of these misses, and no untested pattern change enters the release.
 - 2026-12-18T16:25:10+0100 — the commit gate also misses the AWS assignment in a .jsonl file when the value holds a literal backslash-n (the doubly escaped row of probe_scan.py), so a .jsonl name does not cover it.
 - 2026-12-18T18:04:40+0100 — two library reports checked on the janitor copy with fake values: a GitHub token split by a zero-width space stays visible in redact, redactText, redactJsonLine and redactAll; an sk- key after a lone ESC byte is hidden, and the janitor shield has no redactAnsi. An npmrc token followed by an escaped quote is hidden and the JSON stayed valid on the input tried.
+- 2026-12-18 — correction: the npmrc case does reproduce on the janitor copy. The earlier row used an npm_ prefixed token, which another rule hid first; with the prefix removed redact, redactText and redactAll return invalid JSON.
 
 ## Notes
 
