@@ -1,10 +1,10 @@
 ---
 trdd-id: D3R3DVFV
 title: secret-shield tool.call needs a catch so an error cannot fail open
-column: todo
+column: dev
 status: tasked
 created: 2026-11-29T23:55:36+0100
-updated: 2026-11-29T23:55:36+0100
+updated: 2026-12-18T11:36:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -28,3 +28,4 @@ hooks/secret-shield/register.ts:68-106 has no .catch; a throw before next lets a
 ## Approval log
 
 - 2026-11-29T23:55:36+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-18T11:36:07+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on'); the owner can veto: the catch withholds in every branch and never calls next(e); this overrides the 'else next(e)' wording above (fail closed).

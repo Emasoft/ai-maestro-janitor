@@ -4,7 +4,7 @@ title: Wire secret-shield into hooks.json and disable jr-redact
 column: blocked
 status: tasked
 created: 2026-11-03T22:46:01+0100
-updated: 2026-12-18T11:27:57+0100
+updated: 2026-12-18T11:36:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,10 +17,10 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-03T22:46:01+0100
-blocked-by: [0Y3UW1NF, TEP6F3A3, 3GP0D06D, KADV0ZO6, AGOEWF2E]
-unblock-when: [trdd:0Y3UW1NF terminal, trdd:TEP6F3A3 terminal, trdd:3GP0D06D terminal, trdd:KADV0ZO6 terminal, trdd:AGOEWF2E terminal]
+blocked-by: [0Y3UW1NF, TEP6F3A3, 3GP0D06D, KADV0ZO6, D3R3DVFV]
+unblock-when: [trdd:0Y3UW1NF terminal, trdd:TEP6F3A3 terminal, trdd:3GP0D06D terminal, trdd:KADV0ZO6 terminal, trdd:D3R3DVFV terminal]
 pre-block-column: design
-blocker-probe: for i in 0Y3UW1NF TEP6F3A3 3GP0D06D KADV0ZO6 AGOEWF2E; do trddgrep --porcelain show $i | cut -f3; done | grep -cE '^(complete|published|live)$'
+blocker-probe: for i in 0Y3UW1NF TEP6F3A3 3GP0D06D KADV0ZO6 D3R3DVFV; do trddgrep --porcelain show $i | cut -f3; done | grep -cE '^(complete|published|live)$'
 blocker-holds-if: not-match:^5$
 ---
 
@@ -35,7 +35,7 @@ Blocked by TRDD-3GP0D06D: the shield is not turned on while its tests run outsid
 TRDD-0Y3UW1NF (write-back guard) and TRDD-TEP6F3A3 (checks before wiring). TRDD-337UVA3J does not block it: upstream ships without error-result redaction.
 
 Split out of TRDD-M1218EMH.
-- Why the trdd:<id> terminal predicates cannot release this card on a failed, cancelled, superseded or refused blocker: trdd-drift _try_unblock (scripts/detectors/trdd-drift.py) restores a blocked card only when the predicate holds (TERMINAL_COLUMNS) and every blocked-by id is in DONE_COLUMNS, so only complete, published or live releases it, and blocker-probe counts those three. A blocker that ends at completed keeps this card blocked (see TRDD-OEEH2W28). Covered by test_try_unblock_holds_when_blocked_by_is_terminal_but_not_done in tests/test_trdd_drift_unblock_when.py. Since 2026-11-04 the predicate decision:owner-answers-TEP6F3A3-wiring-gate never clears on its own, so the predicates alone cannot release this card until it is removed once the owner has answered TRDD-TEP6F3A3's wiring questions; the wiring gate test (tests/test_secret_shield_wiring_gate.py) reads only blocked-by and does not check that predicate.
+- Why the trdd:<id> terminal predicates cannot release this card on a failed, cancelled, superseded or refused blocker: trdd-drift _try_unblock (scripts/detectors/trdd-drift.py) restores a blocked card only when the predicate holds (TERMINAL_COLUMNS) and every blocked-by id is in DONE_COLUMNS, so only complete, published or live releases it, and blocker-probe counts those three. A blocker that ends at completed keeps this card blocked (see TRDD-OEEH2W28). Covered by test_try_unblock_holds_when_blocked_by_is_terminal_but_not_done in tests/test_trdd_drift_unblock_when.py. Superseded 2026-12-18, the predicate was removed (Approval log). Since 2026-11-04 the predicate decision:owner-answers-TEP6F3A3-wiring-gate never clears on its own, so the predicates alone cannot release this card until it is removed once the owner has answered TRDD-TEP6F3A3's wiring questions; the wiring gate test (tests/test_secret_shield_wiring_gate.py) reads only blocked-by and does not check that predicate.
 
 ## Approval log
 
@@ -54,6 +54,8 @@ Split out of TRDD-M1218EMH.
 - 2026-11-14 — 6A3XW3VO closing commit: 699bf917
 - 2026-11-14T03:43:41+0100 — U5O72MGA removed from blocked-by: closed 2026-11-14, archived complete; JSON_ESCAPED linear in f38c30c8
 - 2026-12-18T11:27:52+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on') and the owner order of 2026-12-18 ('the janitor must redact all secrets before they enter the context and are read by the agents', full text on TRDD-RYFF7ZZR). Model copy: keep the withheld notice. Stored and shown copy: fail closed, so wiring includes a tool.call .catch that withholds (TRDD-D3R3DVFV). TRDD-TEP6F3A3 wiring-gate questions: wiring still waits for AGOEWF2E, and jr-redact was measured (J0TBHZ15, 6A3XW3VO complete). The three decision: predicates are removed; the owner can veto.
+- 2026-12-18T11:36:07+0100 — correction to the ruling above. 'Fail closed' covers only a throw or overrun that a .catch receives. Still fail open: a hook that crashes or blocks the shared hooks worker unloads the mod (reports_dev/shield-unify/mechanism.md section 3); values nested deeper than 12 levels are not scanned (TRDD-UBWU9AQC); thinking and tool_use input are not scanned. The TRDD-D3R3DVFV catch is not built yet and must withhold in every branch, never call next(e). TRDD-TEP6F3A3 exit question (a slow step that is the engine's own): bound the input and withhold past the bound; a step that cannot be bounded keeps wiring waiting on TRDD-OD5Z90YL. TRDD-D3R3DVFV is added to blocked-by.
+- 2026-12-18T11:36:07+0100 — AGOEWF2E removed from blocked-by: closed complete.
 
 ## Notes
 
@@ -65,7 +67,7 @@ Split out of TRDD-M1218EMH.
 - 2026-11-13 — TRDD-R9NLNV3W's liveness hooks module (hooks/liveness/, unwired) also needs the plugin's single modules slot; wiring must use one shared entry module registering both the shield and liveness.
 2026-11-15 added by TRDD-M1218EMH item 5 (3907ae2c, 913f1db0): wiring must also update README.md: the heading 'Secret shield (vendored, not active yet)', its anchor #secret-shield-vendored-not-active-yet in the Configuration table row for secret_shield_enabled, and the 'Not active yet' paragraph; plus the 'Not active yet.' text in the plugin.json userConfig descriptions and the PROJECT memory page secret-shield (its not-loaded atom).
 2026-11-15 blocker-probe fixed: it counted 3 ids (0Y3UW1NF, TEP6F3A3, 3GP0D06D) while blocked-by lists 5, so it read released with KADV0ZO6 and AGOEWF2E still open; it now counts all five (holds-if not-match:^5$). Also, from the advisor: the README and plugin.json say secrets are hidden before the session transcript sees them, but TRDD-5KLWOC0U leaves the stored structured toolUseResult record unverified and MCP error rows were never probed; the live probe of this card must settle both before that claim is made unconditionally.
-2026-11-15 scope of the blocker-probe: it counts the blocked-by ids only. The three decision: predicates in unblock-when hold the card on their own and never clear by themselves (see Owner decisions open), so a probe that reads 5 does not mean the card may move.
+Superseded 2026-12-18, decision predicates removed. 2026-11-15 scope of the blocker-probe: it counts the blocked-by ids only. The three decision: predicates in unblock-when hold the card on their own and never clear by themselves (see Owner decisions open), so a probe that reads 5 does not mean the card may move.
 2026-11-15 for the wiring rewrite of the secret_shield_enabled description (harness review): its storage clause 'before they are stored in the transcript' rests on TRDD-337UVA3J's Bash probe of the stored tool_result row, like the error clause; when this card removes 'Not active yet', scope both clauses to the probes it runs (Bash and MCP, normal and error) instead of only the error clause.
 
 ## Done when
@@ -76,4 +78,4 @@ Split out of TRDD-M1218EMH.
 
 Hook timeout, model copy (from TRDD-U5O72MGA's Done-when (1) answer, read from the mods docs and register.ts, not observed live): session.append withholds a row whose scan did not finish (fails closed): accept the withheld notice in place of the content?
 Hook timeout, stored and displayed copy (same source): tool.call has no .catch, so a tool result whose scan outlasts the 10 s limit is expected to be stored and shown unhidden (fails open): accept, or make it fail closed? f38c30c8 removed one known cause (JSON_ESCAPED); TRDD-MEYVDFJ9 audits the others.
-Gated: unblock-when carries decision:hook-timeout-model-copy and decision:hook-timeout-stored-copy; a decision: predicate never clears on its own, so the card stays blocked until the owner answers both, even after its blocked-by cards close; the owner's answer clears a predicate: remove it with the answer quoted verbatim in the Approval log.
+CLOSED 2026-12-18 by the Approval log ruling, this gate no longer applies. Was gated: unblock-when carries decision:hook-timeout-model-copy and decision:hook-timeout-stored-copy; a decision: predicate never clears on its own, so the card stays blocked until the owner answers both, even after its blocked-by cards close; the owner's answer clears a predicate: remove it with the answer quoted verbatim in the Approval log.

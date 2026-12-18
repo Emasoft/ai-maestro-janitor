@@ -4,7 +4,7 @@ title: Secret-shield write-back guard
 column: dev
 status: tasked
 created: 2026-11-03T22:42:37+0100
-updated: 2026-12-18T11:29:39+0100
+updated: 2026-12-18T11:36:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -40,6 +40,7 @@ Found during TRDD-M1218EMH.
 ## Approval log
 
 - 2026-11-03T22:42:37+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-18T11:36:07+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on'); the owner can veto: moved to dev without the owner seeing the design first, as this card asked; the owner was told the same day.
 
 ## Design, revised 2026-11-03 after review and measurement (supersedes Candidate design)
 

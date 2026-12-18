@@ -4,7 +4,7 @@ title: publish.py runs the secret shield TypeScript tests
 column: blocked
 status: tasked
 created: 2026-11-04T20:41:24+0100
-updated: 2026-11-14T08:03:27+0100
+updated: 2026-12-18T11:36:24+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -34,6 +34,7 @@ The secret shield's TypeScript tests (hooks/secret-shield/tests) run in no autom
 
 - 2026-11-04T20:41:24+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-14T04:26:14+0100 — column → blocked by main-agent@ai-maestro-janitor. Done-when 1 and liveness met, 2 met in code; waits on OD5Z90YL (ReDoS harness) and the first real publish.py run
+- 2026-12-18T11:36:07+0100 — first real publish.py run observed: reports_dev/main-agent/publish-20261217-run10.log step 2b passed (secret-shield 1365 pass, 0 fail) from a Claude Code session. The run later failed at CI preflight, after this stage.
 
 ## Decision 2026-11-04
 

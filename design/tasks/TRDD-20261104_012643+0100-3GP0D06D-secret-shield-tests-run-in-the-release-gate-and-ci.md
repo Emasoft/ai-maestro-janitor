@@ -4,7 +4,7 @@ title: secret-shield tests run in the release gate and CI
 column: human_review
 status: tasked
 created: 2026-11-04T01:26:43+0100
-updated: 2026-11-14T08:03:27+0100
+updated: 2026-12-18T11:36:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -37,6 +37,7 @@ Found during TRDD-Q6LPJTPO (review of commit baeecd80).
 
 - 2026-11-04T01:26:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-14T04:18:49+0100 — column → human_review by main-agent@ai-maestro-janitor. local half landed in c0da4a21; CI half and claude dependency await two owner decisions
+- 2026-12-18T11:36:07+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on'); the owner can veto: ci-claude-install: accept the local gate only, no CI job now. release-requires-claude: accept that publish and pre-push require the installed, unpinned claude; the gate fails closed.
 
 ## Notes
 
