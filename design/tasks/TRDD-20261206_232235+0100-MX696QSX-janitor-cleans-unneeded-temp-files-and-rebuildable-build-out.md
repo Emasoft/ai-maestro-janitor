@@ -1,10 +1,10 @@
 ---
 trdd-id: MX696QSX
 title: Janitor cleans unneeded temp files and rebuildable build output automatically and warns when any disk runs low
-column: dev
+column: todo
 status: tasked
 created: 2026-12-06T23:22:35+0100
-updated: 2026-12-12T11:11:10+0100
+updated: 2026-12-18T14:42:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -32,6 +32,7 @@ Scope: (1) remove rebuildable output and temp files after a safe idle period; (2
 ## Approval log
 
 - 2026-12-06T23:22:35+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-18T14:42:19+0100 — column → todo. not being worked while the release is in progress; returns to dev when picked up
 
 ## Progress
 

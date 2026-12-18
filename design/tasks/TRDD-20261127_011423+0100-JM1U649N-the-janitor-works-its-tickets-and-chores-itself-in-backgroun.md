@@ -1,10 +1,10 @@
 ---
 trdd-id: JM1U649N
 title: The janitor works its tickets and chores itself in background Claude sessions in worktrees and never loads the main agent
-column: dev
+column: todo
 status: tasked
 created: 2026-11-27T01:14:23+0100
-updated: 2026-12-07T12:32:34+0100
+updated: 2026-12-18T14:42:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -52,6 +52,7 @@ Design questions to settle in the design column:
 ## Approval log
 
 - 2026-11-27T01:14:23+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-18T14:42:22+0100 — column → todo. not being worked while the release is in progress; returns to dev when picked up
 
 ## Owner orders
 
