@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T23:11:20+0100
+updated: 2026-12-18T23:53:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -55,3 +55,5 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-18 correction to the isolated-run note: the milliseconds listed there are whole test durations, not the measured values. Measured (limit under 100 ms): card '1-' 131; email a-and-at-sign 208, a-dot 117, at-a-dot 200, one-address-per-line 120. The ssh 'many whole keys' test ended 'out-of-rounds' (no linear verdict in 10 rounds, ratio 11.06). CPU readings: 37 percent before the start, 73 during the run (the only sample inside it), 97 after the head run, 100 after the base run; the during-run load is otherwise unknown, so load as the cause is a hypothesis.
 2026-12-18 CURRENT NEXT STEP (replaces the earlier CURRENT NEXT STEP line and the next step in the isolated-run note): at CPU 70 or less run the head patterns, card and email files each alone, only to diagnose. Passing alone does not predict publish, whose step 2b runs the whole shield suite together. If they pass alone, the fix to propose is a separate gate step for the timing tests with the same limits; if one fails alone, diagnose that test.
 2026-12-18 read this over the older notes: the sentence 'CPU was about 97 to 100 percent busy during the runs' is withdrawn. It is not recorded whether the 73 percent reading fell in the head run or the v3.11.1 run. The pass rule behind 'out-of-rounds' was not read. In the CURRENT NEXT STEP, also sample CPU while each solo run executes and record it with the result, or a solo pass cannot be told from lower load.
+2026-12-18 solo runs (reports_dev/main-agent/solo-20261219, CPU sampled during each): patterns 803 pass 0 fail at about 100 percent busy; cards 49 pass 1 fail ('1-' 165 ms; first sample 100, later about 60 to 72 percent busy); email 42 pass 5 fail (174, 295, 620, 326, 269 ms; samples 86 and 92 percent busy). Card and email sources and tests are unchanged since v3.11.1.
+2026-12-18 finding (reports_dev/main-agent/probe-clock, one measurement at 100 percent busy): the claude plugin test runtime has no process object, so timing.ts uses the wall clock and its CPU-time fix never applies there; the card scan of 256 KB of '1-' took 30 ms in that runtime and 1.7 ms under bun. Cards line 291 and email lines 191 and 253 limit 100 ms; home, incident and most patterns timing tests of the same kind allow 1000 ms or more.
