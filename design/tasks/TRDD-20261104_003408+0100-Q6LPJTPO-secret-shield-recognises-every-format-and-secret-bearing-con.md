@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-18T18:08:44+0100
+updated: 2026-12-18T19:10:10+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -103,6 +103,7 @@ Done means the shield removes every format in this card's catalog and every cont
 - [ ] 2026-12-18T18:04:40+0100 — a token split by a zero-width space is hidden by redactText, or the form is admitted in KNOWN-MISSES.md with its reason (visible today, probe reports_dev/main-agent/probe_misses2.ts)
 - [ ] 2026-12-18 — the zero-width-space case is also hidden by plain redact and caught by the commit gate (missed today in .json, .jsonl and numbered .txt, probe_scan.py)
 - [ ] 2026-12-18 — redact, redactText and redactAll keep a JSON line valid when an unprefixed npmrc _authToken value is followed by an escaped quote (today they break it, the token stays hidden; redactJsonLine keeps it valid)
+- [ ] 2026-12-18 — fixing the written-escape misses does not newly hide a value cut by more than 50% of its original length (owner: false positive; the janitor already hides such a cut sk-ant- key when bare, probe reports_dev/main-agent/probe_long.ts, which is also to fix), and no complete key of any real format becomes visible (TRDD-RYFF7ZZR)
 
 ## Prerequisite
 
