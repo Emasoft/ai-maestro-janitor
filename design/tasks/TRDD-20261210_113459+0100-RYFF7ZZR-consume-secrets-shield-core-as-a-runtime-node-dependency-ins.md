@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-17T22:33:14+0100
+updated: 2026-12-18T10:33:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -58,3 +58,7 @@ Peer secrets-shield-core-eb accepted the prefix, suffix, bracket-index, long-num
 - Route agreed with the library session: vendor a pinned release tag with its vendor tool (a commit sha and a checksum per file are recorded in a pin file), then run the janitor's own tests against it, then delete the janitor's duplicate pattern code. The library tag does not exist yet: its v0.3.0 is a plan, per the library session its full suite showed 10 growth and timing failures at host load 83 to 86, not verified as load-only, and no checksum was published.
 - Library issues filed for the janitor shapes: 16 (numeric literals and glyph runs, our issue 410) and 17 (more than 50 percent masked, our issue 402). The held loosening of issue 410 stays in the stash, uncommitted, and is dropped after the library fix lands. Per the library session, issues 13, 14 and 15 are fixed or documented in v0.3.0 and do not block adoption; issue 7 stays open (steps 3 and 4 unbuilt) and blocks only a consumer that relies on those shapes. Known risk: the mid-line pass hides more, so exact-output tests of the janitor may need updating.
 - Stash caution: the stash that holds the held loosening also holds an edit of card IRAZ965A, an edit of the env-key usage note and three untracked live-secret cards. Restore or keep those first; only the two shield files are dropped, never the whole stash entry by a bare drop.
+
+## Owner order 2026-12-18 to unify the shield library
+
+Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify the secrets-shield-core library. add to the Emasoft/secrets-shield-repo every feature that the janitor plugin version of it has over the the independent secrets-shield-code repository lib, so we can use the independent lib as a shared dependency and handle all secrets redsctions mantaining one codebase instead of two. Also ensure that the secrets-shield-core lib is using the same database files where we store the redacted secrets, instead of having two separate databases. the tables differences must be merged and the scripts updated. all must migrate to the secrets-shield-core library. the janitor must download it as a dependency and use it in its skills and hooks/mods. In particular the redaction of all tools outputs. I received notifications about tools output that are not redacted, and this should not happens. the janitor must redact all secrets before they enter the context and are read by the agents. all secrets must go in the db. of course partial secrets, like those showing only incomplete tokens or only the last 4 numbers of a credit card, or the beginning of a api key, etc. since those are to be considered as already redacted and not true secrets.
