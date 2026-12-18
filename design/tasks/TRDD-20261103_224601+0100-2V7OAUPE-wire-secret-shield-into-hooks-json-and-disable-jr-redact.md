@@ -4,7 +4,7 @@ title: Wire secret-shield into hooks.json and disable jr-redact
 column: blocked
 status: tasked
 created: 2026-11-03T22:46:01+0100
-updated: 2026-12-18T11:43:23+0100
+updated: 2026-12-18T12:59:10+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -56,6 +56,7 @@ Split out of TRDD-M1218EMH.
 - 2026-12-18T11:27:52+0100 — main-agent ruling under the owner delegation of 2026-12-12 ('decide yourself from now on') and the owner order of 2026-12-18 ('the janitor must redact all secrets before they enter the context and are read by the agents', full text on TRDD-RYFF7ZZR). Model copy: keep the withheld notice. Stored and shown copy: fail closed, so wiring includes a tool.call .catch that withholds (TRDD-D3R3DVFV). TRDD-TEP6F3A3 wiring-gate questions: wiring still waits for AGOEWF2E, and jr-redact was measured (J0TBHZ15, 6A3XW3VO complete). The three decision: predicates are removed; the owner can veto.
 - 2026-12-18T11:36:07+0100 — correction to the ruling above. 'Fail closed' covers only a throw or overrun that a .catch receives. Still fail open: a hook that crashes or blocks the shared hooks worker unloads the mod (reports_dev/shield-unify/mechanism.md section 3); values nested deeper than 12 levels are not scanned (TRDD-UBWU9AQC); thinking and tool_use input are not scanned. The TRDD-D3R3DVFV catch is not built yet and must withhold in every branch, never call next(e). TRDD-TEP6F3A3 exit question (a slow step that is the engine's own): bound the input and withhold past the bound; a step that cannot be bounded keeps wiring waiting on TRDD-OD5Z90YL. TRDD-D3R3DVFV is added to blocked-by.
 - 2026-12-18T11:36:07+0100 — AGOEWF2E removed from blocked-by: closed complete.
+- 2026-12-18T12:59:08+0100 — inferred, from code, not observed: jev-auto-allow 0.3.3 (user scope, enabled) also redacts tool results (classic PostToolUse and tool.run errors, only while the mod is on, unredacted on failure) through secrets-shield-core, writing janitor-form marks. Wiring must settle its order with the shield, besides disabling jr-redact.
 
 ## Notes
 
