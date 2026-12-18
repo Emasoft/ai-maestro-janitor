@@ -187,7 +187,7 @@ describe('email pass: cloneAddresses hidden (rule G off)', () => {
     const line = e('git', 'host.net') + ':owner/repo\n'
     const lines = Math.floor(n / line.length)
     const text = line.repeat(lines)
-    // WHY the minimum of 5 timed runs after a warm-up (minMs): a single timing, cold JIT included, took 105 ms under host load (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans passed 100 ms. The hit count is asserted on a separate untimed call.
+    // WHY the minimum of 5 timed runs after a warm-up (minMs): a single timing, cold JIT included, took 105 ms under host load (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans exceeded 100 ms. The hit count is asserted on a separate untimed call.
     expect(minMs(() => hid(text).text.length, 5).ms).toBeLessThan(1000)
     expect(hid(text).hits.email ?? 0).toBe(lines)
   })
@@ -247,7 +247,7 @@ describe('email pass: timing', () => {
     ['256 KB of one address per line', (e('user', 'host.net') + '\n').repeat(Math.floor(n / 14))],
     ['256 KB of a local part then one address', 'a'.repeat(n) + '@host.net'],
   ]
-  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans passed 100 ms; a quadratic scan takes seconds or more.
+  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time; a busy host is a likely reason unchanged scans exceeded 100 ms; a quadratic scan that backtracks or rescans from each position takes seconds or more.
   for (const [name, text] of inputs) {
     test(name + ' takes under 1000 ms', () => {
       expect(minMs(() => r(text).text.length, 5).ms).toBeLessThan(1000)
