@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-18T19:43:04+0100
+updated: 2026-12-18T19:46:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -48,3 +48,4 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-18: run 12 also failed step 2b, 13 tests (1362 pass), all time or growth limits by their output; started at CPU 57% busy, 100% during the run. patterns.ts and the card and email test files are unchanged since v3.11.1 (git diff --stat: only register.ts and four test files differ), so the card and email failures are not a code regression; load is the likely cause. Retry at CPU 40% or less (main-agent ruling, limits unchanged).
 2026-12-18 correction: the 40% retry rule above is withdrawn; the limit stays 70. Before any further publish run, run the shield tests outside publish at CPU 70 or less (card and email test files first, via run_secret_shield_tests.py --mod-dir on a copy holding only them), as TRDD-RYFF7ZZR says; not done yet, CPU was 100%. CPU samples while run 12 was in the background read 100% and 64% busy; load during step 2b was not recorded. The growth failures are in patterns.test.ts, changed since v3.11.1, and are not assessed.
 2026-12-18 second correction: of run 12's four growth or linearity failures, three are in patterns.test.ts (changed since v3.11.1) and one, 'the time is linear in the text: 2000 values over 1 MB', is in known.test.ts (unchanged); none of the four is assessed. The isolated card and email run also compares the result with the v3.11.1 files. Method, untried: the copy keeps every non-test file, and the pass and fail counts are the result, not the exit code (the runner fails any run below its pass floor). Proposed, not started: run the timing tests as a separate gate step with the same limits, so the rest of the suite does not load them; it waits for the isolated run to show whether that helps.
+2026-12-18 CURRENT NEXT STEP (replaces the earlier 2026-12-18 next steps): at CPU 70 or less, run card, email, patterns and known test files outside publish (copy keeps every non-test file; counts, not exit code). No v3.11.1 comparison for card and email: their sources and tests are unchanged. For patterns.test.ts, which changed, compare with the v3.11.1 file. No publish run before this.

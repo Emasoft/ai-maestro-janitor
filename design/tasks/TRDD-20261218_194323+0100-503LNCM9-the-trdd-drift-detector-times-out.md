@@ -1,10 +1,10 @@
 ---
 trdd-id: 503LNCM9
-title: The trdd-drift detector times out on a loaded host
+title: The trdd-drift detector times out
 column: todo
 status: tasked
 created: 2026-12-18T19:43:23+0100
-updated: 2026-12-18T19:43:23+0100
+updated: 2026-12-18T19:46:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,7 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-18T19:43:23+0100
 ---
 
-# The trdd-drift detector times out on a loaded host
+# The trdd-drift detector times out
 
 Heartbeat finding 2026-12-18, HIGH DETECTOR-FAIL: trdd-drift failed 3 passes in a row (error:timeout). The per-detector timeout defaults to 120 s (dispatch.py, _run_detector); a comment in dispatch.py records it at 25 s or more on an earlier measurement. Not timed again yet. Do: time it on the current board at CPU 70 or less, then make it finish within the timeout.
 
