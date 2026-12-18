@@ -277,7 +277,7 @@ unchanged(`creditcard ${VISA19}`)
 })
 
 describe('card pass: timing', () => {
-  // WHY 256 KB and 100 ms: the scan reads each character once, so a text this size takes a few milliseconds; a quadratic scan would take seconds. These four are the shapes that made the old regex rule backtrack: one long digit run, digits split by spaces, digits split by dashes, and a long valid-looking grouped run.
+  // WHY 256 KB and 1000 ms: the scan reads each character once, so a text this size takes a few milliseconds; a quadratic scan would take seconds. These four are the shapes that made the old regex rule backtrack: one long digit run, digits split by spaces, digits split by dashes, and a long valid-looking grouped run.
   const grouped = group(VISA16, [4, 4, 4, 4], ' ') + ' '
   const inputs: Array<[string, string]> = [
     ['256 KB of digits', '1'.repeat(262144)],
@@ -285,10 +285,10 @@ describe('card pass: timing', () => {
     ['256 KB of "1-" repeated', '1-'.repeat(131072)],
     ['256 KB of a long valid-looking grouped run', grouped.repeat(Math.floor(262144 / grouped.length))],
   ]
-  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY); a quadratic scan takes seconds, so the bound keeps its 100 ms.
+  // WHY the minimum of 5 timed runs after a warm-up (minMs): load and a cold JIT only add time, so one slow run must not fail the bound (TRDD-5J3ITQXY). WHY 1000 ms and not 100 (TRDD-Z41A13XV): claude plugin test has no process.cpuUsage, so this is wall time, and a busy host pushed correct scans past 100 ms; a quadratic scan takes seconds or more.
   for (const [name, text] of inputs) {
-    test(`${name} takes under 100 ms`, () => {
-      expect(minMs(() => r(text).text.length, 5).ms).toBeLessThan(100)
+    test(`${name} takes under 1000 ms`, () => {
+      expect(minMs(() => r(text).text.length, 5).ms).toBeLessThan(1000)
     })
   }
   // WHY a growth check for this input only (TRDD-5J3ITQXY): its true cost is about 3 ms, so the 100 ms bound sat at 30 times its cost in an idle run but was measured at 79 ms (min of 5) under load, and a bound this close to the cost fails with load. measureLinear
