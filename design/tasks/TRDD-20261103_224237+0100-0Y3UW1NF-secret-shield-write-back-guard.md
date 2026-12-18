@@ -1,10 +1,10 @@
 ---
 trdd-id: 0Y3UW1NF
 title: Secret-shield write-back guard
-column: design
+column: dev
 status: tasked
 created: 2026-11-03T22:42:37+0100
-updated: 2026-11-04T00:00:04+0100
+updated: 2026-12-18T11:29:39+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
