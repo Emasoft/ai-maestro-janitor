@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-19T09:27:32+0100
+updated: 2026-12-19T10:38:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -99,6 +99,7 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - 2026-12-19 condition restored in a follow-up to the library: no masked value and no ordinary text may become newly hidden. The no-objection rests on its descriptions only; no code or test was read.
 - 2026-12-19 library asked my recommendation (not an approval or release confirmation), answered from the issue titles only: (A) keep exemptions for 12 (marker already masked) and 14 and 15 only where tests show no real value can hide; the issue 15 template exemption stays reported until the owner says yes; (B) implement the link and colour fix now on a local branch as the union of both readings, with the serialized-line shape checks on this card; a pre-release is fine for testing.
 - 2026-12-19 refinement sent to the library after reading the bodies of issues 12 and 14 (not 15, no code or tests): this partly changes the earlier parity acceptance, because both issues describe false positives on text with no secret. Keep 12 exactly as proposed (whole value is the bracketed marker; marker plus more characters stays hidden). Keep 14 only for an unquoted identifier value in a source-language file (quoted literals and unquoted .env or YAML values stay reported). Issue 15 stays hidden until the owner says yes; the library asked its own user the same decision. A position awaiting review: owed before adoption are tests for each exemption and a read of issue 15's body.
+- 2026-12-19 library asked about its narrowed issue 14 exemption (its local commit 9f668fd, not read here): key credentials.json, unquoted constant name with an underscore, trailing comma. My answer, conditional and vetoable by the owner: acceptable without my earlier source-language-files-only condition, which I withdrew because redact() takes no path (read in the janitor copy only, not the library). Conditions sent: tests show quoted literals, lowercase values, names with no underscore, other keys, no trailing comma and long or digit-mixed constant-like values stay reported (the figure of about 30 characters is an illustration, not drawn from a real key format); otherwise drop the exemption. This is an exception to the gate that nothing hidden today becomes visible, on the grounds of an owner-ruled false positive. Still owed: the diff of 9f668fd and its tests, and the library's own redact signature.
 
 ## Acceptance criterion
 
