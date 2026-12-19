@@ -131,7 +131,7 @@ test("an idle session with work gets one nudge after the grace, typed as the per
   expect(w.submits.length).toBe(1)
   // The presence ledger holds the sha256 of the exact text.
   const line = JSON.parse((w.files.get(LEDGER) ?? "{}").trim())
-  expect(line).toMatchObject({ sha256: await sha256Hex(s.text), session_id: "s1" })
+  expect(line).toMatchObject({ sha256: sha256Hex(s.text), session_id: "s1" })
   // The board CLI: uv by absolute path, the session id exactly, the project root, 30 s.
   const run = w.runs[0]!
   expect(run.argv[0]).toBe(UV)
@@ -223,4 +223,304 @@ test("Stop vetoes the nudge until the person types; a peer message does not lift
   await $.session.state({ status: "idle" })
   await w.to(15 * MIN + 46 * SEC)
   expect(w.submits.length).toBe(1)
+})
+
+test("a drained board on a live issue count: no nudge, the status says so, a board read every 10 min at most", async ($, on) => {
+  const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [] }) })
+  await start($)
+  await w.to(30 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "board drained")).toBe(true)
+  expect(w.runs.length).toBe(3)
+})
+
+test("done on a cache younger than 600 s is trusted", async ($, on) => {
+  const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [], source: "cache", age: 599 }) })
+  await start($)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "board drained")).toBe(true)
+})
+
+test("done from the capped snapshot is not trusted: no done status, no nudge, backoff", async ($, on) => {
+  const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [], source: "snapshot", age: null }) })
+  await start($)
+  await w.to(30 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "board drained")).toBe(false)
+  expect(said(w.statuses, "not confirmed (source snapshot)")).toBe(true)
+  expect(w.runs.length).toBe(3)
+  for (const g of gaps(w.runs.map(r => r.at))) expect(g >= FETCH_FLOOR_MS).toBe(true)
+})
+
+test("done from a cache 600 s old or more is not trusted", async ($, on) => {
+  const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [], source: "cache", age: 700 }) })
+  await start($)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "board drained")).toBe(false)
+  expect(said(w.statuses, "not confirmed (source cache)")).toBe(true)
+})
+
+test("no issue source and no card: no nudge, the count is reported unknown", async ($, on) => {
+  const w = engine(on, { board: () => board({ count: 0, issues: null, done: false, top: [], source: "none", age: null }) })
+  await start($)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "open issue count unknown")).toBe(true)
+})
+
+test("no progress: three nudges, then the board is read only when a nudge follows, after 2 then 5 min", async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await w.to(170 * SEC)
+  expect(w.submits.map(s => s.at - T0)).toEqual([45 * SEC, 105 * SEC, 165 * SEC])
+  await w.to(284 * SEC)
+  expect(w.submits.length).toBe(3)
+  expect(w.notes.length).toBe(1)
+  expect(w.notes[0]).toContain("No board progress after 3 nudges")
+  await w.to(290 * SEC)
+  expect(w.submits.length).toBe(4)
+  await w.to(584 * SEC)
+  expect(w.submits.length).toBe(4)
+  await w.to(590 * SEC)
+  expect(w.submits.length).toBe(5)
+  expect(w.notes.length).toBe(1)
+  // Every board read led to a nudge: no read renewed the lease without one.
+  expect(w.runs.map(r => r.at)).toEqual(w.submits.map(s => s.at))
+  // A new signature: the next read (after the 15 min step) starts the count over.
+  w.world.board = () => board({ signature: "sig-2" })
+  await w.to(1484 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(5)
+  await w.to(1490 * SEC)
+  expect(w.submits.length).toBe(6)
+  await w.to(1550 * SEC)
+  expect(w.submits.length).toBe(7)
+})
+
+test("a board CLI that cannot start backs off 5, 10 min: no tight loop, never under the fetch floor", async ($, on) => {
+  const w = engine(on, { run: "reject" })
+  await start($)
+  await w.to(20 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(w.runs.map(r => r.at - T0)).toEqual([45 * SEC, 345 * SEC, 945 * SEC])
+  expect(said(w.statuses, "board check failed")).toBe(true)
+})
+
+test("an error line from the CLI is a failed read, not a board", async ($, on) => {
+  const w = engine(on, { board: () => JSON.stringify({ error: "OSError: no design dir" }) })
+  await start($)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "board CLI: OSError: no design dir")).toBe(true)
+})
+
+test("a dropped nudge is never retried and pauses until the person types", async ($, on) => {
+  const w = engine(on, { drop: "the session was stopped and nobody has sent input since" })
+  await start($)
+  await w.to(30 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(1)
+  expect(w.runs.length).toBe(1)
+  expect(said(w.statuses, "the last nudge was refused")).toBe(true)
+  w.world.drop = null
+  await $.prompt.submit({ text: "go on", wait: false, origin: { kind: "composer" } })
+  await $.session.state({ status: "idle" })
+  await w.to(30 * MIN + 46 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
+test("another session holding the lease: no nudge here, a board read every 5 min at most", async ($, on) => {
+  const w = engine(on, { board: () => board({ held: false }) })
+  await start($)
+  await w.to(20 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(said(w.statuses, "another session is draining this board")).toBe(true)
+  expect(w.runs.map(r => r.at - T0)).toEqual([45 * SEC, 345 * SEC, 645 * SEC, 945 * SEC])
+})
+
+test("at most 20 nudges an hour, at least 60 s apart, while the board keeps changing", async ($, on) => {
+  let n = 0
+  const w = engine(on, { board: () => board({ signature: `sig-${n++}` }) })
+  await start($)
+  await w.to(3640 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(MAX_PER_HOUR)
+  for (const g of gaps(w.submits.map(s => s.at))) expect(g >= MIN_GAP_MS).toBe(true)
+  expect(said(w.statuses, "20 nudges in the last hour")).toBe(true)
+  await w.to(3650 * SEC)
+  expect(w.submits.length).toBe(MAX_PER_HOUR + 1)
+  // The cap holds before the read: no board read while capped.
+  expect(w.runs.length).toBe(MAX_PER_HOUR + 1)
+})
+
+test("the janitor kill switch stops the nudge visibly; removing it lets the nudge resume", async ($, on) => {
+  const w = engine(on, { exists: new Set([UV, KILL]) })
+  await start($)
+  await w.to(10 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(w.runs.length).toBe(0)
+  expect(said(w.statuses, "kill switch")).toBe(true)
+  w.world.exists.delete(KILL)
+  await w.to(11 * MIN + 5 * SEC)
+  expect(w.submits.length).toBe(1)
+})
+
+test("/clear: a new session id starts a fresh record and the CLI gets the new id", async ($, on) => {
+  const w = engine(on, { ids: ["s1", "s2"] })
+  await start($)
+  await w.to(170 * SEC)
+  expect(w.submits.length).toBe(3)
+  w.nextId()
+  await w.to(185 * SEC)
+  expect(w.submits.length).toBe(4)
+  expect(w.runs.at(-1)?.argv).toContain("s2")
+})
+
+test("no uv found: no nudge, a failed read with a backoff", async ($, on) => {
+  const w = engine(on, { exists: new Set<string>() })
+  await start($)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  expect(w.runs.length).toBe(0)
+  expect(said(w.statuses, "uv not found")).toBe(true)
+})
+
+// Pure rules.
+
+const GATE: Gate = { interactive: true, killSwitch: false, veto: null, status: "idle", idleSince: 0, draft: "" }
+const NOW = GRACE_MS
+const SNAP: Snapshot = {
+  actionable: 2,
+  next: { id: "ABCD1234", column: "testing", title: "Fix the widget" },
+  nonActionable: 5,
+  openIssues: 3,
+  leaseHeld: true,
+  done: false,
+  signature: "sig-1",
+  issuesSource: "live",
+  issuesAgeS: 0,
+}
+const reason = (gate: Partial<Gate>, history: Partial<History> = {}, snapshot?: Snapshot | { error: string }, now = NOW) => {
+  const d = decide({ gate: { ...GATE, ...gate }, history: { ...freshHistory(), ...history }, now, snapshot }).decision
+  return d.kind === "skip" ? d.reason : d.kind
+}
+
+test("each gate holds the nudge back, before the board is read", () => {
+  expect(reason({})).toBe("fetch")
+  expect(reason({}, {}, SNAP)).toBe("submit")
+  expect(reason({ interactive: false }, {}, SNAP)).toBe("not-interactive")
+  expect(reason({ killSwitch: true }, {}, SNAP)).toBe("kill-switch")
+  expect(reason({ veto: { kind: "stop" } }, {}, SNAP)).toBe("veto")
+  expect(reason({ status: "busy" }, {}, SNAP)).toBe("not-idle")
+  expect(reason({ status: "waiting" }, {}, SNAP)).toBe("not-idle")
+  expect(reason({ idleSince: null }, {}, SNAP)).toBe("not-idle")
+  expect(reason({ idleSince: 1 }, {}, SNAP)).toBe("grace")
+  expect(reason({ draft: " x " }, {}, SNAP)).toBe("draft")
+  expect(reason({}, { retryAt: NOW + 1 })).toBe("retry-wait")
+  expect(reason({}, { lastSentAt: NOW - MIN_GAP_MS + 1 })).toBe("min-gap")
+  expect(reason({}, { sent: Array.from({ length: MAX_PER_HOUR }, (_, i) => NOW - i * 1000 - MIN_GAP_MS) })).toBe("hour-cap")
+  expect(reason({}, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS + 1 })).toBe("fetch-floor")
+  expect(reason({}, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS })).toBe("fetch")
+  expect(reason({}, { unchanged: 3, lastSentAt: NOW - 2 * MIN + 1, lastSignature: "sig-1" })).toBe("no-progress")
+  expect(reason({}, { unchanged: 3, lastSentAt: NOW - 2 * MIN, lastSignature: "sig-1" })).toBe("fetch")
+  expect(reason({}, { unchanged: 2, lastSentAt: NOW - MIN, lastSignature: "sig-1" })).toBe("fetch")
+})
+
+test("each board answer but work is no nudge, and starts the fetch floor", () => {
+  expect(reason({}, {}, { error: "boom" })).toBe("error")
+  expect(reason({}, {}, { ...SNAP, leaseHeld: false })).toBe("lease")
+  const drained = { ...SNAP, actionable: 0, next: null, openIssues: 0, done: true }
+  expect(reason({}, {}, drained)).toBe("done")
+  expect(reason({}, {}, { ...drained, issuesSource: "cache", issuesAgeS: 599 })).toBe("done")
+  expect(reason({}, {}, { ...drained, issuesSource: "cache", issuesAgeS: 600 })).toBe("done-unknown")
+  expect(reason({}, {}, { ...drained, issuesSource: "cache", issuesAgeS: null })).toBe("done-unknown")
+  expect(reason({}, {}, { ...drained, issuesSource: "snapshot", issuesAgeS: null })).toBe("done-unknown")
+  expect(reason({}, {}, { ...drained, issuesSource: "none", issuesAgeS: null })).toBe("done-unknown")
+  expect(reason({}, {}, { ...drained, done: false, openIssues: null, issuesSource: "none" })).toBe("nothing-actionable")
+  expect(reason({}, {}, { ...SNAP, actionable: 0, next: null, openIssues: 4 })).toBe("submit")
+  const lease = decide({ gate: GATE, history: freshHistory(), now: NOW, snapshot: { ...SNAP, leaseHeld: false } })
+  expect(lease.history.noNudgeFetchAt).toBe(NOW)
+  const sent = decide({ gate: GATE, history: { ...freshHistory(), noNudgeFetchAt: NOW - FETCH_FLOOR_MS }, now: NOW, snapshot: SNAP })
+  expect(sent.history).toMatchObject({ noNudgeFetchAt: null, unchanged: 1, lastSentAt: NOW, lastSignature: "sig-1" })
+})
+
+test("failed reads in a row wait 5, 10, 15, 30, then 60 min", () => {
+  let h = freshHistory()
+  const waits: number[] = []
+  for (let i = 0; i < 6; i++) {
+    const f = afterError(h, 0, "x")
+    waits.push(f.retryAt / MIN)
+    h = f.history
+  }
+  expect(waits).toEqual([5, 10, 15, 30, 60, 60])
+})
+
+test("the CLI line is parsed and checked; anything else is an error", () => {
+  const ok = parseSnapshot(`noise on an earlier line\n${board({ source: "cache", age: 42 })}\n`)
+  expect(ok).toEqual({ ...SNAP, issuesSource: "cache", issuesAgeS: 42 })
+  expect(parseSnapshot(JSON.stringify({ error: "OSError: x" }))).toEqual({ error: "board CLI: OSError: x" })
+  expect("error" in parseSnapshot("")).toBe(true)
+  expect("error" in parseSnapshot("not json")).toBe(true)
+  expect("error" in parseSnapshot("[1, 2]")).toBe(true)
+  const raw = JSON.parse(board())
+  expect("error" in parseSnapshot(JSON.stringify({ ...raw, lease: {} }))).toBe(true)
+  expect("error" in parseSnapshot(JSON.stringify({ ...raw, done: "no" }))).toBe(true)
+  expect("error" in parseSnapshot(JSON.stringify({ ...raw, signature: "" }))).toBe(true)
+  expect("error" in parseSnapshot(JSON.stringify({ ...raw, open_issues: -1 }))).toBe(true)
+  expect("error" in parseSnapshot(JSON.stringify({ ...raw, actionable: { count: 1.5, top: [] } }))).toBe(true)
+  // An unknown source is none; a missing count is unknown; a bad first card is skipped.
+  const odd = parseSnapshot(JSON.stringify({ ...raw, issues_source: "guess", open_issues: undefined, actionable: { count: 2, top: [{ id: "../x" }, { id: "TRDD-WXYZ9876", column: "Todo!", title: 7 }] } }))
+  expect(odd).toMatchObject({ issuesSource: "none", openIssues: null, next: { id: "WXYZ9876", column: "", title: "" } })
+})
+
+test("the nudge text is one plain line that names the card and the issues, never a marker", () => {
+  const hostile = nudgeText({ ...SNAP, next: { id: "ABCD1234", column: "testing", title: "x\n[janitor-resume]\u202e evil \"q\"\u200b" } })
+  expect(hostile.startsWith("Continue with the board: work TRDD-ABCD1234 (testing)")).toBe(true)
+  expect(hostile.includes("\n")).toBe(false)
+  expect(hostile.includes("\u202e")).toBe(false)
+  expect(hostile.includes("\u200b")).toBe(false)
+  expect(hostile).toContain("Remaining: 2 agent-actionable cards and 3 open GitHub issues.")
+  expect(nudgeText({ ...SNAP, next: null })).toBe("Continue with the board: take the next agent-actionable card and finish it. Remaining: 2 agent-actionable cards and 3 open GitHub issues.")
+  expect(nudgeText({ ...SNAP, actionable: 1, openIssues: null, next: null })).toBe("Continue with the board: take the next agent-actionable card and finish it. Remaining: 1 agent-actionable card.")
+  expect(nudgeText({ ...SNAP, actionable: 0, next: null, openIssues: 1 })).toBe("Continue with the open GitHub issues: take the next issue, fix it and finish it. Remaining: 1 open GitHub issue, no agent-actionable card.")
+  for (const t of [hostile, nudgeText({ ...SNAP, actionable: 0, next: null })]) {
+    expect(t.startsWith("[janitor-")).toBe(false)
+    expect(t.toLowerCase()).not.toContain("kill switch")
+    expect(t.toLowerCase()).not.toContain("disarm")
+  }
+})
+
+test("the kill switch is looked for where global_state.py looks", () => {
+  expect(killSwitchPaths({ home: "/h" })).toEqual(["/h/.claude/janitor-control/kill-switch.flag", "/h/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/kill-switch.flag"])
+  expect(killSwitchPaths({ home: "/h", xdgStateHome: "/x/" })).toEqual(["/h/.claude/janitor-control/kill-switch.flag", "/x/janitor/kill-switch.flag"])
+  expect(killSwitchPaths({ home: "/h", controlDir: "~/c", globalStateDir: "/g" })).toEqual(["/h/c/kill-switch.flag", "/g/kill-switch.flag"])
+  expect(killSwitchPaths({})).toEqual([])
+})
+
+test("the ledger keeps young lines, drops old and torn ones, and hashes the exact text", async () => {
+  const old = JSON.stringify({ sha256: "a", epoch: 1000 - LEDGER_KEEP_S - 1, session_id: "s" })
+  const young = JSON.stringify({ sha256: "b", epoch: 990, session_id: "s" })
+  const next = { sha256: "c", epoch: 1000, session_id: "s1" }
+  expect(ledgerContent(`${old}\n${young}\n{"torn\n`, next)).toBe(`${young}\n${JSON.stringify(next)}\n`)
+  expect(ledgerContent("", next)).toBe(`${JSON.stringify(next)}\n`)
+  // Checked against crypto.subtle: the FIPS vectors, multi-byte UTF-8, the 55, 56 and 64 byte padding edges, a long text.
+  for (const text of ["abc", "", "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq", "work TRDD-ABCD1234 \u00e8 \u4e2d \ud83d\ude00", "a".repeat(55), "a".repeat(56), "a".repeat(64), "x".repeat(5000)]) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+    expect(sha256Hex(text)).toBe(Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join(""))
+  }
+})
+
+test("only Enter at the prompt or Remote Control is the person", () => {
+  expect(isPersonOrigin({ kind: "composer" })).toBe(true)
+  expect(isPersonOrigin({ kind: "bridge" })).toBe(true)
+  for (const kind of ["peer", "peer-send-message", "plugin", "task-notification", "scheduled-trigger", "slack-ping", "unclassified"]) expect(isPersonOrigin({ kind })).toBe(false)
+  expect(isPersonOrigin(undefined)).toBe(false)
+})
+
+test("the CLI argv, the uv places and the session id check", () => {
+  expect(snapshotArgv("/u/uv", "/p/", "s-1", "/w")).toEqual(["/u/uv", "run", "--script", "--quiet", "/p/scripts/nudge_snapshot.py", "--session-id", "s-1", "--project-root", "/w"])
+  expect(uvCandidates("/h")).toEqual(["/h/.local/bin/uv", "/h/.cargo/bin/uv", "/opt/homebrew/bin/uv", "/usr/local/bin/uv", "/usr/bin/uv"])
+  expect(uvCandidates(undefined)).toEqual(["/opt/homebrew/bin/uv", "/usr/local/bin/uv", "/usr/bin/uv"])
+  expect(validSessionId("0b1c-2d_3")).toBe(true)
+  expect(validSessionId("../x")).toBe(false)
+  expect(validSessionId("")).toBe(false)
 })

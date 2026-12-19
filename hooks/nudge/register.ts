@@ -156,16 +156,19 @@ async function resolveUv($: EngineInterface): Promise<string | null> {
   return null
 }
 
-// Never throws: every failure comes back as an error, which decide turns into a backoff.
+// Never throws: every failure comes back as an error, which decide turns into a backoff. Runs
+// only from a timer callback, never inside a hook: the first call after the CLI cache expiry
+// asks gh live and can take up to 15 s.
 async function fetchSnapshot($: EngineInterface, sessionId: string): Promise<Snapshot | SnapshotError> {
   if (!validSessionId(sessionId)) return { error: "unexpected session id" }
   const uv = await resolveUv($)
   if (uv === null) return { error: "uv not found" }
   try {
     // The environment a janitor command hook gets (CLAUDE_PROJECT_DIR, CLAUDE_PLUGIN_ROOT, ...),
-    // so the CLI resolves the project and its state dir as the Python hooks do.
+    // so the CLI resolves its state dir as the Python hooks do.
     const env = await $.process.hookEnv()
-    const result = await $.process.run(snapshotArgv(uv, $.plugin.root, sessionId), { cwd: await $.session.root(), env, timeoutMs: SNAPSHOT_TIMEOUT_MS })
+    const root = await $.session.root()
+    const result = await $.process.run(snapshotArgv(uv, $.plugin.root, sessionId, root), { cwd: root, env, timeoutMs: SNAPSHOT_TIMEOUT_MS })
     if (result.exitCode !== 0) return { error: `board CLI exit ${result.exitCode}: ${firstLine(result.stderr)}` }
     return parseSnapshot(result.stdout)
   } catch (err) {
@@ -184,7 +187,7 @@ async function writeLedger($: EngineInterface, text: string, sessionId: string, 
   } catch {
     existing = ""
   }
-  await $.fs.write(path, ledgerContent(existing, { sha256: await sha256Hex(text), epoch: Math.floor(now / 1000), session_id: sessionId }))
+  await $.fs.write(path, ledgerContent(existing, { sha256: sha256Hex(text), epoch: Math.floor(now / 1000), session_id: sessionId }))
 }
 
 function applyError($: EngineInterface, failed: { history: History; retryAt: number; status: string }, now: number): void {
