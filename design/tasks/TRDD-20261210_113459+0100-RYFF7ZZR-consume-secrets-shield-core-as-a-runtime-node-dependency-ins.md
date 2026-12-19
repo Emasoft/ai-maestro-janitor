@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-19T09:26:12+0100
+updated: 2026-12-19T09:27:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -98,6 +98,7 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - 2026-12-19 told the library (not the owner's approval, no release confirmation): no objection to its candidate output changes since v0.3.0 or to its link and colour plan, on condition that nothing hidden today becomes visible (the union of both readings) and no key cut over half is newly hidden. Imports at adoption, from the current copy: mark, countOf, addHits, mapStrings, mapJsonLineStrings, MARK_BODY, label, isSecretFile, redact, redactText, redactDeep, redactBlocks, redactJsonLine, withhold, Hits, redactHome. Also check at adoption: glued sk- and hf_ keys, zero-width space, digit-free bearer in escaped JSON, x-escape (status unknown since ae75a56).
 - 2026-12-19 condition restored in a follow-up to the library: no masked value and no ordinary text may become newly hidden. The no-objection rests on its descriptions only; no code or test was read.
 - 2026-12-19 library asked my recommendation (not an approval or release confirmation), answered from the issue titles only: (A) keep exemptions for 12 (marker already masked) and 14 and 15 only where tests show no real value can hide; the issue 15 template exemption stays reported until the owner says yes; (B) implement the link and colour fix now on a local branch as the union of both readings, with the serialized-line shape checks on this card; a pre-release is fine for testing.
+- 2026-12-19 refinement sent to the library after reading the bodies of issues 12 and 14 (not 15, no code or tests): this partly changes the earlier parity acceptance, because both issues describe false positives on text with no secret. Keep 12 exactly as proposed (whole value is the bracketed marker; marker plus more characters stays hidden). Keep 14 only for an unquoted identifier value in a source-language file (quoted literals and unquoted .env or YAML values stay reported). Issue 15 stays hidden until the owner says yes; the library asked its own user the same decision. A position awaiting review: owed before adoption are tests for each exemption and a read of issue 15's body.
 
 ## Acceptance criterion
 
