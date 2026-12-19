@@ -63,6 +63,8 @@ export type Snapshot = {
   nonActionable: number
   /** Open GitHub issues; null when the CLI could not count them. */
   openIssues: number | null
+  /** This session holds the one-drainer-per-project lease. */
+  leaseHeld: boolean
   /** No open card and no open issue, by the CLI: acted on only when issuesTrusted(). */
   done: boolean
   /** Changes when the board or the issues change; equal signatures mean no progress. */
@@ -96,6 +98,7 @@ export type History = {
 export function freshHistory(): History {
   return { sent: [], lastSentAt: null, lastSignature: null, unchanged: 0, backoffNotified: false, errors: 0, retryAt: 0, noNudgeFetchAt: null }
 }
+
 /** Why the mod holds back until the person sends a prompt of their own. */
 export type Veto = { kind: "stop" } | { kind: "drop"; reason: string }
 
@@ -126,6 +129,8 @@ export type SkipReason =
   | "done"
   | "nothing-actionable"
   | "no-progress"
+  | "fetch-floor"
+  | "done-unknown"
 
 /**
  * skip: no nudge now; retryAt (epoch ms) asks for one more check then, status sets the status
