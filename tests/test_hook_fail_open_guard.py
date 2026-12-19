@@ -148,9 +148,13 @@ def test_wrapper_preserves_an_arbitrary_nonzero_exit(tmp_path: Path) -> None:
     assert _run(str(boom)) == 7
 
 
-def _run_with_fake_uv(tmp_path: Path, fail_times: int) -> tuple[subprocess.CompletedProcess[str], int]:
-    """Run the wrapper with a fake `uv` that exits 2 with uv's EINTR text `fail_times` times,
-    then echoes its stdin to stdout. Returns the result and how many times uv was launched."""
+def _run_with_fake_uv(
+    tmp_path: Path, fail_times: int, event: str = "UserPromptSubmit",
+    err: str = "error: Interrupted system call (os error 4)",
+) -> tuple[subprocess.CompletedProcess[str], int, str]:
+    """Run the wrapper with a FAKE uv (not the real one) that exits 2 with `err` on stderr
+    `fail_times` times, then echoes its stdin to stdout. The hook payload names `event`.
+    Returns the result, the number of uv launches and the payload sent."""
     bindir = tmp_path / "bin"
     bindir.mkdir()
     count = tmp_path / "count"
@@ -159,7 +163,7 @@ def _run_with_fake_uv(tmp_path: Path, fail_times: int) -> tuple[subprocess.Compl
         "#!/bin/sh\n"
         f"n=$(cat {count} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {count}\n"
         f"if [ $n -le {fail_times} ]; then\n"
-        "  echo \"error: Interrupted system call (os error 4)\" >&2; exit 2\n"
+        f"  echo \"{err}\" >&2; exit 2\n"
         "fi\n"
         "cat\n",
         encoding="utf-8")
@@ -167,22 +171,40 @@ def _run_with_fake_uv(tmp_path: Path, fail_times: int) -> tuple[subprocess.Compl
     hook = tmp_path / "hook.py"
     hook.write_text("pass\n", encoding="utf-8")
     env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
-    res = subprocess.run([exe("bash"), str(_WRAPPER), str(hook)], input="payload", env=env,
+    payload = json.dumps({"hook_event_name": event})
+    res = subprocess.run([exe("bash"), str(_WRAPPER), str(hook)], input=payload, env=env,
                          capture_output=True, text=True, timeout=60)
-    return res, int(count.read_text(encoding="utf-8").strip())
+    return res, int(count.read_text(encoding="utf-8").strip()), payload
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
 def test_uv_eintr_is_retried_and_the_payload_replayed(tmp_path: Path) -> None:
     """janitor#449: a transient uv `os error 4` (exit 2) must be retried with the SAME stdin,
     not turned into a denial that drops the prompt."""
-    res, launches = _run_with_fake_uv(tmp_path, fail_times=2)
-    assert (res.returncode, res.stdout, launches) == (0, "payload", 3)
+    res, launches, payload = _run_with_fake_uv(tmp_path, fail_times=2)
+    assert (res.returncode, res.stdout, launches) == (0, payload, 3)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
-def test_a_persistent_uv_eintr_fails_open_not_blocking(tmp_path: Path) -> None:
-    """janitor#449: if uv keeps failing with EINTR the wrapper answers 0 after 3 launches."""
-    res, launches = _run_with_fake_uv(tmp_path, fail_times=99)
+def test_a_persistent_uv_eintr_fails_open_for_user_prompt_submit(tmp_path: Path) -> None:
+    """janitor#449: if uv keeps failing with EINTR on a UserPromptSubmit the wrapper answers 0
+    after 3 launches, so the prompt is not dropped."""
+    res, launches, _ = _run_with_fake_uv(tmp_path, fail_times=99)
     assert (res.returncode, launches) == (0, 3)
     assert "os error 4" in res.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_a_persistent_uv_eintr_keeps_blocking_for_pretooluse(tmp_path: Path) -> None:
+    """A failing safety guard (PreToolUse) is never skipped: exit 2 after 3 launches."""
+    res, launches, _ = _run_with_fake_uv(tmp_path, fail_times=99, event="PreToolUse")
+    assert (res.returncode, launches) == (2, 3)
+    assert "os error 4" in res.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_another_uv_exit_2_error_is_not_retried(tmp_path: Path) -> None:
+    """Only EINTR is retried: exit 2 with `os error 48` passes through after one launch."""
+    res, launches, _ = _run_with_fake_uv(
+        tmp_path, fail_times=99, err="error: Address already in use (os error 48)")
+    assert (res.returncode, launches) == (2, 1)
