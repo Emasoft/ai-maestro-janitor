@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-19T15:46:33+0100
+updated: 2026-12-19T16:19:27+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -123,3 +123,7 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 ## Open obligation: issue 16 shape questions
 
 2026-12-19: the library session asked three shape questions for its issue 16 design (not owner-approved): Q1 significant digits of the grouped whole part plus 3-digit fraction shape; Q2 whether the 8 repeated glyphs are U+2581 to U+2588 ascending; Q3 whether any underscore-group constant (1+3+3, 3+3, 2+3) has over 3 significant digits. I told it I cannot answer from context and will read the 410 fixtures first (read-only: card reads and git stash show, never pop or drop). Where the fixtures live is from my summary, not checked this turn. No timing promised.
+
+## Open obligation: library issue 7 consumer question
+
+2026-12-19: the library session asked whether any of its eight tool-context shapes (URL query token, netrc password, config set of a secret name, sshpass -p, docker login -p, curl -u/--user, openssl -k/-K/-pass, glued mysql -p) must stay visible for janitor consumers, and which output change would break the janitor. Not checked. It plans one design card and no code until the owner approves. Also open: the per-label J1 to J7 answers for issue 16; the fixtures are probably in the 410 stash, whose read the guard refused twice (both without a stated reason; narrower read forms not yet tried). Nothing here is owner approval.
