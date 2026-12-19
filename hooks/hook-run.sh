@@ -28,4 +28,31 @@ script="${1:-}"
 [ -n "$script" ] || exit 0
 [ -f "$script" ] || exit 0
 shift
-exec uv run --script --quiet "$script" "$@"
+# janitor#449: uv's OWN launch error `Interrupted system call (os error 4)` (EINTR from
+# getcwd) also exits **2**, the blocking code, so a transient failure of uv before our script
+# ran DROPPED the user's UserPromptSubmit prompt and denied PreToolUse calls. It is not the
+# script's verdict, so it is retried, and if it persists the hook answers 0 (no opinion), the
+# same fail-open as the missing-file case above. The match is exit 2 AND "os error 4" on
+# stderr: a script that denies for real (exit 2, any other message) passes through untouched.
+# stdin, stdout and stderr go through temp files so the retry can replay the payload and a
+# failed attempt's output is never emitted. If the temp dir cannot be made, behave as before.
+tmp=$(mktemp -d 2>/dev/null) || exec uv run --script --quiet "$script" "$@"
+trap 'rm -rf "$tmp"' EXIT
+cat > "$tmp/in" 2>/dev/null || :
+attempt=0
+while :; do
+  attempt=$((attempt + 1))
+  uv run --script --quiet "$script" "$@" < "$tmp/in" > "$tmp/out" 2> "$tmp/err"
+  rc=$?
+  if [ "$rc" -eq 2 ] && grep -q 'Interrupted system call (os error 4)' "$tmp/err" 2>/dev/null; then
+    if [ "$attempt" -lt 3 ]; then
+      continue
+    fi
+    echo "janitor hook-run.sh: uv failed with EINTR (os error 4) on 3 attempts; failing open: $script" >&2
+    exit 0
+  fi
+  break
+done
+cat "$tmp/out"
+cat "$tmp/err" >&2
+exit "$rc"

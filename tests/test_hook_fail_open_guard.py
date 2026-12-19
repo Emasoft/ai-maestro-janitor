@@ -17,6 +17,7 @@ exit code produced by a shell script, so there is nothing meaningful to mock.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -145,3 +146,43 @@ def test_wrapper_preserves_an_arbitrary_nonzero_exit(tmp_path: Path) -> None:
     boom = tmp_path / "boom.py"
     boom.write_text("import sys\nsys.exit(7)\n", encoding="utf-8")
     assert _run(str(boom)) == 7
+
+
+def _run_with_fake_uv(tmp_path: Path, fail_times: int) -> tuple[subprocess.CompletedProcess[str], int]:
+    """Run the wrapper with a fake `uv` that exits 2 with uv's EINTR text `fail_times` times,
+    then echoes its stdin to stdout. Returns the result and how many times uv was launched."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    count = tmp_path / "count"
+    fake = bindir / "uv"
+    fake.write_text(
+        "#!/bin/sh\n"
+        f"n=$(cat {count} 2>/dev/null || echo 0); n=$((n + 1)); echo $n > {count}\n"
+        f"if [ $n -le {fail_times} ]; then\n"
+        "  echo \"error: Interrupted system call (os error 4)\" >&2; exit 2\n"
+        "fi\n"
+        "cat\n",
+        encoding="utf-8")
+    fake.chmod(0o755)
+    hook = tmp_path / "hook.py"
+    hook.write_text("pass\n", encoding="utf-8")
+    env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
+    res = subprocess.run([exe("bash"), str(_WRAPPER), str(hook)], input="payload", env=env,
+                         capture_output=True, text=True, timeout=60)
+    return res, int(count.read_text(encoding="utf-8").strip())
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_uv_eintr_is_retried_and_the_payload_replayed(tmp_path: Path) -> None:
+    """janitor#449: a transient uv `os error 4` (exit 2) must be retried with the SAME stdin,
+    not turned into a denial that drops the prompt."""
+    res, launches = _run_with_fake_uv(tmp_path, fail_times=2)
+    assert (res.returncode, res.stdout, launches) == (0, "payload", 3)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_a_persistent_uv_eintr_fails_open_not_blocking(tmp_path: Path) -> None:
+    """janitor#449: if uv keeps failing with EINTR the wrapper answers 0 after 3 launches."""
+    res, launches = _run_with_fake_uv(tmp_path, fail_times=99)
+    assert (res.returncode, launches) == (0, 3)
+    assert "os error 4" in res.stderr
