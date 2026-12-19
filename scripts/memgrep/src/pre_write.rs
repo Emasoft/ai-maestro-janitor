@@ -660,7 +660,7 @@ mod tests {
             (&page as &Path, proposed.as_str()),
             (&twin as &Path, twin_text),
         ];
-        let (_, after) = crate::memory::write_link_snapshots(&[project.clone()], &writes).unwrap();
+        let (_, after) = crate::memory::write_link_snapshots(std::slice::from_ref(&project), &writes).unwrap();
         let resolved = after
             .iter()
             .find(|e| e.from == page)
