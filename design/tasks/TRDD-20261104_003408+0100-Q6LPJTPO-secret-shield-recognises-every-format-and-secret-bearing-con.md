@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-19T01:20:52+0100
+updated: 2026-12-19T01:24:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -247,6 +247,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-11-05 — Additions to the eb370f5e review note (review of 39a534db): "linear" there means no superlinear path was found by analysis; two span shapes were not timed (a backslash run after `value` inside the span, and `value` repeated inside it). Also from that review: the value-first rule hides `value: '<16+ characters>'` when `name: '_gitlab_session'` follows within 400 characters, across lines (undisclosed); the KNOWN-MISSES "400 characters" is measured from after the comma to the start of `value`, and the entry should say so; there is no over-400 test in the value-first direction; the long-key-in-compact-JSON leak was rated low and not seen in real exports.
 - 2026-11-16: a vendored copy of patterns.ts, rules/, NOTICE, LICENSE, KNOWN-MISSES.md and the tests except shield.test.ts goes to report-sanitizer core/, pinned by core/UPSTREAM.json to a janitor commit. This tree stays upstream for now; report-sanitizer's scripts/sync_core.py --check reports when this tree moves ahead. Consumption: card NRF7OJ5H.
 2026-12-19 measured: a made-up GitHub token written right after a colour code (ESC [ 31 m or ESC [ 0 m) stays visible in the janitor shield redact and in the installed jev-auto-allow bridge v0.3.0 (op jsonl). Hidden when bare. Add to the criteria: hide a key after any ANSI escape.
+2026-12-19 correction: on a real successful Bash result the made-up token after ESC [ 31 m reached the model redacted and no transcript line holds it raw, so the live path did not leak; the miss stands for the bridge called directly (op jsonl) and for the janitor shield redact. Which live step hid it was not found.
 
 ## Backlog
 
