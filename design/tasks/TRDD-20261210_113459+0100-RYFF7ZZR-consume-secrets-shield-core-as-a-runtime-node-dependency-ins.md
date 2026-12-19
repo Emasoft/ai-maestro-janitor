@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-19T01:45:39+0100
+updated: 2026-12-19T01:48:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -95,3 +95,7 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 2026-12-19 by the library's report (unchecked): redactAnsi on unreleased v050 still misses a secret written right after an escape sequence with parameters (all but the first letter can stay visible); its KNOWN-MISSES.md lists this and the bare m, K, H and J cases. Test these at adoption.
 2026-12-19 correction by the library (unchecked): the remaining redactAnsi miss is not every escape sequence with parameters but a sequence with no final letter of its own, which takes the secret's first letter; also the bare m, K, H and J cases.
 - 2026-12-19 library peer (by its report, unchecked): on unreleased v050 the redact family hides a token after a colour code (tested with redactJsonLine, not the bridge op). After a colour code an assignment value and a URL password stay visible through redact; redactAnsi hides those in raw text, not in serialized JSON. Nothing released. Adoption needs both shapes hidden on serialized lines too.
+
+## Acceptance criterion
+
+- [ ] Before adoption, through the bridge op on serialized JSON lines, each of these is hidden after a terminal code, with made-up values: a whole token, an assignment value, a URL password, a bearer value with the code between Bearer and the value, a YAML value, a coloured key, a token followed by an erase code (grep --color), and a token after ESC ( B. The library peer's v050 results so far were not taken through the bridge op; by its 2026-12-19 reports, assignment, URL password, bearer and erase-code shapes stay visible through redact.
