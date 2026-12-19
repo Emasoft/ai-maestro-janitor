@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-19T01:24:21+0100
+updated: 2026-12-19T01:26:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -248,6 +248,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-11-16: a vendored copy of patterns.ts, rules/, NOTICE, LICENSE, KNOWN-MISSES.md and the tests except shield.test.ts goes to report-sanitizer core/, pinned by core/UPSTREAM.json to a janitor commit. This tree stays upstream for now; report-sanitizer's scripts/sync_core.py --check reports when this tree moves ahead. Consumption: card NRF7OJ5H.
 2026-12-19 measured: a made-up GitHub token written right after a colour code (ESC [ 31 m or ESC [ 0 m) stays visible in the janitor shield redact and in the installed jev-auto-allow bridge v0.3.0 (op jsonl). Hidden when bare. Add to the criteria: hide a key after any ANSI escape.
 2026-12-19 correction: on a real successful Bash result the made-up token after ESC [ 31 m reached the model redacted and no transcript line holds it raw, so the live path did not leak; the miss stands for the bridge called directly (op jsonl) and for the janitor shield redact. Which live step hid it was not found.
+2026-12-19 the correction above is withdrawn: a new made-up GitHub token printed only after ESC [ 31 m in a real Bash result reached the model unredacted and 2 transcript rows hold it raw. The earlier test printed bare and coloured copies of one value, so it proved nothing about the coloured one. The live redaction leaks here (jev-auto-allow issue 9).
 
 ## Backlog
 
