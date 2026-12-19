@@ -4,7 +4,7 @@ title: Enforce the idle main agent nudge as a mod independent from the heartbeat
 column: todo
 status: tasked
 created: 2026-12-19T13:13:07+0100
-updated: 2026-12-19T13:45:06+0100
+updated: 2026-12-19T15:12:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -47,3 +47,7 @@ OWNER DECISION NEEDED before step C: narrowing tests/test_secret_shield_wiring_g
 ## Done when
 
 A live idle session with an open board receives the nudge without a heartbeat fire; a peer message does not mute it; the mod has its own tests; the gate conflict is settled and recorded.
+
+## Nudge mod build review
+
+2026-12-19: mod committed b158fa4e0 (tsc 0, 33 tests via liveness assembly). Open nits from the harness review: mutants M28 and M34 survived and are judged equivalent by reading only, not proven; check() catch uses started=0 so a failed clock read gives a near-1970 retry time (fix: fall back to Date.now()); live probe of the final code never ran; validate --strict fails on 121 secret-shield TS warnings once a modules key exists. Gate narrowing needs owner yes.
