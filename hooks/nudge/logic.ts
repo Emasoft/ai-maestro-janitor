@@ -300,10 +300,14 @@ export function nudgeText(s: Snapshot): string {
   const issues = s.openIssues === null ? "" : ` and ${plural(s.openIssues, "open GitHub issue")}`
   if (s.actionable > 0) {
     const remain = `Remaining: ${plural(s.actionable, "agent-actionable card")}${issues}.`
-    if (s.next !== null) {
-      const where = s.next.column === "" ? "" : ` (${s.next.column})`
-      const title = s.next.title === "" ? "" : ` "${s.next.title}"`
-      return `Continue with the board: work TRDD-${s.next.id}${where}${title} and finish it, then take the next card. ${remain}`
+    // Cleaned here as well as in parseSnapshot: the text must be one plain line whoever built s.
+    const id = s.next === null ? "" : cleanText(s.next.id, 16)
+    if (s.next !== null && id !== "") {
+      const column = cleanText(s.next.column, 32)
+      const title = cleanText(s.next.title, 100)
+      const where = column === "" ? "" : ` (${column})`
+      const named = title === "" ? "" : ` "${title}"`
+      return `Continue with the board: work TRDD-${id}${where}${named} and finish it, then take the next card. ${remain}`
     }
     return `Continue with the board: take the next agent-actionable card and finish it. ${remain}`
   }

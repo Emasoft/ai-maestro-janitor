@@ -57,8 +57,8 @@ type ModState = {
   /** The one pending check: a grace wait or a retry. */
   pending: Timer | null
   tick: Timer | null
-  /** Epoch ms the running check began; null when none runs. */
-  inFlightSince: number | null
+  /** The running check, claimed before its first await; since is its start (epoch ms) once read. */
+  inFlight: { since: number | null } | null
   shownStatus: string | null
   uv: string | null
 }
@@ -73,7 +73,7 @@ const mod: ModState = {
   idleSince: null,
   pending: null,
   tick: null,
-  inFlightSince: null,
+  inFlight: null,
   shownStatus: null,
   uv: null,
 }
@@ -226,12 +226,18 @@ async function carryOut($: EngineInterface, decided: Decided, now: number, sessi
 
 async function check($: EngineInterface): Promise<void> {
   if (!mod.interactive) return
-  const started = await $.clock.now()
-  // One check at a time; one stuck past STALE_IN_FLIGHT_MS (a submit that never settled) is
-  // taken as lost so the session is not left without nudges for good.
-  if (mod.inFlightSince !== null && started - mod.inFlightSince < STALE_IN_FLIGHT_MS) return
-  mod.inFlightSince = started
+  // One check at a time, claimed BEFORE the first await: two timers that fire in the same moment
+  // must not both pass, or both read the board and both nudge. A check still running after
+  // STALE_IN_FLIGHT_MS (a submit that never settled) is taken as lost, so the session is not
+  // left without nudges for good.
+  const prior = mod.inFlight
+  if (prior !== null && (prior.since === null || (await $.clock.now()) - prior.since < STALE_IN_FLIGHT_MS)) return
+  const mine: { since: number | null } = { since: null }
+  mod.inFlight = mine
+  let started = 0
   try {
+    started = await $.clock.now()
+    mine.since = started
     const sessionId = await currentSession($)
     let now = started
     let decided = decide({ gate: await readGate($, now), history: mod.history, now })
@@ -239,13 +245,17 @@ async function check($: EngineInterface): Promise<void> {
       const snapshot = await fetchSnapshot($, sessionId)
       now = await $.clock.now()
       decided = decide({ gate: await readGate($, now), history: mod.history, now, snapshot })
+      // The read renewed the drain lease: when a gate closed meanwhile (the person started
+      // typing, a turn started), the 5 min floor starts all the same. Only the floor is set:
+      // retryAt, and so any longer backoff, is left as decide put it.
+      if (decided.decision.kind === "skip") decided = { ...decided, history: { ...decided.history, noNudgeFetchAt: now } }
     }
     await carryOut($, decided, now, sessionId)
   } catch (err) {
     // A $ call rejected: back off as after a failed read, never loop.
     applyError($, afterError(mod.history, started, errorText(err)), started)
   } finally {
-    if (mod.inFlightSince === started) mod.inFlightSince = null
+    if (mod.inFlight === mine) mod.inFlight = null
   }
 }
 

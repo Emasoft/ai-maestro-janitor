@@ -53,11 +53,11 @@ function board(o: BoardOpts = {}): string {
   })
 }
 
-type World = { status: "busy" | "waiting" | "idle"; draft: string; ids: string[]; board: () => string; run: "ok" | "reject"; exists: Set<string>; drop: string | null }
+type World = { status: "busy" | "waiting" | "idle"; draft: string; ids: string[]; board: () => string; run: "ok" | "reject"; exists: Set<string>; drop: string | null; slowRunMs: number }
 
 // Stubs every call register.ts makes; records the nudges, board reads, files and status lines.
 function engine(on: any, over: Partial<World> = {}) {
-  const world: World = { status: "idle", draft: "", ids: ["s1"], board: () => board(), run: "ok", exists: new Set([UV]), drop: null, ...over }
+  const world: World = { status: "idle", draft: "", ids: ["s1"], board: () => board(), run: "ok", exists: new Set([UV]), drop: null, slowRunMs: 0, ...over }
   let idIndex = 0
   const submits: { at: number; text: string; origin: any }[] = []
   const statuses: (string | undefined)[] = []
@@ -81,8 +81,10 @@ function engine(on: any, over: Partial<World> = {}) {
     return { text: e.text, origin: e.origin }
   })
   on("process.hookEnv", () => ({ value: { CLAUDE_PROJECT_DIR: ROOT } }))
-  on("process.run", ($: any, e: any) => {
+  on("process.run", async ($: any, e: any) => {
     runs.push({ at: clock.now(), argv: [...e.argv], init: e.init })
+    // A slow read (the live gh call after the cache expiry): answers once the test has moved the clock on.
+    if (world.slowRunMs > 0) await clock.sleep(world.slowRunMs)
     if (world.run === "reject") return { deny: "spawn failed" }
     return { value: { exitCode: 0, stdout: `${world.board()}\n`, stderr: "", isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -523,4 +525,49 @@ test("the CLI argv, the uv places and the session id check", () => {
   expect(validSessionId("0b1c-2d_3")).toBe(true)
   expect(validSessionId("../x")).toBe(false)
   expect(validSessionId("")).toBe(false)
+})
+
+test("a prompt from the person does not bring the next board read inside the 5 min floor", async ($, on) => {
+  const w = engine(on, { board: () => board({ held: false }) })
+  await start($)
+  await w.to(50 * SEC)
+  expect(w.runs.length).toBe(1)
+  // The person types: the wait for the lease is reset, the floor after a read without a nudge is not.
+  await $.prompt.submit({ text: "hello", wait: false, origin: { kind: "composer" } })
+  await $.session.state({ status: "idle" })
+  await w.to(4 * MIN)
+  expect(w.runs.length).toBe(1)
+  await w.to(5 * MIN + 50 * SEC)
+  expect(w.runs.length).toBe(2)
+  for (const g of gaps(w.runs.map(r => r.at))) expect(g >= FETCH_FLOOR_MS).toBe(true)
+})
+
+test("the person starts typing or a turn starts while the board is read: the recheck after the read holds the nudge, and the read still opens the floor", async ($, on) => {
+  const w = engine(on, { slowRunMs: 5 * SEC })
+  await start($)
+  // The read starts at 45 s and answers at 50 s; the person types in between.
+  await w.to(47 * SEC)
+  expect(w.runs.length).toBe(1)
+  w.world.draft = "wait, I"
+  await w.to(55 * SEC)
+  expect(w.submits.length).toBe(0)
+  // That read renewed the lease without a nudge: the next one waits for the 5 min floor.
+  w.world.draft = ""
+  await w.to(5 * MIN + 45 * SEC)
+  expect(w.runs.length).toBe(1)
+  await w.to(5 * MIN + 52 * SEC)
+  expect(w.runs.length).toBe(2)
+  // The same with a turn that started during the second read.
+  w.world.status = "busy"
+  await w.to(6 * MIN + 5 * SEC)
+  expect(w.submits.length).toBe(0)
+})
+
+test("the tick that fires during a slow board read starts no second read: one read, one nudge", async ($, on) => {
+  const w = engine(on, { slowRunMs: 20 * SEC })
+  await start($)
+  // The read starts at 45 s and answers at 65 s; the 60 s tick finds it still running.
+  await w.to(70 * SEC)
+  expect(w.runs.length).toBe(1)
+  expect(w.submits.length).toBe(1)
 })
