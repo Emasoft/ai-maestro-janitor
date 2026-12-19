@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-19T01:51:15+0100
+updated: 2026-12-19T02:16:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -257,6 +257,7 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 - 2026-12-19 jev-auto-allow peer (by its report, unchecked): issue 9 is confirmed and fixed in its source at 90621b5, not released yet; the installed 0.3.5 still leaks. The janitor's own redact has the same miss and is not fixed.
 - 2026-12-19 library defect filed: Emasoft/secrets-shield-core#18, open. To do once a jev-auto-allow release above 0.3.5 is installed and loaded: print one coloured copy of a new made-up token in a Bash result and check that it arrives hidden.
 - 2026-12-19 jev-auto-allow peer update (by its report, unchecked): 90621b5 was incomplete and its publish failed; b055853 replaces it, release started, not confirmed published.
+- 2026-12-19 live check after reloading plugins (jev-auto-allow 0.3.6 installed): one successful Bash result with three new made-up GitHub tokens, printed after ESC [ 31 m, ESC ( B and a bare ESC, reached the model redacted. Not checked: stored transcript rows, error and MCP results, bearer, erase code, assignment, URL password; the janitor's own redact is unchanged.
 
 ## Backlog
 
