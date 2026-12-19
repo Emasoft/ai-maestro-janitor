@@ -1,0 +1,431 @@
+// Idle nudge of the janitor (TRDD-GOLIQHY3). Pure functions only: no $ here, so every rule
+// below is unit-tested without the engine; register.ts feeds events and engine answers in and
+// carries the decision out.
+//
+// Owner order 2026-12-19: until no open card and no open GitHub issue remain, type a "continue"
+// prompt as the person every time the main agent goes idle, independent of the heartbeat cron.
+// The board is read by scripts/nudge_snapshot.py (one JSON line); this file parses and judges
+// that line, and every guard that keeps the nudge from looping or from talking over the person
+// lives here, so a mutation of any guard turns a test red.
+
+/** Wait after the session goes idle before a nudge (main-agent decision 2026-12-19). */
+export const GRACE_MS = 45_000
+/** Safety poll: session.state is not raised at load and bursts fold, so a tick looks again. */
+export const TICK_MS = 60_000
+/** Least time between two nudges. */
+export const MIN_GAP_MS = 60_000
+export const HOUR_MS = 3_600_000
+/** Most nudges in any hour. */
+export const MAX_PER_HOUR = 20
+/** Nudges allowed under one unchanged board signature before the progress backoff starts. */
+export const NO_PROGRESS_K = 3
+/** Minutes waited before each further nudge while the board signature stays unchanged. */
+export const BACKOFF_MIN: readonly number[] = [2, 5, 15, 30, 60]
+/**
+ * Minutes waited after the first, second, ... failed board read in a row. Never under
+ * FETCH_FLOOR_MS: every board read renews the drain lease (orchestrator, 2026-12-19).
+ */
+export const ERROR_BACKOFF_MIN: readonly number[] = [5, 10, 15, 30, 60]
+/** Another session holds the drain lease: look again after this. */
+export const LEASE_RETRY_MS = 5 * 60_000
+/** Board drained or nothing actionable: look again after this, new cards may come. */
+export const QUIET_RECHECK_MS = 10 * 60_000
+/**
+ * Least time after a board read that ended in no nudge before the next read. Each read of
+ * scripts/nudge_snapshot.py takes or renews the board-nudge lease (TTL 2700 s), so a session
+ * that polled without nudging would keep every other session from draining the board.
+ */
+export const FETCH_FLOOR_MS = 5 * 60_000
+/** An issue count from the cache is trusted for "done" only while younger than this. */
+export const ISSUES_FRESH_S = 600
+/** The board CLI may run this long: its first call after the 600 s cache expiry asks gh live (up to 15 s). */
+export const SNAPSHOT_TIMEOUT_MS = 30_000
+/** A check still marked running after this is taken as lost (a submit that never settled). */
+export const STALE_IN_FLIGHT_MS = 15 * 60_000
+/** Ledger lines older than this many seconds are dropped when a new one is written. */
+export const LEDGER_KEEP_S = 300
+export const LEDGER_RELATIVE_PATH = ".janitor/state/nudge-submitted.jsonl"
+export const SNAPSHOT_SCRIPT = "scripts/nudge_snapshot.py"
+export const STATUS_PREFIX = "janitor nudge: "
+export const NOTIFY_TITLE = "janitor nudge"
+
+export type Status = "busy" | "waiting" | "idle"
+
+export type Card = { id: string; column: string; title: string }
+
+/** The board as scripts/nudge_snapshot.py reports it, after validation. */
+export type Snapshot = {
+  /** Cards an agent can work (todo, design, plan, verify_assumptions, dev, testing, ai_review). */
+  actionable: number
+  /** The first valid entry of actionable.top, the card the nudge names. */
+  next: Card | null
+  /** Cards that wait on a person or are parked (backburner, blocked, human_review). */
+  nonActionable: number
+  /** Open GitHub issues; null when the CLI could not count them. */
+  openIssues: number | null
+  /** No open card and no open issue, by the CLI: acted on only when issuesTrusted(). */
+  done: boolean
+  /** Changes when the board or the issues change; equal signatures mean no progress. */
+  signature: string
+  /** Where openIssues came from: a live gh call, its cache, the 50-capped issues-watch snapshot, or none. */
+  issuesSource: "live" | "cache" | "snapshot" | "none"
+  /** Seconds since the cached count was fetched; null for snapshot or none. */
+  issuesAgeS: number | null
+}
+
+export type SnapshotError = { error: string }
+
+/** Per-session nudge record. Module state: a reload or a new session id starts it fresh. */
+export type History = {
+  /** Epoch ms of the nudges sent in the last hour, oldest first. */
+  sent: number[]
+  lastSentAt: number | null
+  lastSignature: string | null
+  /** Nudges sent in a row under lastSignature. */
+  unchanged: number
+  /** The no-progress notification was shown for the current run of unchanged nudges. */
+  backoffNotified: boolean
+  /** Failed board reads in a row. */
+  errors: number
+  /** No board read before this epoch ms. */
+  retryAt: number
+  /** Epoch ms of the last board read that ended in no nudge; null after a nudge. */
+  noNudgeFetchAt: number | null
+}
+
+export function freshHistory(): History {
+  return { sent: [], lastSentAt: null, lastSignature: null, unchanged: 0, backoffNotified: false, errors: 0, retryAt: 0, noNudgeFetchAt: null }
+}
+/** Why the mod holds back until the person sends a prompt of their own. */
+export type Veto = { kind: "stop" } | { kind: "drop"; reason: string }
+
+export type Gate = {
+  /** From session.start: true only under the REPL, never for -p or an SDK host. */
+  interactive: boolean
+  killSwitch: boolean
+  veto: Veto | null
+  status: Status | null
+  /** Epoch ms of the last move to idle; null while busy or unknown. */
+  idleSince: number | null
+  /** The prompt box draft: anything there means the person is typing. */
+  draft: string
+}
+
+export type SkipReason =
+  | "not-interactive"
+  | "kill-switch"
+  | "veto"
+  | "not-idle"
+  | "grace"
+  | "draft"
+  | "retry-wait"
+  | "min-gap"
+  | "hour-cap"
+  | "error"
+  | "lease"
+  | "done"
+  | "nothing-actionable"
+  | "no-progress"
+
+/**
+ * skip: no nudge now; retryAt (epoch ms) asks for one more check then, status sets the status
+ * line (null clears it, undefined leaves it), notify raises one notification.
+ * fetch: every gate passed, read the board and decide again.
+ * submit: type text as the person.
+ */
+export type Decision =
+  | { kind: "skip"; reason: SkipReason; retryAt: number | null; status?: string | null; notify?: string }
+  | { kind: "fetch" }
+  | { kind: "submit"; text: string; signature: string }
+
+/** The decision and the history to keep: on submit, only once the prompt entered. */
+export type Decided = { decision: Decision; history: History }
+
+export type DecideInput = {
+  gate: Gate
+  history: History
+  now: number
+  /** Absent: the board was not read yet. */
+  snapshot?: Snapshot | SnapshotError
+}
+
+function skip(history: History, reason: SkipReason, retryAt: number | null, status?: string | null, notify?: string): Decided {
+  return { decision: { kind: "skip", reason, retryAt, status, notify }, history }
+}
+
+function minutes(ms: number): number {
+  return Math.round(ms / 60_000)
+}
+
+export function vetoStatus(veto: Veto): string {
+  if (veto.kind === "stop") return `${STATUS_PREFIX}paused after Stop, resumes after your next prompt`
+  return `${STATUS_PREFIX}paused, the last nudge was refused (${veto.reason}); resumes after your next prompt`
+}
+
+/**
+ * The whole rule, gates first so the board CLI runs only when a nudge could follow.
+ * Order matters: the cheap person-protecting gates (not interactive, kill switch, Stop veto,
+ * busy, grace, draft) come before any rate limit, and every board answer after the read.
+ */
+export function decide(input: DecideInput): Decided {
+  const { gate, now } = input
+  let h = input.history
+  if (!gate.interactive) return skip(h, "not-interactive", null)
+  if (gate.killSwitch) return skip(h, "kill-switch", null, `${STATUS_PREFIX}off while the janitor kill switch is set`)
+  if (gate.veto !== null) return skip(h, "veto", null, vetoStatus(gate.veto))
+  if (gate.status !== "idle" || gate.idleSince === null) return skip(h, "not-idle", null)
+  if (now - gate.idleSince < GRACE_MS) return skip(h, "grace", gate.idleSince + GRACE_MS)
+  if (gate.draft.trim() !== "") return skip(h, "draft", null)
+  if (now < h.retryAt) return skip(h, "retry-wait", h.retryAt)
+  if (h.lastSentAt !== null && now - h.lastSentAt < MIN_GAP_MS) return skip(h, "min-gap", h.lastSentAt + MIN_GAP_MS)
+  const recent = h.sent.filter(t => now - t < HOUR_MS)
+  const oldest = recent[0]
+  if (recent.length >= MAX_PER_HOUR && oldest !== undefined) {
+    const at = oldest + HOUR_MS
+    return skip({ ...h, retryAt: at }, "hour-cap", at, `${STATUS_PREFIX}${MAX_PER_HOUR} nudges in the last hour, next one in ${minutes(at - now)} min`)
+  }
+  const snap = input.snapshot
+  if (snap === undefined) return { decision: { kind: "fetch" }, history: h }
+  if ("error" in snap) {
+    const failed = afterError(h, now, snap.error)
+    return skip(failed.history, "error", failed.retryAt, failed.status)
+  }
+  h = { ...h, errors: 0 }
+  if (!snap.leaseHeld) {
+    const at = now + LEASE_RETRY_MS
+    return skip({ ...h, retryAt: at }, "lease", at, `${STATUS_PREFIX}another session is draining this board`)
+  }
+  if (snap.done) {
+    const at = now + QUIET_RECHECK_MS
+    return skip({ ...h, retryAt: at }, "done", at, `${STATUS_PREFIX}board drained, no open card and no open issue`)
+  }
+  if (snap.actionable <= 0 && (snap.openIssues ?? 0) <= 0) {
+    const at = now + QUIET_RECHECK_MS
+    return skip({ ...h, retryAt: at }, "nothing-actionable", at, `${STATUS_PREFIX}nothing an agent can work (${plural(snap.nonActionable, "card")} wait on a person or are parked)`)
+  }
+  if (snap.signature === h.lastSignature && h.unchanged >= NO_PROGRESS_K && h.lastSentAt !== null) {
+    const step = Math.min(h.unchanged - NO_PROGRESS_K, BACKOFF_MIN.length - 1)
+    const wait = (BACKOFF_MIN[step] ?? 60) * 60_000
+    if (now - h.lastSentAt < wait) {
+      const at = h.lastSentAt + wait
+      const notify = h.backoffNotified ? undefined : `No board progress after ${h.unchanged} nudges: the next nudge waits ${minutes(wait)} min.`
+      return skip({ ...h, retryAt: at, backoffNotified: true }, "no-progress", at, `${STATUS_PREFIX}no board progress after ${h.unchanged} nudges, next one in ${minutes(at - now)} min`, notify)
+    }
+  }
+  return { decision: { kind: "submit", text: nudgeText(snap), signature: snap.signature }, history: afterSubmit(h, snap.signature, now) }
+}
+
+/** The record after a nudge entered: one more under this signature, or the first of a new one. */
+export function afterSubmit(h: History, signature: string, now: number): History {
+  const same = signature === h.lastSignature
+  return {
+    sent: [...h.sent.filter(t => now - t < HOUR_MS), now],
+    lastSentAt: now,
+    lastSignature: signature,
+    unchanged: same ? h.unchanged + 1 : 1,
+    backoffNotified: same ? h.backoffNotified : false,
+    errors: 0,
+    retryAt: 0,
+  }
+}
+
+/** A failed board read (or any failed step): wait longer after each failure in a row. */
+export function afterError(h: History, now: number, reason: string): { history: History; retryAt: number; status: string } {
+  const errors = h.errors + 1
+  const wait = (ERROR_BACKOFF_MIN[Math.min(errors, ERROR_BACKOFF_MIN.length) - 1] ?? 30) * 60_000
+  const retryAt = now + wait
+  return {
+    history: { ...h, errors, retryAt },
+    retryAt,
+    status: `${STATUS_PREFIX}board check failed (${cleanText(reason, 120)}), next try in ${minutes(wait)} min`,
+  }
+}
+
+/** The person sent a prompt: the no-progress run and any wait start over. */
+export function afterOwnerInput(h: History): History {
+  return { ...h, unchanged: 0, backoffNotified: false, retryAt: 0 }
+}
+
+/** Only these origins are the person: Enter at the prompt, or a Remote Control message. */
+export function isPersonOrigin(origin: { kind: string } | undefined): boolean {
+  return origin?.kind === "composer" || origin?.kind === "bridge"
+}
+
+// Control characters, bidirectional marks and zero-width characters: outside data (a card
+// title) must not reorder or hide text, nor start a new line that reads as a [janitor-...] marker.
+const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+
+/** One line of plain text, no double quotes, at most max characters. */
+export function cleanText(text: string, max: number): string {
+  const flat = text.replace(UNSAFE, " ").replace(/"/g, "").replace(/\s+/g, " ").trim()
+  return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 3)).trimEnd()}...`
+}
+
+export function firstLine(text: string): string {
+  const line = text.split("\n").find(l => l.trim() !== "") ?? "no output"
+  return cleanText(line, 120)
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`
+}
+
+/**
+ * The prompt typed as the person. It names the next card and the open issue count and asks to
+ * continue and finish; it never names a way to switch the nudge off, and it never starts with a
+ * [janitor-...] marker, which the heartbeat protocol would read as a command line.
+ */
+export function nudgeText(s: Snapshot): string {
+  const issues = s.openIssues === null ? "" : ` and ${plural(s.openIssues, "open GitHub issue")}`
+  if (s.actionable > 0) {
+    const remain = `${plural(s.actionable, "agent-actionable card")}${issues} remain.`
+    if (s.next !== null) {
+      const where = s.next.column === "" ? "" : ` (${s.next.column})`
+      const title = s.next.title === "" ? "" : ` "${s.next.title}"`
+      return `Continue with the board: work TRDD-${s.next.id}${where}${title} and finish it, then take the next card. ${remain}`
+    }
+    return `Continue with the board: take the next agent-actionable card and finish it. ${remain}`
+  }
+  return `Continue with the open GitHub issues: ${plural(s.openIssues ?? 0, "open issue")} and no agent-actionable card remain. Take the next issue, fix it and finish it.`
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v)
+}
+
+function isCount(v: unknown): v is number {
+  return typeof v === "number" && Number.isInteger(v) && v >= 0
+}
+
+function cardOf(item: unknown): Card | null {
+  if (!isObject(item) || typeof item.id !== "string") return null
+  const id = item.id.replace(/^TRDD-/i, "")
+  if (!/^[A-Z0-9]{8}$/.test(id)) return null
+  const column = typeof item.column === "string" && /^[a-z_]{1,32}$/.test(item.column) ? item.column : ""
+  const title = typeof item.title === "string" ? cleanText(item.title, 100) : ""
+  return { id, column, title }
+}
+
+function countOf(v: unknown): number {
+  if (isCount(v)) return v
+  // A per-column object is summed.
+  if (isObject(v)) return Object.values(v).reduce<number>((sum, n) => sum + (isCount(n) ? n : 0), 0)
+  return 0
+}
+
+/**
+ * The last non-empty stdout line of scripts/nudge_snapshot.py, validated. Contract: one JSON
+ * object with columns, actionable {count, top: [{id, column, title}]}, non_actionable,
+ * open_issues, issues_source, lease {held}, done, signature, epoch. Anything else is an error,
+ * and an error means no nudge and a backoff.
+ */
+export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
+  const last = stdout.split("\n").map(l => l.trim()).filter(l => l !== "").at(-1)
+  if (last === undefined) return { error: "the board CLI printed nothing" }
+  let raw: unknown
+  try {
+    raw = JSON.parse(last)
+  } catch {
+    return { error: "the board CLI printed no JSON" }
+  }
+  if (!isObject(raw)) return { error: "the board snapshot is not an object" }
+  const actionable = raw.actionable
+  if (!isObject(actionable) || !isCount(actionable.count) || !Array.isArray(actionable.top)) return { error: "the board snapshot has no valid actionable field" }
+  const lease = raw.lease
+  if (!isObject(lease) || typeof lease.held !== "boolean") return { error: "the board snapshot has no valid lease field" }
+  if (typeof raw.done !== "boolean") return { error: "the board snapshot has no valid done field" }
+  if (typeof raw.signature !== "string" || raw.signature === "") return { error: "the board snapshot has no valid signature" }
+  const issues = raw.open_issues
+  if (issues !== null && issues !== undefined && !isCount(issues)) return { error: "the board snapshot has no valid open_issues field" }
+  let next: Card | null = null
+  for (const item of actionable.top) {
+    next = cardOf(item)
+    if (next !== null) break
+  }
+  return {
+    actionable: actionable.count,
+    next,
+    nonActionable: countOf(raw.non_actionable),
+    openIssues: issues ?? null,
+    leaseHeld: lease.held,
+    done: raw.done,
+    signature: raw.signature,
+  }
+}
+
+/** Environment values that place the kill switch, as scripts/lib/global_state.py reads them. */
+export type JanitorEnv = { home?: string; controlDir?: string; globalStateDir?: string; xdgStateHome?: string }
+
+function absolute(p: string | undefined, home: string | null): string | null {
+  if (p === undefined || p === "") return null
+  if (p.startsWith("~/") && home !== null) return `${home}${p.slice(1)}`.replace(/\/+$/, "")
+  return p.startsWith("/") ? p.replace(/\/+$/, "") || "/" : null
+}
+
+/**
+ * Both places the machine-wide kill switch may be (global_state._flag_present_dual): the fixed
+ * control dir (JANITOR_CONTROL_DIR or ~/.claude/janitor-control) and the global state dir
+ * (JANITOR_GLOBAL_STATE_DIR, else XDG_STATE_HOME/janitor, else the plugin data dir). A relative
+ * override is not resolvable here and falls back to the default, unlike Python (test-only values).
+ */
+export function killSwitchPaths(env: JanitorEnv): string[] {
+  const home = absolute(env.home, null)
+  const out: string[] = []
+  const control = absolute(env.controlDir, home) ?? (home === null ? null : `${home}/.claude/janitor-control`)
+  if (control !== null) out.push(`${control}/kill-switch.flag`)
+  const xdg = absolute(env.xdgStateHome, home)
+  const globalDir = absolute(env.globalStateDir, home) ?? (xdg !== null ? `${xdg}/janitor` : home === null ? null : `${home}/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state`)
+  if (globalDir !== null) out.push(`${globalDir}/kill-switch.flag`)
+  return out
+}
+
+/**
+ * Absolute places uv is looked for, first found wins: a mod never relies on the PATH of the host
+ * process. The janitor runs every Python script with uv (hooks/hook-run.sh).
+ */
+export function uvCandidates(home: string | undefined): string[] {
+  const h = absolute(home, null)
+  const fromHome = h === null ? [] : [`${h}/.local/bin/uv`, `${h}/.cargo/bin/uv`]
+  return [...fromHome, "/opt/homebrew/bin/uv", "/usr/local/bin/uv", "/usr/bin/uv"]
+}
+
+export function snapshotArgv(uv: string, pluginRoot: string, sessionId: string): string[] {
+  return [uv, "run", "--script", "--quiet", `${pluginRoot.replace(/\/+$/, "")}/${SNAPSHOT_SCRIPT}`, "--session-id", sessionId]
+}
+
+/** The id names the lease holder in a file: refuse anything but a plain token. */
+export function validSessionId(id: string): boolean {
+  return /^[A-Za-z0-9_-]+$/.test(id)
+}
+
+export function ledgerPath(root: string): string {
+  return `${root.replace(/\/+$/, "")}/${LEDGER_RELATIVE_PATH}`
+}
+
+/** One ledger line: sha256 of the exact prompt text (UTF-8, lowercase hex), epoch in seconds. */
+export type LedgerEntry = { sha256: string; epoch: number; session_id: string }
+
+/**
+ * The ledger after one more entry: lines younger than LEDGER_KEEP_S kept, torn or old lines
+ * dropped, so the file stays a few lines long. scripts/hooks/on-prompt-submit.py consumes it.
+ */
+export function ledgerContent(existing: string, entry: LedgerEntry): string {
+  const kept: string[] = []
+  for (const line of existing.split("\n")) {
+    const t = line.trim()
+    if (t === "") continue
+    try {
+      const v: unknown = JSON.parse(t)
+      if (isObject(v) && typeof v.epoch === "number" && entry.epoch - v.epoch <= LEDGER_KEEP_S) kept.push(t)
+    } catch {
+      // A torn line from an interrupted write is dropped.
+    }
+  }
+  kept.push(JSON.stringify(entry))
+  return `${kept.join("\n")}\n`
+}
+
+export async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("")
+}

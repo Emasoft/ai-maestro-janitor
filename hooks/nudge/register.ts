@@ -1,0 +1,317 @@
+import type { EngineInterface, Register } from "claude-code"
+
+import {
+  afterError,
+  afterOwnerInput,
+  cleanText,
+  decide,
+  firstLine,
+  freshHistory,
+  GRACE_MS,
+  isPersonOrigin,
+  killSwitchPaths,
+  ledgerContent,
+  ledgerPath,
+  NOTIFY_TITLE,
+  parseSnapshot,
+  sha256Hex,
+  snapshotArgv,
+  SNAPSHOT_TIMEOUT_MS,
+  STALE_IN_FLIGHT_MS,
+  TICK_MS,
+  uvCandidates,
+  validSessionId,
+  vetoStatus,
+  type Decided,
+  type Gate,
+  type History,
+  type Snapshot,
+  type SnapshotError,
+  type Status,
+  type Veto,
+} from "./logic"
+
+// Janitor idle nudge (TRDD-GOLIQHY3): when an interactive session sits idle with an empty prompt
+// box and the board still holds agent-actionable cards or open issues, type a "continue" prompt
+// as the person, from a timer, independent of the heartbeat cron. Every decision is in logic.ts.
+//
+// Observe: session.start (interactive or not, arm the timers), session.state (idle starts the
+// grace wait, busy or waiting cancels it), session.stop (the veto), prompt.submit (a prompt from
+// the person lifts the veto). Do: $.clock.after and $.clock.every (grace wait, safety tick),
+// $.session.info and $.prompt.read (recheck idle and an empty box right before acting),
+// $.process.run (the board CLI), $.fs (kill switch flags, uv, the presence ledger),
+// $.prompt.submit (the nudge), $.ui.status and $.ui.notify (what the person sees).
+//
+// The submit is never awaited inside a hook: it waits for idle and resolves as the turn starts,
+// so a hook the turn waits on would hang. It runs from a timer callback only.
+
+type Timer = ReturnType<EngineInterface["clock"]["after"]>
+
+type ModState = {
+  interactive: boolean
+  sessionId: string | null
+  history: History
+  veto: Veto | null
+  status: Status | null
+  idleSince: number | null
+  /** The one pending check: a grace wait or a retry. */
+  pending: Timer | null
+  tick: Timer | null
+  /** Epoch ms the running check began; null when none runs. */
+  inFlightSince: number | null
+  shownStatus: string | null
+  uv: string | null
+}
+
+// Module state: a reload reruns register, so it starts fresh and session.start arms it again.
+const mod: ModState = {
+  interactive: false,
+  sessionId: null,
+  history: freshHistory(),
+  veto: null,
+  status: null,
+  idleSince: null,
+  pending: null,
+  tick: null,
+  inFlightSince: null,
+  shownStatus: null,
+  uv: null,
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function setStatus($: EngineInterface, text: string | null | undefined): void {
+  if (text === undefined || text === mod.shownStatus) return
+  mod.shownStatus = text
+  $.ui.status(text === null ? undefined : text)
+}
+
+function cancelPending(): void {
+  mod.pending?.cancel()
+  mod.pending = null
+}
+
+function scheduleAt($: EngineInterface, at: number, now: number): void {
+  cancelPending()
+  mod.pending = $.clock.after(Math.max(at - now, 1_000), () => {
+    mod.pending = null
+    check($).catch(() => undefined)
+  })
+}
+
+// /clear, /resume and /branch give the session a new id without a new session.start, so the id
+// is read again on every check and a new id starts a new record (as hooks/liveness does).
+async function currentSession($: EngineInterface): Promise<string> {
+  const id = await $.session.id()
+  if (mod.sessionId !== id) {
+    mod.sessionId = id
+    mod.history = freshHistory()
+  }
+  return id
+}
+
+async function killSwitchSet($: EngineInterface): Promise<boolean> {
+  const paths = killSwitchPaths({
+    home: await $.env.get("HOME"),
+    controlDir: await $.env.get("JANITOR_CONTROL_DIR"),
+    globalStateDir: await $.env.get("JANITOR_GLOBAL_STATE_DIR"),
+    xdgStateHome: await $.env.get("XDG_STATE_HOME"),
+  })
+  for (const flag of paths) {
+    try {
+      if (await $.fs.exists(flag)) return true
+    } catch {
+      // Unreadable reads as absent, as global_state._flag_present_dual does.
+    }
+  }
+  return false
+}
+
+// Read fresh right before each decision: the session may have gone busy, or the person may have
+// started typing, while the board CLI ran.
+async function readGate($: EngineInterface, now: number): Promise<Gate> {
+  const info = await $.session.info()
+  const status = info.state?.status ?? mod.status
+  if (status !== "idle") mod.idleSince = null
+  else if (mod.idleSince === null) mod.idleSince = now
+  mod.status = status
+  const box = await $.prompt.read()
+  return { interactive: mod.interactive, killSwitch: await killSwitchSet($), veto: mod.veto, status, idleSince: mod.idleSince, draft: box.text }
+}
+
+async function resolveUv($: EngineInterface): Promise<string | null> {
+  if (mod.uv !== null) return mod.uv
+  for (const candidate of uvCandidates(await $.env.get("HOME"))) {
+    try {
+      if (await $.fs.exists(candidate)) {
+        mod.uv = candidate
+        return candidate
+      }
+    } catch {
+      // Not readable: try the next place.
+    }
+  }
+  return null
+}
+
+// Never throws: every failure comes back as an error, which decide turns into a backoff.
+async function fetchSnapshot($: EngineInterface, sessionId: string): Promise<Snapshot | SnapshotError> {
+  if (!validSessionId(sessionId)) return { error: "unexpected session id" }
+  const uv = await resolveUv($)
+  if (uv === null) return { error: "uv not found" }
+  try {
+    // The environment a janitor command hook gets (CLAUDE_PROJECT_DIR, CLAUDE_PLUGIN_ROOT, ...),
+    // so the CLI resolves the project and its state dir as the Python hooks do.
+    const env = await $.process.hookEnv()
+    const result = await $.process.run(snapshotArgv(uv, $.plugin.root, sessionId), { cwd: await $.session.root(), env, timeoutMs: SNAPSHOT_TIMEOUT_MS })
+    if (result.exitCode !== 0) return { error: `board CLI exit ${result.exitCode}: ${firstLine(result.stderr)}` }
+    return parseSnapshot(result.stdout)
+  } catch (err) {
+    return { error: errorText(err) }
+  }
+}
+
+// The presence ledger: scripts/hooks/on-prompt-submit.py skips the user-presence stamp for a
+// prompt whose sha256 it finds here, so a nudge never reads as the owner typing (TRDD-GOLIQHY3:
+// a presence stamp mutes the heartbeat nudge for 600 s). Written before the submit, never after.
+async function writeLedger($: EngineInterface, text: string, sessionId: string, now: number): Promise<void> {
+  const path = ledgerPath(await $.session.root())
+  let existing = ""
+  try {
+    if (await $.fs.exists(path)) existing = await $.fs.read(path)
+  } catch {
+    existing = ""
+  }
+  await $.fs.write(path, ledgerContent(existing, { sha256: await sha256Hex(text), epoch: Math.floor(now / 1000), session_id: sessionId }))
+}
+
+function applyError($: EngineInterface, failed: { history: History; retryAt: number; status: string }, now: number): void {
+  mod.history = failed.history
+  setStatus($, failed.status)
+  scheduleAt($, failed.retryAt, now)
+}
+
+async function carryOut($: EngineInterface, decided: Decided, now: number, sessionId: string): Promise<void> {
+  const d = decided.decision
+  if (d.kind === "fetch") return
+  if (d.kind === "skip") {
+    mod.history = decided.history
+    setStatus($, d.status)
+    if (d.notify !== undefined) $.ui.notify(d.notify, { title: NOTIFY_TITLE }).catch(() => undefined)
+    if (d.retryAt !== null) scheduleAt($, d.retryAt, now)
+    return
+  }
+  try {
+    await writeLedger($, d.text, sessionId, now)
+  } catch (err) {
+    // No ledger, no nudge: an unmarked nudge would stamp the owner as present.
+    applyError($, afterError(mod.history, now, `ledger write failed: ${errorText(err)}`), now)
+    return
+  }
+  setStatus($, null)
+  const result = await $.prompt.submit({ text: d.text, asUser: true })
+  if (typeof result.drop === "string") {
+    // Never retried: a Stop that stands or a hook that refused it. Wait for the person.
+    mod.veto = { kind: "drop", reason: cleanText(result.drop, 120) }
+    setStatus($, vetoStatus(mod.veto))
+    return
+  }
+  mod.history = decided.history
+}
+
+async function check($: EngineInterface): Promise<void> {
+  if (!mod.interactive) return
+  const started = await $.clock.now()
+  // One check at a time; one stuck past STALE_IN_FLIGHT_MS (a submit that never settled) is
+  // taken as lost so the session is not left without nudges for good.
+  if (mod.inFlightSince !== null && started - mod.inFlightSince < STALE_IN_FLIGHT_MS) return
+  mod.inFlightSince = started
+  try {
+    const sessionId = await currentSession($)
+    let now = started
+    let decided = decide({ gate: await readGate($, now), history: mod.history, now })
+    if (decided.decision.kind === "fetch") {
+      const snapshot = await fetchSnapshot($, sessionId)
+      now = await $.clock.now()
+      decided = decide({ gate: await readGate($, now), history: mod.history, now, snapshot })
+    }
+    await carryOut($, decided, now, sessionId)
+  } catch (err) {
+    // A $ call rejected: back off as after a failed read, never loop.
+    applyError($, afterError(mod.history, started, errorText(err)), started)
+  } finally {
+    if (mod.inFlightSince === started) mod.inFlightSince = null
+  }
+}
+
+async function onTick($: EngineInterface): Promise<void> {
+  if (!mod.interactive || mod.pending !== null) return
+  await check($)
+}
+
+export const register: Register = on => {
+  on("session.start", async ($, e, next) => {
+    const result = await next(e)
+    // Only a session a person sits at is nudged: a -p run whose mod submits at each idle never
+    // exits (mods api chapter), and an SDK host has no person to speak for. No timer there either.
+    mod.interactive = e.isInteractive === true
+    if (!mod.interactive) return result
+    if (mod.tick === null) mod.tick = $.clock.every(TICK_MS, () => {
+      onTick($).catch(() => undefined)
+    })
+    // A session, and each load of this plugin, starts idle, and that is not raised as
+    // session.state; a load while busy raises busy again, which cancels this wait.
+    const now = await $.clock.now()
+    mod.status = "idle"
+    mod.idleSince = now
+    scheduleAt($, now + GRACE_MS, now)
+    return result
+  })
+
+  on("session.state", async ($, e, next) => {
+    // Noted before any await, so a busy that folds in behind cancels the wait at once.
+    if (mod.interactive) {
+      mod.status = e.status
+      if (e.status !== "idle") {
+        mod.idleSince = null
+        cancelPending()
+      }
+    }
+    const result = await next(e)
+    if (mod.interactive && e.status === "idle" && mod.status === "idle") {
+      const now = await $.clock.now()
+      mod.idleSince = now
+      scheduleAt($, now + GRACE_MS, now)
+    }
+    return result
+  })
+
+  on("session.stop", ($, e, next) => {
+    // Stop is the human veto: no nudge until the person sends a prompt of their own. Noted before
+    // any await, as the session.stop docs ask; the engine refuses queued input after a Stop too.
+    if (mod.interactive) {
+      mod.veto = { kind: "stop" }
+      cancelPending()
+      setStatus($, vetoStatus(mod.veto))
+    }
+    return next(e)
+  })
+
+  on("prompt.submit", ($, e, next) => {
+    // Observe only. A prompt starts a turn, so any pending wait goes; only the person (Enter at
+    // the prompt, or Remote Control) lifts the veto, never a peer, a task notification or a plugin.
+    if (mod.interactive) {
+      cancelPending()
+      if (isPersonOrigin(e.origin)) {
+        if (mod.veto !== null) {
+          mod.veto = null
+          setStatus($, null)
+        }
+        mod.history = afterOwnerInput(mod.history)
+      }
+    }
+    return next(e)
+  }).catch(($, e, next) => next(e))
+}
