@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-19T01:36:57+0100
+updated: 2026-12-19T01:38:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -106,6 +106,7 @@ Done means the shield removes every format in this card's catalog and every cont
 - [ ] 2026-12-18 — fixing the written-escape misses does not newly hide a value cut by more than 50% of its original length (owner: false positive; the janitor already hides such a cut sk-ant- key when bare, probe reports_dev/main-agent/probe_long.ts, which is also to fix), and no complete key of any real format becomes visible (TRDD-RYFF7ZZR)
 - [ ] 2026-12-18 — plain redact hides an npmrc _authToken value wrapped in escaped quotes inside serialized JSON (visible today; redactText and redactJsonLine hide it; probed with a fake value)
 - [ ] 2026-12-18 — the commit gate catches that escaped-quote npmrc token in .json and numbered .txt files (MISSED today; .jsonl caught; probed with a fake value, reports_dev/main-agent/probe_scan_npmrc.py)
+- [ ] Live check owed (jev-auto-allow release above 0.3.5): install it, reload every running session, then print one coloured copy of a new made-up token in a Bash result and see it arrive hidden. It covers only the session where it runs.
 
 ## Prerequisite
 
