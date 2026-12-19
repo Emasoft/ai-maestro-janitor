@@ -102,6 +102,9 @@ def test_a_file_the_sweep_cannot_read_is_counted_and_holds_the_covered_range(tmp
     locked.write_text("nothing\n")
     os.utime(older, (1000.0, 1000.0))
     os.utime(locked, (2000.0, 2000.0))
+    # The fixture .gitignore is also swept. Left at "now" it drops below the live edge when the sweep starts more than 2 s later
+    # (seen on a loaded host, publish run 14), gets read and moves lo. Old, it stays behind the locked file.
+    os.utime(project / ".gitignore", (500.0, 500.0))
     locked.chmod(0)
     before = time.time()
     try:
