@@ -4,7 +4,7 @@ title: Wire secret-shield into hooks.json and disable jr-redact
 column: blocked
 status: tasked
 created: 2026-11-03T22:46:01+0100
-updated: 2026-12-19T03:08:00+0100
+updated: 2026-12-19T12:29:00+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -71,6 +71,7 @@ Split out of TRDD-M1218EMH.
 2026-11-15 blocker-probe fixed: it counted 3 ids (0Y3UW1NF, TEP6F3A3, 3GP0D06D) while blocked-by lists 5, so it read released with KADV0ZO6 and AGOEWF2E still open; it now counts all five (holds-if not-match:^5$). Also, from the advisor: the README and plugin.json say secrets are hidden before the session transcript sees them, but TRDD-5KLWOC0U leaves the stored structured toolUseResult record unverified and MCP error rows were never probed; the live probe of this card must settle both before that claim is made unconditionally.
 Superseded 2026-12-18, decision predicates removed. 2026-11-15 scope of the blocker-probe: it counts the blocked-by ids only. The three decision: predicates in unblock-when hold the card on their own and never clear by themselves (see Owner decisions open), so a probe that reads 5 does not mean the card may move.
 2026-11-15 for the wiring rewrite of the secret_shield_enabled description (harness review): its storage clause 'before they are stored in the transcript' rests on TRDD-337UVA3J's Bash probe of the stored tool_result row, like the error clause; when this card removes 'Not active yet', scope both clauses to the probes it runs (Bash and MCP, normal and error) instead of only the error clause.
+OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sure that when the secrets-shield-core library implement those functions, the janitor scanner/redactor using the secrets-shield-core lib will make usemof them when opportune, bot for file scanning and tool output scanning or git history scanning. Context: the functions are the context-based judgement of a string (a git hash, a stored-vault hit treated as a hint and not a verdict) and the removal of a wrongly redacted value with restore by id; see RYFF7ZZR for the owner words in full. The janitor wiring is to be done after the library releases them, and is gated also by the wiring gate cards listed under Blocked by.
 
 ## Done when
 
