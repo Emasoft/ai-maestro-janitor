@@ -4,7 +4,7 @@ title: Secret-shield checks before wiring the mod
 column: design
 status: tasked
 created: 2026-11-03T22:42:41+0100
-updated: 2026-12-18T15:14:40+0100
+updated: 2026-12-19T17:10:12+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -42,3 +42,4 @@ If any check finds a blocker for wiring (for example an older Claude Code reject
 - 2026-11-03T22:42:41+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-18T13:49:27+0100 — moved here from TRDD-0Y3UW1NF, still unanswered, to measure before wiring: (E) do mod tool.call hooks, and so the write-back guard, fire for subagent and Workflow tool calls; (F) does any janitor Python hook rewrite tool output with a placeholder of another shape.
 - 2026-12-18T15:14:40+0100 — E: the docs say mod tool.call fires for calls a subagent makes (plugins/mods/events, Guard or change a tool call); not probed live, and Workflow agents are not named there. F: the only Python hook under scripts/ or hooks/ that sets updatedToolOutput is scripts/hooks/post-mcp-response-sanitizer.py (prompt-injection wrapper, no secret placeholder). Still open: its run order against the mod.
+- 2026-12-19: strict-validate finding from the nudge mod build (by the mods-forge worker report, not re-run by me): claude plugin validate --strict exited 1 on a copy of HEAD with and without a modules key; with the key it added about 121 TypeScript warnings, all in hooks/secret-shield (and its tests), because validate type-checks every .ts under hooks/ once a modules key exists; hooks/nudge added none. So a modules key in hooks/hooks.json makes strict validate fail on the shield TypeScript until those warnings are fixed or accepted. This answers the CPV strict question only in part: the CPV --strict run itself was not measured. Owner decision needed on how to handle the warnings. Report: reports/mods-expert-developer-agent/20261219_144723+0100-nudge-mod-build.md.
