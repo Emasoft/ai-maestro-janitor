@@ -4,7 +4,7 @@ title: Wire secret-shield into hooks.json and disable jr-redact
 column: blocked
 status: tasked
 created: 2026-11-03T22:46:01+0100
-updated: 2026-12-18T15:01:20+0100
+updated: 2026-12-19T01:31:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -75,6 +75,7 @@ Superseded 2026-12-18, decision predicates removed. 2026-11-15 scope of the bloc
 ## Done when
 
 - [ ] jr-redact is disabled, and a test or live check shows shield markers reach the transcript unrewritten (gap 7 from TRDD-6A3XW3VO).
+- [ ] A token written after a colour code (ESC [ 31 m) is hidden by the shield, checked with a single coloured copy of a new value; fix this before wiring (TRDD-Q6LPJTPO).
 
 ## Owner decisions open
 
