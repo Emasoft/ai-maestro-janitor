@@ -4623,3 +4623,5 @@ casefolding
 xfail
 realsecret
 QKPDLJCD
+CGFD
+YYOJ
