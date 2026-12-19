@@ -290,6 +290,7 @@ All notable changes to this project will be documented in this file.
 - Restore the newly-hidden condition given to the library (TRDD-RYFF7ZZR) (800fc63)
 - Record the recommendations given to the library on exemptions and the link fix (TRDD-RYFF7ZZR) (7bf4046)
 - Refine the exemption position after reading issues 12 and 14 (TRDD-RYFF7ZZR) (5344cd7)
+- Record the conditional answer on the narrowed issue 14 exemption (TRDD-RYFF7ZZR) (b177e5f)
 
 ### Features
 
@@ -314,10 +315,13 @@ All notable changes to this project will be documented in this file.
 - Add misspelled words to cspell dictionary (b8fa8dd)
 - Allow the second typo of the quoted owner order in design spelling (TRDD-RYFF7ZZR) (c97669d)
 - Exempt two fake test lines from the publish secret scan (681e770)
+- Bump version to 3.12.0 (bfb4384)
+- Add the atom id fragments CGFD and YYOJ to the cspell word list (081635e)
 
 ### Refactor
 
 - **janitor:** Condense security and repair agent descriptions (571c893)
+- **memgrep:** Use slice::from_ref in pre_write test (41f1593)
 
 ### Testing
 
