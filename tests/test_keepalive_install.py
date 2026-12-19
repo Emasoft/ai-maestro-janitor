@@ -4,7 +4,6 @@ import os
 import plistlib
 import shutil
 import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -123,17 +122,17 @@ esac
 
 
 def test_linux_install_fails_after_bounded_polling_when_never_active(tmp_path: Path) -> None:
-    """A unit that never becomes active fails the install after about 5 s of polling, not more."""
-    systemctl = """#!/bin/sh
+    """A unit that never becomes active fails the install after a bounded number of polls (10), counted, not timed: a loaded host added seconds of process start-up to the 5 s of polling in publish run 17 and broke an 8 s limit."""
+    polls = tmp_path / "polls"
+    systemctl = f"""#!/bin/sh
 case "$2" in
-is-active) exit 3 ;;
+is-active) echo x >> "{polls}"; exit 3 ;;
 *) exit 0 ;;
 esac
 """
-    start = time.monotonic()
     proc = _run_installer(tmp_path, "Linux", {"systemctl": systemctl})
     assert proc.returncode != 0
-    assert time.monotonic() - start < 8
+    assert len(polls.read_text().split()) == 10
     assert "could not start" in proc.stderr
 
 
@@ -147,8 +146,6 @@ enable) echo boom >&2; exit 1 ;;
 *) exit 0 ;;
 esac
 """
-    start = time.monotonic()
     proc = _run_installer(tmp_path, "Linux", {"systemctl": systemctl})
     assert proc.returncode != 0
     assert "is-active" not in calls.read_text().split()
-    assert time.monotonic() - start < 3
