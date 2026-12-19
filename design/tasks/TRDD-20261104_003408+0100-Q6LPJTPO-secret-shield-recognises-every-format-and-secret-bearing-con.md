@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-19T02:16:03+0100
+updated: 2026-12-19T03:07:58+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -109,6 +109,7 @@ Done means the shield removes every format in this card's catalog and every cont
 - [ ] Live check owed (jev-auto-allow release above 0.3.5): install it, reload every running session, then print one coloured copy of a new made-up token in a Bash result and see it arrive hidden. It covers only the session where it runs.
 - [ ] Live check, second shape: one copy of another new made-up token printed only after the charset switch ESC ( B must arrive hidden (the first jev-auto-allow fix missed it, by its report on issue 9). Also by that report, a failed second library run is not logged and lets the secret through.
 - [ ] Also hidden, in the janitor's own redact and in the live check, made-up values, printed once each: a bearer value with the code between Bearer and the value, a token followed by an erase code (grep --color), and a token after a bare ESC.
+- [ ] Also hidden, the whole token split by a BEL-ended terminal link code is hidden (made-up value; untested on the installed tools).
 
 ## Prerequisite
 
