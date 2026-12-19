@@ -253,7 +253,9 @@ async function check($: EngineInterface): Promise<void> {
     await carryOut($, decided, now, sessionId)
   } catch (err) {
     // A $ call rejected: back off as after a failed read, never loop.
-    applyError($, afterError(mod.history, started, errorText(err)), started)
+    // started stays 0 when the clock read itself failed: fall back to the wall clock, or the backoff would start in 1970 and be over at once.
+    const failedAt = started > 0 ? started : Date.now()
+    applyError($, afterError(mod.history, failedAt, errorText(err)), failedAt)
   } finally {
     if (mod.inFlight === mine) mod.inFlight = null
   }
