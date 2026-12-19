@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-19T03:01:19+0100
+updated: 2026-12-19T03:04:48+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -101,3 +101,4 @@ Owner, 2026-12-18 (verbatim): i don't care how you do it, but we need to unify t
 - [ ] Before adoption, through the bridge op on serialized JSON lines, each of these is hidden after a terminal code, with made-up values: a whole token, an assignment value, a URL password, a bearer value with the code between Bearer and the value, a YAML value, a coloured key, a token followed by an erase code (grep --color), and a token after ESC ( B. The library peer's v050 results so far were not taken through the bridge op; by its 2026-12-19 reports, assignment, URL password, bearer and erase-code shapes stay visible through redact.
 - [ ] Also before adoption, through the bridge op: a token after a bare ESC.
 - [ ] Also before adoption, through the bridge op with made-up values: a token after a written u0026, a token after a form feed, and a token split by a BEL-ended link code (its tail stays hidden). The library peer reported all three still visible on unreleased v050 on 2026-12-19, the last on the jsonl path.
+- [ ] Also before adoption: the whole token split by a BEL-ended link code is hidden (library peer correction 2026-12-19: nothing of it is masked today, not only the tail), and colon forms of colour and erase codes are hidden (only semicolon forms were probed).
