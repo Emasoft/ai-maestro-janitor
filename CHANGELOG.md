@@ -317,6 +317,7 @@ All notable changes to this project will be documented in this file.
 - Exempt two fake test lines from the publish secret scan (681e770)
 - Bump version to 3.12.0 (bfb4384)
 - Add the atom id fragments CGFD and YYOJ to the cspell word list (081635e)
+- Bump version to 3.12.0 (8bfa537)
 
 ### Refactor
 
@@ -339,6 +340,7 @@ All notable changes to this project will be documented in this file.
 - Reword the timing comments (TRDD-Z41A13XV) (9308889)
 - Keep the fixture .gitignore out of the live edge in the unreadable-file sweep test (f87e375)
 - Count the keepalive installer's polls instead of timing them (c0846db)
+- Compare the hook time against a bare interpreter start (d0c9cd1)
 ## [3.11.1] — 2026-11-29
 
 ### Bug Fixes
