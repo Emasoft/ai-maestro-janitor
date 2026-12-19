@@ -1,0 +1,31 @@
+---
+trdd-id: ZRGPY7TM
+title: Redaction hides all text after a lone private-key header (GitHub issue 453)
+column: design
+status: tasked
+created: 2026-12-19T13:32:44+0100
+updated: 2026-12-19T13:32:58+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: bugfix
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-19T13:32:44+0100
+---
+
+# Redaction hides all text after a lone private-key header (GitHub issue 453)
+
+## Approval log
+
+- 2026-12-19T13:32:44+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Findings 2026-12-19
+
+Diagnosis by a sonnet worker, read-only, report reports/sonnet-worker/20261219_133015+0100-issue453.md (I read it whole; its numbers are the worker's measurements, not repeated by me). Root cause: hooks/secret-shield/rules/key-material.ts:14 privateKey ends with the alternative END-or-$ and has no m flag, so a header with no END of its own matches to the end of the whole text and applyRule (patterns.ts:217-234) turns all of it into one private-key mark. The behaviour is pinned on purpose by tests/patterns.test.ts:1967-1975 and :1930-1935. A regex-only fix is too slow by the worker measurement (1000 lone headers in 1 MB took 5.4 s against 20-40 ms). Proposed change, not applied: header-only rule plus a per-name noEnd memo; a lone header hides the header only; a header with a base64-like run of 16 characters within 256 characters still hides to the end. Proposed diff: reports_dev/sonnet-worker/issue453-proposed.diff. RISK stated by the worker: a real key can become visible when its header has no END and the next 256 characters hold no run of 16 characters of A-Za-z0-9+/=, for example a body re-wrapped into lines shorter than 16 characters, more than about 256 characters of armor headers before the body, or a body split by spaces or escapes. Complete BEGIN..END blocks are unchanged. The library secrets-shield-core has the same rule and needs its own fix; report-sanitizer keeps the old copy until re-pinned.
+OWNER DECISION NEEDED, asked by the main agent: this fix hides LESS than today in the narrow cases above, and loosening of the secret rules was not approved (the owner order: improve patterns and heuristics, never loosen where a secret could be missed). Options: (a) leave as is, accepting that text after a lone header is lost; (b) accept the narrow residual risk; (c) a different fix that hides at least as much, for example keep hiding to the end whenever any base64-like run follows within a longer window, or until the next blank line. Nothing is applied until the owner decides. Verify, whichever is chosen: the old and new output are identical for complete blocks over a seeded corpus, and a PEM header with a short-line body stays hidden.
