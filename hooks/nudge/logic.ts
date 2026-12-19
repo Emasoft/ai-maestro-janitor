@@ -170,11 +170,12 @@ export function vetoStatus(veto: Veto): string {
 /**
  * The whole rule, gates first so the board CLI runs only when a nudge could follow.
  * Order matters: the cheap person-protecting gates (not interactive, kill switch, Stop veto,
- * busy, grace, draft) come before any rate limit, and every board answer after the read.
+ * busy, grace, draft) come before any rate limit; every gate that needs no board answer comes
+ * before the read, because each read renews the drain lease; every board answer comes after it.
  */
 export function decide(input: DecideInput): Decided {
   const { gate, now } = input
-  let h = input.history
+  const h = input.history
   if (!gate.interactive) return skip(h, "not-interactive", null)
   if (gate.killSwitch) return skip(h, "kill-switch", null, `${STATUS_PREFIX}off while the janitor kill switch is set`)
   if (gate.veto !== null) return skip(h, "veto", null, vetoStatus(gate.veto))
@@ -189,26 +190,10 @@ export function decide(input: DecideInput): Decided {
     const at = oldest + HOUR_MS
     return skip({ ...h, retryAt: at }, "hour-cap", at, `${STATUS_PREFIX}${MAX_PER_HOUR} nudges in the last hour, next one in ${minutes(at - now)} min`)
   }
-  const snap = input.snapshot
-  if (snap === undefined) return { decision: { kind: "fetch" }, history: h }
-  if ("error" in snap) {
-    const failed = afterError(h, now, snap.error)
-    return skip(failed.history, "error", failed.retryAt, failed.status)
-  }
-  h = { ...h, errors: 0 }
-  if (!snap.leaseHeld) {
-    const at = now + LEASE_RETRY_MS
-    return skip({ ...h, retryAt: at }, "lease", at, `${STATUS_PREFIX}another session is draining this board`)
-  }
-  if (snap.done) {
-    const at = now + QUIET_RECHECK_MS
-    return skip({ ...h, retryAt: at }, "done", at, `${STATUS_PREFIX}board drained, no open card and no open issue`)
-  }
-  if (snap.actionable <= 0 && (snap.openIssues ?? 0) <= 0) {
-    const at = now + QUIET_RECHECK_MS
-    return skip({ ...h, retryAt: at }, "nothing-actionable", at, `${STATUS_PREFIX}nothing an agent can work (${plural(snap.nonActionable, "card")} wait on a person or are parked)`)
-  }
-  if (snap.signature === h.lastSignature && h.unchanged >= NO_PROGRESS_K && h.lastSentAt !== null) {
+  if (h.noNudgeFetchAt !== null && now - h.noNudgeFetchAt < FETCH_FLOOR_MS) return skip(h, "fetch-floor", h.noNudgeFetchAt + FETCH_FLOOR_MS)
+  // No progress over K nudges under one signature: wait before the next read, then nudge once
+  // more whatever the board says; a new signature at that read starts the count over.
+  if (h.unchanged >= NO_PROGRESS_K && h.lastSentAt !== null) {
     const step = Math.min(h.unchanged - NO_PROGRESS_K, BACKOFF_MIN.length - 1)
     const wait = (BACKOFF_MIN[step] ?? 60) * 60_000
     if (now - h.lastSentAt < wait) {
@@ -217,7 +202,37 @@ export function decide(input: DecideInput): Decided {
       return skip({ ...h, retryAt: at, backoffNotified: true }, "no-progress", at, `${STATUS_PREFIX}no board progress after ${h.unchanged} nudges, next one in ${minutes(at - now)} min`, notify)
     }
   }
-  return { decision: { kind: "submit", text: nudgeText(snap), signature: snap.signature }, history: afterSubmit(h, snap.signature, now) }
+  const snap = input.snapshot
+  if (snap === undefined) return { decision: { kind: "fetch" }, history: h }
+  // The board was read: any answer but a nudge starts the fetch floor.
+  const read: History = { ...h, noNudgeFetchAt: now }
+  if ("error" in snap) {
+    const failed = afterError(read, now, snap.error)
+    return skip(failed.history, "error", failed.retryAt, failed.status)
+  }
+  const ok: History = { ...read, errors: 0 }
+  if (!snap.leaseHeld) {
+    const at = now + LEASE_RETRY_MS
+    return skip({ ...ok, retryAt: at }, "lease", at, `${STATUS_PREFIX}another session is draining this board`)
+  }
+  if (snap.done) {
+    const at = now + QUIET_RECHECK_MS
+    // A zero from the 50-capped snapshot, from no source, or from an old cache proves nothing.
+    if (!issuesTrusted(snap)) return skip({ ...ok, retryAt: at }, "done-unknown", at, `${STATUS_PREFIX}no agent-actionable card; the open issue count is not confirmed (source ${snap.issuesSource}), looking again in ${minutes(at - now)} min`)
+    return skip({ ...ok, retryAt: at }, "done", at, `${STATUS_PREFIX}board drained, no open card and no open issue`)
+  }
+  if (snap.actionable <= 0 && (snap.openIssues ?? 0) <= 0) {
+    const at = now + QUIET_RECHECK_MS
+    const issues = snap.openIssues === null ? ", open issue count unknown" : ""
+    return skip({ ...ok, retryAt: at }, "nothing-actionable", at, `${STATUS_PREFIX}nothing an agent can work${issues} (${plural(snap.nonActionable, "card")} wait on a person or are parked)`)
+  }
+  return { decision: { kind: "submit", text: nudgeText(snap), signature: snap.signature }, history: afterSubmit({ ...h, errors: 0 }, snap.signature, now) }
+}
+
+/** The CLI "done" counts only on a live count or a cache younger than ISSUES_FRESH_S. */
+export function issuesTrusted(s: Snapshot): boolean {
+  if (s.issuesSource === "live") return true
+  return s.issuesSource === "cache" && s.issuesAgeS !== null && s.issuesAgeS < ISSUES_FRESH_S
 }
 
 /** The record after a nudge entered: one more under this signature, or the first of a new one. */
@@ -231,6 +246,7 @@ export function afterSubmit(h: History, signature: string, now: number): History
     backoffNotified: same ? h.backoffNotified : false,
     errors: 0,
     retryAt: 0,
+    noNudgeFetchAt: null,
   }
 }
 
@@ -320,9 +336,11 @@ function countOf(v: unknown): number {
 
 /**
  * The last non-empty stdout line of scripts/nudge_snapshot.py, validated. Contract: one JSON
- * object with columns, actionable {count, top: [{id, column, title}]}, non_actionable,
- * open_issues, issues_source, lease {held}, done, signature, epoch. Anything else is an error,
- * and an error means no nudge and a backoff.
+ * object with columns, actionable {count, top: [{id, column, title}]} (top ranked ai_review,
+ * testing, dev, plan, verify_assumptions, todo, design), non_actionable {count}, open_issues,
+ * issues_source (live, cache, snapshot, none), issues_age_s, lease {held}, done, signature,
+ * epoch. On a fault the CLI prints {"error": "..."} and still exits 0. Anything but a valid
+ * snapshot is an error, and an error means no nudge and a backoff.
  */
 export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
   const last = stdout.split("\n").map(l => l.trim()).filter(l => l !== "").at(-1)
@@ -334,6 +352,7 @@ export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
     return { error: "the board CLI printed no JSON" }
   }
   if (!isObject(raw)) return { error: "the board snapshot is not an object" }
+  if (typeof raw.error === "string") return { error: `board CLI: ${raw.error}` }
   const actionable = raw.actionable
   if (!isObject(actionable) || !isCount(actionable.count) || !Array.isArray(actionable.top)) return { error: "the board snapshot has no valid actionable field" }
   const lease = raw.lease
@@ -342,6 +361,10 @@ export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
   if (typeof raw.signature !== "string" || raw.signature === "") return { error: "the board snapshot has no valid signature" }
   const issues = raw.open_issues
   if (issues !== null && issues !== undefined && !isCount(issues)) return { error: "the board snapshot has no valid open_issues field" }
+  // An unknown or missing source is "none": its count can never prove the board drained.
+  const source = raw.issues_source
+  const issuesSource = source === "live" || source === "cache" || source === "snapshot" ? source : "none"
+  const age = raw.issues_age_s
   let next: Card | null = null
   for (const item of actionable.top) {
     next = cardOf(item)
@@ -355,6 +378,8 @@ export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
     leaseHeld: lease.held,
     done: raw.done,
     signature: raw.signature,
+    issuesSource,
+    issuesAgeS: typeof age === "number" && Number.isFinite(age) && age >= 0 ? age : null,
   }
 }
 
@@ -394,8 +419,12 @@ export function uvCandidates(home: string | undefined): string[] {
   return [...fromHome, "/opt/homebrew/bin/uv", "/usr/local/bin/uv", "/usr/bin/uv"]
 }
 
-export function snapshotArgv(uv: string, pluginRoot: string, sessionId: string): string[] {
-  return [uv, "run", "--script", "--quiet", `${pluginRoot.replace(/\/+$/, "")}/${SNAPSHOT_SCRIPT}`, "--session-id", sessionId]
+/**
+ * --session-id is $.session.id() exactly: the CLI takes the board-nudge lease under it, the same
+ * id the heartbeat passes as CLAUDE_CODE_SESSION_ID. --project-root pins the board the CLI reads.
+ */
+export function snapshotArgv(uv: string, pluginRoot: string, sessionId: string, projectRoot: string): string[] {
+  return [uv, "run", "--script", "--quiet", `${pluginRoot.replace(/\/+$/, "")}/${SNAPSHOT_SCRIPT}`, "--session-id", sessionId, "--project-root", projectRoot]
 }
 
 /** The id names the lease holder in a file: refuse anything but a plain token. */
