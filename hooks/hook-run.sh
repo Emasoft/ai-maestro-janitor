@@ -30,10 +30,13 @@ script="${1:-}"
 shift
 # janitor#449: uv's OWN launch error `Interrupted system call (os error 4)` (EINTR from
 # getcwd) also exits **2**, the blocking code, so a transient failure of uv before our script
-# ran DROPPED the user's UserPromptSubmit prompt and denied PreToolUse calls. It is not the
-# script's verdict, so it is retried, and if it persists the hook answers 0 (no opinion), the
-# same fail-open as the missing-file case above. The match is exit 2 AND "os error 4" on
-# stderr: a script that denies for real (exit 2, any other message) passes through untouched.
+# ran DROPPED the user's UserPromptSubmit prompt. It is not the script's verdict, so it is
+# retried (max 3 launches). The match is exit 2 AND the anchored text "Interrupted system call
+# (os error 4)" on stderr; any other exit-2 message passes through untouched. A real deny that
+# quotes that exact text is also retried. When the retries are used up the hook answers 0 (no
+# opinion, like the missing-file case above) ONLY if the buffered payload names the
+# UserPromptSubmit event; for every other event (PreToolUse, Stop, ...) the original exit 2
+# and stderr are kept, so a failing safety guard is never skipped.
 # stdin, stdout and stderr go through temp files so the retry can replay the payload and a
 # failed attempt's output is never emitted. If the temp dir cannot be made, behave as before.
 tmp=$(mktemp -d 2>/dev/null) || exec uv run --script --quiet "$script" "$@"
@@ -48,8 +51,10 @@ while :; do
     if [ "$attempt" -lt 3 ]; then
       continue
     fi
-    echo "janitor hook-run.sh: uv failed with EINTR (os error 4) on 3 attempts; failing open: $script" >&2
-    exit 0
+    if grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"UserPromptSubmit"' "$tmp/in" 2>/dev/null; then
+      echo "janitor hook-run.sh: uv failed with EINTR (os error 4) on 3 attempts; failing open: $script" >&2
+      exit 0
+    fi
   fi
   break
 done
