@@ -852,6 +852,11 @@ def _run(base: Path, *, now: float | None, scanner: list[str], directory: Path |
 
 def _commit(root: Path, git_dir: Path, settings: dict[str, Any], t: float, now: float | None, scanner: list[str], directory: Path | None) -> Outcome:
     head = ""
+    # Bound before the loop only for pyright: range(2) always runs at least once, so _select sets them.
+    adds: list[str] = []
+    removes: list[str] = []
+    held: list[str] = []
+    excluded = 0
     for attempt in range(2):
         # Checked again after the quiet-window wait: a merge or rebase may have started meanwhile.
         busy = _busy(root, git_dir, settings, t)
