@@ -5,11 +5,17 @@ TRDD-2V7OAUPE is the card that wires the mod, and it is `blocked-by: [0Y3UW1NF, 
 trdd-drift releases it only when each blocker's column is terminal AND done. This guard refuses
 the expected edit (a "modules" key in hooks/hooks.json, the only hooks file the plugin loads while
 plugin.json declares none) until each blocker has shipped; it cannot stop someone editing this test.
+
+The nudge mod (TRDD-GOLIQHY3) is meant to ship as a modules entry of its own, ./nudge/register.ts.
+A modules entry loads its file and everything that file imports, so the tests at the end of this
+file pin that closure: the nudge mod imports nothing from hooks/secret-shield and nothing outside
+hooks/nudge. This gate itself still refuses every modules value until the blockers ship.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import sys
 from collections.abc import Iterable
 from pathlib import Path
@@ -27,6 +33,10 @@ PLUGIN_JSON = _REPO / ".claude-plugin" / "plugin.json"
 
 BLOCKERS = ("0Y3UW1NF", "TEP6F3A3")
 WIRING_CARD = "2V7OAUPE"  # the card whose blocked-by the gate also reads
+
+# The nudge mod (TRDD-GOLIQHY3): the folder its modules entry may load from, and that entry.
+NUDGE_DIR = _REPO / "hooks" / "nudge"
+NUDGE_ENTRY = NUDGE_DIR / "register.ts"
 
 # Columns a blocker can sit in without having shipped: each one must keep the mod unwired.
 # "completed" is left out of this list and of _SHIPPED below: it is done but not terminal
@@ -171,3 +181,100 @@ def test_plugin_json_declares_no_other_hooks_file() -> None:
     """plugin.json declares no hooks of its own, so hooks/hooks.json is the only hooks file to guard."""
     manifest = json.loads(PLUGIN_JSON.read_text(encoding="utf-8"))
     assert "hooks" not in manifest, "plugin.json now declares its own hooks, which could load the mod from a file this gate does not read; extend the gate to that file"
+
+
+# ---------- The nudge mod import closure (TRDD-GOLIQHY3) ----------
+
+# Every way a TS/JS module names another: `from "x"` (import and export), `import "x"`,
+# `import("x")`, `require("x")`. A look-alike in a comment or a string counts too: a false hit
+# fails a test loudly, a missed import would let shield code load through the nudge entry.
+_SPECIFIER_RE = re.compile(r"(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*[\"\x27]([^\"\x27\n]+)[\"\x27]")
+# Bare specifiers the nudge mod may name: the mods API types and its test kit, nothing else.
+_ALLOWED_BARE = frozenset({"claude-code", "claude-code/testing"})
+_MODULE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".mjs")
+
+
+def _resolve_relative(importer: Path, spec: str) -> Path | None:
+    """The file a relative specifier names: as written, with each suffix, then as a folder index."""
+    base = importer.parent / spec
+    candidates = [base, *(base.parent / f"{base.name}{suffix}" for suffix in _MODULE_SUFFIXES), *(base / f"index{suffix}" for suffix in _MODULE_SUFFIXES)]
+    return next((c.resolve() for c in candidates if c.is_file()), None)
+
+
+def import_closure_violations(entry: Path, allowed_root: Path) -> list[str]:
+    """Every import reachable from `entry` that names hooks/secret-shield, leaves `allowed_root`,
+    resolves to no file, or is a bare specifier outside _ALLOWED_BARE; [] when the closure is clean."""
+    root = allowed_root.resolve()
+    violations: list[str] = []
+    seen: set[Path] = set()
+    todo = [entry.resolve()]
+    while todo:
+        current = todo.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        for spec in _SPECIFIER_RE.findall(current.read_text(encoding="utf-8")):
+            where = f"{current.name}: {spec!r}"
+            if "secret-shield" in spec:
+                violations.append(f"{where} names the secret-shield mod")
+            elif spec.startswith((".", "/")):
+                target = _resolve_relative(current, spec)
+                if target is None:
+                    violations.append(f"{where} resolves to no file")
+                elif not target.is_relative_to(root):
+                    violations.append(f"{where} leaves {root.name}/")
+                else:
+                    todo.append(target)
+            elif spec not in _ALLOWED_BARE:
+                violations.append(f"{where} is a bare import outside {sorted(_ALLOWED_BARE)}")
+    return violations
+
+
+def test_nudge_import_closure_stays_inside_hooks_nudge() -> None:
+    """What a modules entry of ./nudge/register.ts loads (register.ts and every file it imports)
+    stays inside hooks/nudge and never names hooks/secret-shield, so that entry cannot load the shield."""
+    assert NUDGE_ENTRY.is_file(), f"{NUDGE_ENTRY} is gone: a nudge-only modules entry would load nothing"
+    assert import_closure_violations(NUDGE_ENTRY, NUDGE_DIR) == []
+
+
+def test_no_nudge_file_imports_the_secret_shield() -> None:
+    """No module file under hooks/nudge, its tests included, imports from outside hooks/nudge or names
+    hooks/secret-shield, so an import added to any of them is caught, not only one on the closure."""
+    files = sorted(p for suffix in _MODULE_SUFFIXES for p in NUDGE_DIR.rglob(f"*{suffix}"))
+    assert files, f"no module files under {NUDGE_DIR}"
+    assert [v for f in files for v in import_closure_violations(f, NUDGE_DIR)] == []
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("import { redact } from \"../secret-shield/patterns\"", "names the secret-shield mod"),
+        ("export * from \"../liveness/register\"", "leaves nudge/"),
+        ("const m = await import(\"./missing\")", "resolves to no file"),
+        ("import fs from \"node:fs\"", "is a bare import outside"),
+        ("const s = require(\"../secret-shield\")", "names the secret-shield mod"),
+        ("import \"./logic\"", "names the secret-shield mod"),
+    ],
+    ids=["shield-import", "sibling-mod", "missing-file", "bare-node", "require-shield", "transitive"],
+)
+def test_closure_check_flags_each_escape(tmp_path: Path, line: str, expected: str) -> None:
+    """The closure check is not vacuous: each way out of hooks/nudge, direct or through a file the
+    entry imports, is reported."""
+    hooks = tmp_path / "hooks"
+    nudge = hooks / "nudge"
+    nudge.mkdir(parents=True)
+    (hooks / "liveness").mkdir()
+    (hooks / "liveness" / "register.ts").write_text("export const register = 1\n", encoding="utf-8")
+    (nudge / "logic.ts").write_text("export { x } from \"../secret-shield/cards\"\n", encoding="utf-8")
+    (nudge / "register.ts").write_text(f"import type {{ Register }} from \"claude-code\"\n{line}\n", encoding="utf-8")
+    violations = import_closure_violations(nudge / "register.ts", nudge)
+    assert any(expected in v for v in violations), violations
+
+
+def test_closure_check_passes_a_clean_mod(tmp_path: Path) -> None:
+    """A mod that imports only its own files and the mods API types has no violation."""
+    nudge = tmp_path / "nudge"
+    nudge.mkdir()
+    (nudge / "logic.ts").write_text("export const x = 1\n", encoding="utf-8")
+    (nudge / "register.ts").write_text("import type { Register } from \"claude-code\"\nimport { x } from \"./logic\"\n", encoding="utf-8")
+    assert import_closure_violations(nudge / "register.ts", nudge) == []

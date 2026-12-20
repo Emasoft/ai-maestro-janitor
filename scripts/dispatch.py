@@ -3901,6 +3901,27 @@ def _newest_owner_message() -> dict[str, str] | None:
     return {"ts": live[0], "text": live[1]} if live else None
 
 
+# A nudge the hooks/nudge mod typed this recently makes the heartbeat nudge a duplicate (TRDD-GOLIQHY3).
+# Two heartbeat periods would mute it for too long if the mod stops; one minute would let both fire
+# on the same idle spell. The mod itself waits 60 s between nudges and 45 s of idle before one.
+_NUDGE_MOD_DEFER_S = 120
+
+
+def _keep_going_deferred_to_nudge_mod(sd: Path, now: int) -> bool:
+    """True when the nudge mod ledger (<project root>/.janitor/state/nudge-submitted.jsonl) holds
+    an entry younger than _NUDGE_MOD_DEFER_S; False on any read error, so the pulse fails OPEN."""
+    try:
+        import nudge_ledger  # noqa: PLC0415 -- sibling lib, lazy like the other phase imports
+
+        recent = nudge_ledger.submitted_within(sd, now, _NUDGE_MOD_DEFER_S)
+    except Exception as exc:  # noqa: BLE001 -- a broken ledger must never silence the nudge
+        state.log_line("dispatch", f"keep-going: nudge-mod ledger unreadable: {exc!r}")
+        return False
+    if recent:
+        state.log_line("dispatch", f"keep-going: deferred (the nudge mod submitted a nudge under {_NUDGE_MOD_DEFER_S}s ago)")
+    return recent
+
+
 def _phase_keep_going_nudge() -> None:
     """Emit a never-stop continue-nudge to keep an unattended session working — but ONLY
     when there is nobody visibly making progress: the USER is idle AND at least one
@@ -3965,6 +3986,11 @@ def _phase_keep_going_nudge() -> None:
     # It is time-bounded (~1 fire) and self-clearing, which is what separates it from the
     # sticky sentinels this phase no longer has.
     if _keep_going_muted_by_recent_resume(sd, now):
+        return
+    # DEFER TO THE NUDGE MOD (TRDD-GOLIQHY3): hooks/nudge typed a continue prompt less than
+    # _NUDGE_MOD_DEFER_S ago, so this one would be a second cue for the same idle spell.
+    # Time-bounded and fail-OPEN like the dedupe above: an unreadable ledger still nudges.
+    if _keep_going_deferred_to_nudge_mod(sd, now):
         return
     # THE GATE (TRDD-TWF7DXXR) — see docstring. Both checks fail OPEN (toward emitting),
     # so a broken presence file or an unreadable manifest can never silence the pulse;

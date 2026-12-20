@@ -1263,6 +1263,66 @@ def test_gate_fires_when_presence_file_is_missing_and_agent_is_stale(env_isolati
     )
 
 
+# ---------- DEFER TO THE NUDGE MOD (TRDD-GOLIQHY3) -----------
+
+
+def _write_nudge_ledger(state, *, age_s: int) -> None:
+    """One hooks/nudge ledger line, in the shape the mod writes, `age_s` seconds old."""
+    import nudge_ledger  # noqa: PLC0415 - lib dir is on sys.path above
+
+    now = int(time.time())
+    nudge_ledger.ledger_path(state.state_dir()).write_text(
+        json.dumps({"sha256": "0" * 64, "epoch": now - age_s, "session_id": "s1"}) + "\n", encoding="utf-8"
+    )
+
+
+def test_nudge_defers_to_a_mod_nudge_under_120s_old(env_isolation: dict) -> None:
+    """Idle user + stale agent would nudge, but the nudge mod typed one 30 s ago: a second cue for
+    the same idle spell is a duplicate, so the heartbeat stays quiet and logs why."""
+    dispatch = _import_dispatch()
+    import state
+
+    state.init_state()
+    _make_idle_and_stale(state)
+    _write_nudge_ledger(state, age_s=30)
+    out = _capture_stdout(dispatch._phase_keep_going_nudge)
+    assert out == "", f"a mod nudge 30 s ago must defer the heartbeat nudge, got {out!r}"
+    log = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
+    assert "keep-going: deferred (the nudge mod submitted a nudge under 120s ago)" in log
+
+
+@pytest.mark.parametrize("age_s", [120, 3600], ids=["at-the-window", "an-hour-old"])
+def test_an_older_mod_nudge_does_not_defer(env_isolation: dict, age_s: int) -> None:
+    """The deferral is time-bounded: a mod nudge 120 s old or older leaves the heartbeat nudge on."""
+    dispatch = _import_dispatch()
+    import state
+
+    state.init_state()
+    _make_idle_and_stale(state)
+    _write_nudge_ledger(state, age_s=age_s)
+    out = _capture_stdout(dispatch._phase_keep_going_nudge)
+    assert out.splitlines() == ["[janitor-resume]", _KEEP_GOING_LINE_ONE_STALE_AGENT], out
+
+
+def test_an_unreadable_nudge_ledger_fails_open(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ledger read that raises never silences the pulse: the nudge fires and a log line says why."""
+    dispatch = _import_dispatch()
+    import nudge_ledger
+    import state
+
+    state.init_state()
+    _make_idle_and_stale(state)
+
+    def _boom(*_a: object, **_kw: object) -> bool:
+        raise RuntimeError("ledger exploded")
+
+    monkeypatch.setattr(nudge_ledger, "submitted_within", _boom)
+    out = _capture_stdout(dispatch._phase_keep_going_nudge)
+    assert out.splitlines() == ["[janitor-resume]", _KEEP_GOING_LINE_ONE_STALE_AGENT], out
+    log = (state.log_dir() / "dispatch.log").read_text(encoding="utf-8")
+    assert "keep-going: nudge-mod ledger unreadable: RuntimeError(\x27ledger exploded\x27)" in log
+
+
 def test_main_full_mode_default_on_nudges(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
     """BEHAVIORAL PROOF (default-on): plain full mode, no flag, no opt-out → the nudge fires
     end-to-end. This is the overnight-idle fix — an unattended fire keeps the agent working."""
