@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [3.12.0] — 2026-12-20
+## [3.13.0] — 2026-12-20
 
 ### Bug Fixes
 
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 - Call sha256Hex synchronously and pass the session root to the CLI (3b4f99b)
 - Fall back to wall clock when the nudge clock read fails (4c964ba)
 - Add two words to the spelling list for the nudge mod (TRDD-GOLIQHY3) (e28cd7f)
+- **publish:** Take bump baseline from highest release tag on origin (e299f34)
+- Add three changelog words to the spelling list (TRDD-GOLIQHY3) (74415d5)
 
 ### Documentation
 
@@ -32,6 +34,7 @@ All notable changes to this project will be documented in this file.
 - Record release and CI evidence for the shield hook test fix (TRDD-U10M95PQ) (0f109e9)
 - Record the owner go order for the nudge mod wiring (TRDD-GOLIQHY3) (8e0661c)
 - Write env tool install chmod in symbolic form (986f695)
+- Record the release blocker on the nudge mod card (TRDD-GOLIQHY3) (4ca6cd7)
 
 ### Features
 
@@ -43,6 +46,10 @@ All notable changes to this project will be documented in this file.
 - Defer the keep-going nudge to the idle-nudge mod ledger (aa33353)
 - Load the idle-nudge mod from hooks.json (TRDD-GOLIQHY3) (04e21d1)
 - Add explicit project root for the nudge snapshot CLI (e5b8021)
+
+### Miscellaneous Tasks
+
+- Bump version to 3.12.0 (87e1ca9)
 
 ### Refactor
 
@@ -57,7 +64,7 @@ All notable changes to this project will be documented in this file.
 
 - Parametrize the fake uv helper by event and stderr (412d56c)
 - Cover the idle-nudge engine with stubbed events and a mock clock (b296d60)
-## [3.12.0] — 2026-12-20
+## [3.12.0] — 2026-12-19
 
 ### Bug Fixes
 
