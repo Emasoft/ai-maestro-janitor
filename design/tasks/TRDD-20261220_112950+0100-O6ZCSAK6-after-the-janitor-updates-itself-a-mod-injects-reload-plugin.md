@@ -4,7 +4,7 @@ title: After the janitor updates itself, a mod injects /reload-plugins --force i
 column: todo
 status: tasked
 created: 2026-12-20T11:29:50+0100
-updated: 2026-12-20T17:06:25+0100
+updated: 2026-12-20T17:11:28+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -27,3 +27,4 @@ Owner order 2026-12-20 (verbatim): be sure that you have added the functionality
 
 - 2026-12-20T11:29:50+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-20 owner order (verbatim): "why all your skills to send harness commands (like /reload-plugins or /compact ) are still use the old obsolete way of running scripts? i told you to convert all janitor skills to mods, so they can be executed directly in the harness process instead of running external processes! ask the mods-expert agent to convert them all!" Main agent spawned mods-expert-developer-agent (background) to inventory and convert. Inferred, not yet checked: whether a mod can run a built-in slash command; hooks.json already carries a modules entry and the shield wiring gate allows only the nudge path while its blockers are open, so a second module path is the likely blocker.
+2026-12-20 owner order (verbatim): "the janitor must provide a way to execute all the harness commands, not only /compact ! the mods-expert-development plugin already has a similar mod, just adapt it to the janitor". Queued to the running mods-expert agent (delivery not confirmed). Likely source mod: hooks/self-command in mods-expert-developer-plugin (inferred, not read). Unproven: whether a mod can run built-in slash commands or only submit text.
