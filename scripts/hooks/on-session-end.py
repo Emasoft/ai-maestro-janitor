@@ -9,7 +9,7 @@ Verified against the installed CLI before building: the `SessionEnd` event name
 is present in the 2.1.220 binary (strings probe, 2026-08-02), alongside the
 other hook events the janitor already rides.
 
-Exactly TWO side effects, both deliberate and both decided against what already
+Exactly THREE side effects, each deliberate and decided against what already
 exists (the card's "decide, do not assume"):
 
 1. **USER-memory mirror sync** — `sync_user_memory_mirror()` otherwise runs only
@@ -22,6 +22,11 @@ exists (the card's "decide, do not assume"):
 2. **`session-clean-exit.ts` stamp** — a breadcrumb the fleet diagnostics can
    use to tell "this session ENDED cleanly at T" from "this session DIED"
    (fleet_scan/diagnose_root today cannot distinguish the two).
+3. **Auto-commit pauses of this session end** (TRDD-NK0MF1P1) — a turn-end
+   auto-commit pause made with `--until-session-end` by THIS session is cleared,
+   so a forgotten off never outlives its session (owner order 2026-12-20). Every
+   pause also has a TTL; this only ends it sooner. It reads `session_id` from the
+   payload (else `CLAUDE_CODE_SESSION_ID`); an unreadable payload clears nothing.
 
 What it deliberately does NOT do:
 - **Never clears `rate-limited.flag` / `resume-after-compact.flag`** — those are
@@ -42,6 +47,7 @@ error exit.
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -50,11 +56,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 
 def main() -> int:
-    # Read stdin only to drain the hook payload (CC writes JSON; an unread pipe
-    # is harmless but drain it anyway). The payload is not needed: both side
-    # effects are unconditional, and parsing it would add a failure mode.
+    # Read the hook payload (CC writes JSON). Side effects 1 and 2 are unconditional and never
+    # look at it; side effect 3 only reads `session_id` from it, defensively (see below).
+    raw = ""
     try:
-        sys.stdin.read()
+        raw = sys.stdin.read()
     except Exception:  # noqa: BLE001 -- fail-open: payload is not load-bearing
         # why: the module must exit 0 (fail-open), so the catch stays broad;
         # one fixed-text stderr line replaces the silent pass.
@@ -84,6 +90,22 @@ def main() -> int:
                 state.log_line("session-end", f"user-memory mirror: {synced}")
     except Exception as exc:  # noqa: BLE001 -- teardown must never break the exit
         print(f"[on-session-end] non-fatal: {exc}", file=sys.stderr)
+
+    # 3. TRDD-NK0MF1P1: this session's until-session-end auto-commit pauses end with it. Its own
+    # try block: a fault in side effects 1-2 must not keep a pause alive, nor the reverse.
+    try:
+        import json  # noqa: PLC0415
+
+        payload = json.loads(raw) if raw.strip() else {}
+        session = str(payload.get("session_id") or "") if isinstance(payload, dict) else ""
+        session = session or os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+        if session.strip():
+            import auto_commit  # noqa: PLC0415 -- sibling lib via the path insert
+
+            for key in auto_commit.end_session(session):
+                auto_commit.log_event(Path(key), "pause cleared: its session ended")
+    except Exception as exc:  # noqa: BLE001 -- teardown must never break the exit
+        print(f"[on-session-end] auto-commit pause cleanup non-fatal: {type(exc).__name__}", file=sys.stderr)
     return 0
 
 

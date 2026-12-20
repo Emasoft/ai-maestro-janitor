@@ -57,7 +57,9 @@ _DEFAULT_TIMEOUT_SEC = 300
 # green.
 # nudge 33 is its exact count (one file, hooks/nudge/tests/nudge.test.ts, measured 2026-12-20 on
 # Claude Code 2.1.353, TRDD-GOLIQHY3); a removed nudge test must lower it in the same commit.
-_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 33}
+# harness-command 24 is its exact count (one file, hooks/harness-command/tests/harness-command.test.ts,
+# measured 2026-12-20 on Claude Code 2.1.353, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
+_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 33, "harness-command": 24}
 
 _PASS_RE = re.compile(r"^\s*(\d+) pass\s*$", re.MULTILINE)
 _FAIL_RE = re.compile(r"^\s*(\d+) fail\s*$", re.MULTILINE)

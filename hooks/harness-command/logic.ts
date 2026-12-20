@@ -43,6 +43,7 @@ export const RUN_DESCRIPTION = [
   "Runs a Claude Code slash command of this session inside the harness, as if the person typed it, for example reload-plugins with args --force, reload-skills, compact or model.",
   "A command cannot run during your turn, so it is queued and runs once the session is idle, after this turn ends; its output is written to the transcript.",
   "Call this tool last in a turn, then end the turn.",
+  "A command that opens a dialog (for example /model, which asks to confirm the switch) waits for the person to answer it.",
   `Refused: ${[...BLOCKED].map(n => `/${n}`).join(", ")}, because they clear, end or swap the session. list_commands names the rest.`,
 ].join(" ")
 
@@ -168,6 +169,8 @@ export type ReloadGate = {
   idleForMs: number
   /** $.plugin.root: the copy this session runs. */
   runningRoot: string
+  /** The version the plugin.json of the running copy names, or null when unreadable. */
+  runningVersion: string | null
   install: InstallRecord | null
   /** plugin.json of the installed copy is readable and names install.version: the cache is settled. */
   installSettled: boolean
@@ -175,7 +178,8 @@ export type ReloadGate = {
   reloadedFor: string | null
 }
 
-export type ReloadDecision = { kind: "reload"; version: string } | { kind: "wait"; why: string } | { kind: "none"; why: string }
+/** A wait with retryInMs is looked at again then; any other wait waits for the next tick or idle. */
+export type ReloadDecision = { kind: "reload"; version: string } | { kind: "wait"; why: string; retryInMs?: number } | { kind: "none"; why: string }
 
 /**
  * Whether to run /reload-plugins --force now. Once per new installed version per session
@@ -191,15 +195,17 @@ export function decideReload(g: ReloadGate): ReloadDecision {
   if (!g.interactive) return { kind: "none", why: "not an interactive session" }
   if (g.install === null) return { kind: "none", why: "no install record for this plugin" }
   if (trimSlash(g.install.installPath) === trimSlash(g.runningRoot)) return { kind: "none", why: "this session runs the installed copy" }
+  if (g.runningVersion === g.install.version) return { kind: "none", why: "this session runs the installed version" }
   if (parentOf(g.install.installPath) !== parentOf(g.runningRoot)) return { kind: "none", why: "this session runs a copy from outside the plugin cache" }
   if (g.reloadedFor === g.install.version) return { kind: "none", why: `already reloaded for ${g.install.version} in this session` }
   if (g.vetoed) return { kind: "wait", why: "the person pressed Stop; waiting for their next prompt" }
   if (!g.installSettled) return { kind: "wait", why: "the installed copy is not readable yet (cache mid-refetch)" }
   if (g.status !== "idle") return { kind: "wait", why: `session is ${g.status}` }
   if (!g.promptEmpty) return { kind: "wait", why: "the prompt box holds a draft" }
-  if (g.idleForMs < RELOAD_GRACE_MS) return { kind: "wait", why: "idle grace not over" }
+  if (g.idleForMs < RELOAD_GRACE_MS) return { kind: "wait", why: "idle grace not over", retryInMs: RELOAD_GRACE_MS - g.idleForMs }
   return { kind: "reload", version: g.install.version }
 }
+
 /** RELOADED_KEY with this session marked as reloaded for `version`, newest MAX_SESSIONS kept. */
 export function markReloaded(stored: unknown, session: string, version: string, at: number): Record<string, { version: string; at: number }> {
   const base = typeof stored === "object" && stored !== null && !Array.isArray(stored) ? (stored as Record<string, { version: string; at: number }>) : {}
