@@ -164,11 +164,23 @@ def _task_with_streak(calls: list[str], fails: int, last_run: int) -> object:
     return task
 
 
-def test_consume_skips_run_when_failing_and_not_due() -> None:
-    """failcount > 0 and the Task not yet due: flag cleared, no run."""
+def test_consume_runs_when_two_fails_and_not_due() -> None:
+    """failcount 2 (below the Task backoff threshold) and not yet due: the forced run
+    still proceeds, so one or two transient failures never hold a release back 6 h."""
     import time
     calls: list[str] = []
     task = _task_with_streak(calls, 2, int(time.time()))
+    gs.request_version_update("3.9.4->3.9.5")
+    assert daemon._consume_version_update_request([task]) is True
+    assert calls == ["ran"]
+    assert gs.version_update_requested_present() is False
+
+
+def test_consume_skips_run_when_three_fails_and_not_due() -> None:
+    """failcount 3 (backoff engaged) and the Task not yet due: flag cleared, no run."""
+    import time
+    calls: list[str] = []
+    task = _task_with_streak(calls, 3, int(time.time()))
     gs.request_version_update("3.9.4->3.9.5")
     assert daemon._consume_version_update_request([task]) is True
     assert calls == []
@@ -192,3 +204,37 @@ def test_consume_runs_when_failing_but_due() -> None:
     gs.request_version_update("3.9.4->3.9.5")
     daemon._consume_version_update_request([task])
     assert calls == ["ran"]
+
+
+def test_consume_runs_when_three_fails_and_due() -> None:
+    """failcount 3 (backoff engaged) but the backoff window has elapsed: the run proceeds."""
+    calls: list[str] = []
+    task = _task_with_streak(calls, 3, 1)
+    gs.request_version_update("3.9.4->3.9.5")
+    daemon._consume_version_update_request([task])
+    assert calls == ["ran"]
+
+
+# ---------- forced_run_blocked_by_backoff: the pure rule ----------
+
+@pytest.mark.parametrize(
+    ("failcount", "until_due", "blocked"),
+    [
+        (0, 0, False),
+        (0, 3600, False),
+        (1, 3600, False),
+        (2, 3600, False),
+        (3, 3600, True),
+        (3, 0, False),
+        (5, 3600, True),
+    ],
+)
+def test_forced_run_blocked_by_backoff(failcount: int, until_due: int, blocked: bool) -> None:
+    """Blocked only from FORCED_RUN_BACKOFF_AFTER_FAILS consecutive failures AND not due."""
+    assert vu.forced_run_blocked_by_backoff(failcount, until_due) is blocked
+
+
+def test_forced_run_threshold_matches_task_backoff() -> None:
+    """The forced-run threshold must equal the Task backoff threshold: below it the
+    penalty is 0 and until_due is the full interval, so a lower value blocks for 6 h."""
+    assert vu.FORCED_RUN_BACKOFF_AFTER_FAILS == daemon._TASK_BACKOFF_AFTER_FAILS

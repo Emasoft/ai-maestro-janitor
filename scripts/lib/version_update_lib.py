@@ -616,14 +616,25 @@ def raise_if_attempt_failed(reasons: list[str]) -> None:
         raise RuntimeError(f"version-update attempt did not advance: {reasons[-1]}")
 
 
+# Consecutive failures from which a request-flag forced run waits for the Task cadence.
+# Must equal the daemon Task backoff threshold (daemon._TASK_BACKOFF_AFTER_FAILS =
+# global_state.QUARANTINE_AFTER_FAILS = 3); a test pins the two together.
+FORCED_RUN_BACKOFF_AFTER_FAILS = 3
+
+
 def forced_run_blocked_by_backoff(failcount: int, until_due: int) -> bool:
     """True when a request-flag forced run must be skipped (TRDD-2L6723F2).
 
     A session detector re-raises the request flag every ~5 min while the cache is
     behind; forcing a run past the cadence each time defeats the failcount backoff.
-    With a failure streak (`failcount > 0`) the run waits until the Task itself is
-    due; with no streak the forced run proceeds as before."""
-    return failcount > 0 and until_due > 0
+    WHY the threshold is FORCED_RUN_BACKOFF_AFTER_FAILS (3) and not 1: the Task
+    backoff penalty is 0 below 3 consecutive failures, so `until_due` is then the
+    full 6 h interval, and blocking on `failcount > 0` let ONE transient failure
+    hold the release-triggered update back for up to 6 h. Below the threshold the
+    forced run retries at the detector cadence (~5 min); from the 3rd consecutive
+    failure on, the same point where the Task quarantine backoff engages, the run
+    waits until the Task itself is due."""
+    return failcount >= FORCED_RUN_BACKOFF_AFTER_FAILS and until_due > 0
 
 
 # ---------------------------------------------------------------------------
