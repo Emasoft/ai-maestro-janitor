@@ -2436,6 +2436,69 @@ def _read_remote_version(plugin_root: Path) -> str | None:
             return v
     return None
 
+# A published release tag: `v` + strict X.Y.Z, nothing before or after (an annotated
+# tag also lists its peeled `^{}` line). `ai-maestro-janitor--v3.12.0` and
+# `v3.12.0-rc1` must NOT match: neither is a release of this pipeline.
+_RELEASE_TAG_REF_RE = re.compile(r"^refs/tags/v(\d+)\.(\d+)\.(\d+)(?:\^\{\})?$")
+
+
+def _highest_remote_release_tag(plugin_root: Path) -> str | None:
+    """Highest `vX.Y.Z` release tag on origin, as "X.Y.Z"; None if none or origin unreachable.
+
+    READ-ONLY (`git ls-remote`, never fetch/push). Why this exists: release 3.12.0
+    was published from a branch, so tag v3.12.0 and its GitHub release exist while
+    origin main still says 3.11.1. A baseline read only from origin plugin.json
+    recomputed 3.12.0 and the publish died at the tag push ("tag exists"). Any
+    failure returns None so the caller falls back to the old plugin.json baseline.
+    """
+    try:
+        r = subprocess.run(
+            [exe("git"), "ls-remote", "--tags", "origin"],
+            capture_output=True, text=True, cwd=str(plugin_root),
+            check=False, timeout=30, env=_readonly_git_env(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    best: tuple[int, int, int] | None = None
+    for line in (r.stdout or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) != 2:
+            continue
+        m = _RELEASE_TAG_REF_RE.match(parts[1].strip())
+        if not m:
+            continue
+        ver = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        if best is None or ver > best:
+            best = ver
+    if best is None:
+        return None
+    return f"{best[0]}.{best[1]}.{best[2]}"
+
+
+def _version_baseline(plugin_root: Path) -> tuple[str | None, str]:
+    """Bump baseline = the HIGHER of origin plugin.json and the highest release tag on origin.
+
+    Returns (version, source label). When origin main is up to date the two agree
+    and plugin.json wins the tie, so behaviour is unchanged; the tag only wins when
+    a release was published without reaching main. A tag lookup failure or an
+    unparseable plugin.json version keeps the old plugin.json-only baseline (fail open).
+    Called separately by main(), detect_bump_type and stage_bump: up to three read-only
+    `ls-remote` calls per publish (30 s timeout each), accepted to keep each caller unchanged.
+    """
+    remote = _read_remote_version(plugin_root)
+    tag = _highest_remote_release_tag(plugin_root)
+    if tag is None:
+        return remote, "origin plugin.json"
+    if remote is None:
+        return tag, f"release tag v{tag} on origin (origin plugin.json unreadable)"
+    remote_parsed = parse_semver(remote)
+    tag_parsed = parse_semver(tag)
+    if remote_parsed is None or tag_parsed is None or remote_parsed >= tag_parsed:
+        return remote, "origin plugin.json"
+    return tag, f"release tag v{tag} on origin (origin plugin.json is at {remote})"
+
 
 
 
@@ -2600,12 +2663,16 @@ def stage_bump(root: Path, new_ver: str, dry_run: bool) -> None:
     """
     cprint(f"\n{BOLD}[7/11] Bumping version...{NC}")
     current = get_current_version(root)
-    remote = _read_remote_version(root)
+    # Same baseline as main() (it may be a release tag ahead of origin main). Local
+    # matching EITHER origin plugin.json OR that baseline is a known state: refusing
+    # local == origin main (3.11.1) when a tag (v3.12.0) won would block the release.
+    remote, _remote_src = _version_baseline(root)
+    remote_pj = _read_remote_version(root)
     if remote and current and current == new_ver:
         cprint(f"  {YELLOW}Local plugin.json is already at {new_ver} (remote at {remote}) — "
                f"skipping bump (interrupted-publish recovery).{NC}")
         return
-    if remote and current and current != remote and current != new_ver:
+    if remote and current and current not in (remote, remote_pj, new_ver):
         cprint(f"  {RED}REFUSED: local plugin.json is at {current} but remote is at "
                f"{remote} and target is {new_ver}. Refuse to guess what state this is.{NC}")
         cprint(f"  {RED}Manual intervention required: align local with remote, then re-run.{NC}")
@@ -2680,7 +2747,7 @@ def detect_bump_type(root: Path) -> str:
     if cliff_bin is None:
         cprint(f"{YELLOW}git-cliff not installed — auto-bump falls back to 'patch'.{NC}")
         return "patch"
-    current = _read_remote_version(root) or get_current_version(root)
+    current = _version_baseline(root)[0] or get_current_version(root)
     if not current:
         cprint(f"{YELLOW}Cannot read current version for auto-bump — falling back to 'patch'.{NC}")
         return "patch"
@@ -3878,7 +3945,8 @@ def main() -> int:
         if not local:
             cprint(f"{RED}Cannot read version from .claude-plugin/plugin.json{NC}")
             return 1
-        remote = _read_remote_version(root)
+        # Baseline = higher of origin plugin.json and the highest vX.Y.Z tag on origin.
+        remote, remote_src = _version_baseline(root)
         baseline = remote or local
 
         if args.bump is None:
@@ -3893,9 +3961,11 @@ def main() -> int:
             cprint(f"{RED}Cannot parse baseline version: {baseline}{NC}")
             return 1
 
-        if remote and local != remote:
-            cprint(f"{YELLOW}Local plugin.json is at {local} but origin is at {remote} — "
-                   f"using remote as bump baseline (interrupted-publish recovery).{NC}")
+        if remote and (local != remote or remote_src != "origin plugin.json"):
+            # Name the winning source: a tag-won baseline (release published without
+            # reaching main) must be visible, not silently different from origin main.
+            cprint(f"{YELLOW}Bump baseline {remote} comes from {remote_src}; local plugin.json is at "
+                   f"{local} (interrupted-publish / off-main release recovery).{NC}")
         current = baseline
 
         cprint(f"\n{BOLD}Publish pipeline: {current} -> {new_ver}{NC}")
