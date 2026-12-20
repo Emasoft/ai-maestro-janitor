@@ -526,6 +526,7 @@ def attempt_auto_update(log_writer: Callable[[str], None],
 def do_auto_update_if_needed(plugin_root: Path,
                              log_writer: Callable[[str], None],
                              update_log_path: Path | None = None,
+                             on_attempt_failed: Callable[[str], None] | None = None,
                              ) -> tuple[bool, str, str]:
     """Run the cache-vs-GitHub check + auto-update in one go.
 
@@ -545,6 +546,12 @@ def do_auto_update_if_needed(plugin_root: Path,
 
     Designed for the daemon: it's safe to call every cadence, silent
     when nothing's behind, conservative on every failure mode.
+
+    `on_attempt_failed(reason)` fires ONLY when an update was ATTEMPTED and did
+    not advance (CLI failure, or success reported with no registry/cache move).
+    It never fires on "nothing behind" or "published unresolved". WHY
+    (TRDD-2L6723F2): the (False, ...) return cannot tell those apart, so the
+    daemon counted 262 no-advance runs as successes and never backed off.
     """
     # NOT `plugin_root.parent`: under the staged DATA closure that parent holds
     # no version dirs and this function early-returns forever (TRDD-ZM5LZ24Y).
@@ -574,6 +581,8 @@ def do_auto_update_if_needed(plugin_root: Path,
         return (False, latest_installed, latest_published)
 
     if not attempt_auto_update(log_writer, update_log_path):
+        if on_attempt_failed is not None:
+            on_attempt_failed("auto-update attempt failed (refresh or plugin update)")
         return (False, latest_installed, latest_published)
 
     # Re-check that something really advanced; if not, treat as failure (the `claude` CLI
@@ -586,13 +595,35 @@ def do_auto_update_if_needed(plugin_root: Path,
         user_before=user_before, user_after=user_after,
         cache_before=latest_installed, cache_after=new_latest,
     ):
-        log_writer(
+        msg = (
             "auto-update reported success but the user-scope registry and the cache "
-            "version did not advance — treating as failure",
+            "version did not advance — treating as failure"
         )
+        log_writer(msg)
+        if on_attempt_failed is not None:
+            on_attempt_failed(msg)
         return (False, latest_installed, latest_published)
     # Returned version stays the highest CACHE dir: the C3 pin path needs a real directory.
     return (True, new_latest, latest_published)
+
+
+def raise_if_attempt_failed(reasons: list[str]) -> None:
+    """Raise RuntimeError when `do_auto_update_if_needed` reported a failed attempt.
+
+    WHY (TRDD-2L6723F2): the daemon Task counts a run as failed only when its fn
+    raises; a failed attempt must raise so failcount grows and backoff engages."""
+    if reasons:
+        raise RuntimeError(f"version-update attempt did not advance: {reasons[-1]}")
+
+
+def forced_run_blocked_by_backoff(failcount: int, until_due: int) -> bool:
+    """True when a request-flag forced run must be skipped (TRDD-2L6723F2).
+
+    A session detector re-raises the request flag every ~5 min while the cache is
+    behind; forcing a run past the cadence each time defeats the failcount backoff.
+    With a failure streak (`failcount > 0`) the run waits until the Task itself is
+    due; with no streak the forced run proceeds as before."""
+    return failcount > 0 and until_due > 0
 
 
 # ---------------------------------------------------------------------------
