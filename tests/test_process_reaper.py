@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import signal
 from collections.abc import Sequence
+from pathlib import Path
 
 import process_reaper as pr
 import pytest
@@ -337,10 +338,35 @@ def entry(**over: object) -> dict[str, object]:
     return base
 
 
-def test_an_old_idle_janitor_bg_session_is_stopped() -> None:
+def test_an_old_blocked_janitor_bg_session_is_left_alone_without_the_opt_in() -> None:
     stops, skipped = pr.plan_bg_sessions([entry()], now_s=NOW, data_dir=DATA, max_age_s=3 * 3600)
+    assert stops == []
+    assert "parked ticket session left alone" in skipped[0] and pr.STOP_BLOCKED_OPTION in skipped[0]
+
+
+def test_an_old_blocked_janitor_bg_session_is_stopped_with_the_opt_in() -> None:
+    stops, skipped = pr.plan_bg_sessions([entry()], now_s=NOW, data_dir=DATA, max_age_s=3 * 3600, stop_blocked=True)
     assert [s.session_id for s in stops] == ["52162b16"] and skipped == []
     assert stops[0].age_s == NOW - 1797773704  # the younger of the two readings
+
+
+def test_an_old_idle_janitor_bg_session_in_no_blocked_state_is_stopped() -> None:
+    stops, _ = pr.plan_bg_sessions([entry(state="")], now_s=NOW, data_dir=DATA, max_age_s=3 * 3600)
+    assert [s.session_id for s in stops] == ["52162b16"]
+
+
+def test_roots_for_finds_every_installed_version_from_the_staged_copy(tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    versions = cache / "ai-maestro-plugins" / "ai-maestro-janitor"
+    (versions / "3.13.1").mkdir(parents=True)
+    (cache / "other-mkt" / "something-else").mkdir(parents=True)
+    staged = tmp_path / "data" / "ai-maestro-janitor-ai-maestro-plugins"  # the daemon imports from here
+    roots, parents = pr.roots_for(staged, [staged], cache)
+    assert str(staged) in roots
+    assert parents == [str(versions)]
+    dispatch = f"uv run --script --quiet {versions}/3.13.1/scripts/dispatch.py"
+    assert pr.kind_of(dispatch, roots, parents) == ("dispatch", "scripts/dispatch.py")
+    assert pr.roots_for(staged, [], tmp_path / "missing")[1] == []
 
 
 @pytest.mark.parametrize(
@@ -360,7 +386,7 @@ def test_bg_sessions_left_alone_with_a_reason(over: dict[str, object], why: str)
 
 @pytest.mark.parametrize(
     "over",
-    [{"state": "done"}, {"kind": "interactive"}, {"name": "reminzer-4e"}, {"name": "janitor-probe-jm2"}, {"startedAt": str((NOW - 600) * 1000)}],
+    [{"state": "done"}, {"kind": "interactive"}, {"name": "reminzer-4e"}, {"name": "janitor-probe-jm2"}, {"startedAt": str((NOW - 600) * 1000), "state": ""}],
     ids=["finished", "interactive", "foreign-name", "not-a-job-name", "young"],
 )
 def test_bg_sessions_never_planned(over: dict[str, object]) -> None:
@@ -418,6 +444,8 @@ def test_run_once_dry_run_logs_and_never_signals(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(pr, "_LAST_REPORT", [""])
     emitted: list[str] = []
     out = pr.run_once(log=emitted.append)
-    assert out.would == 2 and out.termed == out.killed == out.stopped_sessions == 0
+    assert out.would == 1 and out.termed == out.killed == out.stopped_sessions == 0
     assert any(m.startswith("would end detector") for m in emitted)
-    assert any(m.startswith("would stop bg session janitor-T-0R4PS5KD") for m in emitted)
+    # The fixture session is `blocked`: without the owner opt-in it is reported, never stopped.
+    assert any("janitor-T-0R4PS5KD" in m and "parked ticket session left alone" in m for m in emitted)
+    assert not any(m.startswith("would stop bg session") for m in emitted)

@@ -592,7 +592,7 @@ def test_on_stop_starts_the_worker_for_the_project_repo(repo: Repo, monkeypatch:
     out = ac.on_stop(_payload(background_tasks=[{"type": "monitor", "id": "m1"}, {"type": "shell", "command": "tail -f x.log"}]), spawn=spawned)
     assert out.status == "launched"
     argv = spawned.calls[0]
-    assert argv[argv.index("run") - 1] == str(ac.CLI_PATH)
+    assert argv[argv.index(str(ac.CLI_PATH)) + 1] == "run"
     assert argv[argv.index("--root") + 1] == str(repo.root)
     assert argv[argv.index("--session") + 1] == "S1"
 

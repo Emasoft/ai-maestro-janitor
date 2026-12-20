@@ -110,6 +110,9 @@ GLOBAL_CHORES: dict[str, tuple[str, int]] = {
     "memory-guard": ("CLAUDE_PLUGIN_OPTION_DAEMON_MEMORY_GUARD_INTERVAL", 120),
     "runaway-guard": ("CLAUDE_PLUGIN_OPTION_DAEMON_RUNAWAY_GUARD_INTERVAL", 60),
     "cache-prune": ("CLAUDE_PLUGIN_OPTION_DAEMON_CACHE_PRUNE_INTERVAL", 21600),
+    # TRDD-5CL130XL. UNABSORBED: the ai-maestro server has no process reaper, so absorbing it
+    # would leave stale janitor processes unreaped on a server host.
+    "process-reaper": ("CLAUDE_PLUGIN_OPTION_DAEMON_PROCESS_REAPER_INTERVAL", 600),
     "rules-cleanup": ("CLAUDE_PLUGIN_OPTION_DAEMON_RULES_CLEANUP_INTERVAL", 3600),
     "github-config-audit": ("CLAUDE_PLUGIN_OPTION_DAEMON_GITHUB_CONFIG_AUDIT_INTERVAL", 21600),
     "session-liveness": ("CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_LIVENESS_INTERVAL", 120),
