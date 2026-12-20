@@ -14,13 +14,16 @@ WHAT IT ENDS, and nothing else:
     its whole subtree, deepest first.
   * A JANITOR BACKGROUND TICKET SESSION (`claude --bg`, named `janitor-<job id>`, working under
     the janitor data dir) older than the launcher's own slot limit and not busy. It is stopped
-    with `claude stop <id>`, which keeps its conversation and its worktree; the transient
-    `claude daemon` that hosted it exits by itself once no session runs. No claude process is
-    ever signalled.
+    with `claude stop <id>`, which keeps its conversation and its worktree. A session in state
+    `blocked` (parked) is stopped only with the owner opt-in STOP_BLOCKED_OPTION (TRDD-JM1U649N).
+    `claude daemon --help` says the transient daemon that hosted it exits once no client is
+    connected and no background session runs; that exit was NOT observed on this host. No claude
+    process is ever signalled.
 
 ZOMBIES (stat Z) are never signalled: a defunct process is already dead and only its parent can
 reap it. One whose parent is a target goes when the parent goes (launchd adopts and reaps it);
-every other one is only reported, because its parent is a live session or a system process.
+every other one is ONLY REPORTED: its parent is a live claude session, another tool or a system
+process, none of which the reaper may signal, so it is never cleared by this module.
 
 SAFETY, each pinned by tests/test_process_reaper.py:
   1. Own uid only; never pid 0/1, this process, its ancestors, the canonical daemon or its
@@ -57,6 +60,9 @@ import runaway_guard
 from exe_path import exe
 
 MODE_OPTION = "CLAUDE_PLUGIN_OPTION_PROCESS_REAPER_MODE"
+# Owner opt-in to also stop janitor bg sessions in state `blocked` (parked; TRDD-JM1U649N says an
+# over-age janitor session "is never killed"). Off by default.
+STOP_BLOCKED_OPTION = "CLAUDE_PLUGIN_OPTION_PROCESS_REAPER_STOP_BLOCKED_SESSIONS"
 MODES = ("off", "dry-run", "on")
 # Dry-run by default: a new machine-wide kill path first shows what it WOULD end, in the daemon
 # log, before anyone arms it (same posture as fleet-stop and runaway-guard, which ship inert).
@@ -412,9 +418,19 @@ def plan_processes(
 
 
 def plan_bg_sessions(
-    entries: Iterable[object], *, now_s: int, data_dir: str, max_age_s: int = BG_SESSION_MAX_AGE_S
+    entries: Iterable[object],
+    *,
+    now_s: int,
+    data_dir: str,
+    max_age_s: int = BG_SESSION_MAX_AGE_S,
+    stop_blocked: bool = False,
 ) -> tuple[list[BgStop], list[str]]:
-    """Janitor bg sessions (from `claude agents --json`) to stop, and why others were left alone."""
+    """Janitor bg sessions (from `claude agents --json`) to stop, and why others were left alone.
+
+    A session in state `blocked` is a PARKED ticket session: TRDD-JM1U649N rules that an over-age
+    janitor session "is never killed". It is stopped only when the owner opts in with
+    STOP_BLOCKED_OPTION; otherwise it is reported and left alone.
+    """
     stops: list[BgStop] = []
     skipped: list[str] = []
     max_age_s = max(AGE_FLOOR_S, max_age_s)
@@ -448,8 +464,12 @@ def plan_bg_sessions(
         if isinstance(started_ms, (int, str)) and str(started_ms).isdigit():
             ages.append(now_s - int(started_ms) // 1000)
         age = min(ages)  # the younger reading wins
-        if age >= max_age_s:
-            stops.append(BgStop(session_id, name, age, state, status))
+        if age < max_age_s:
+            continue
+        if state == "blocked" and not stop_blocked:
+            skipped.append(f"{name} ({session_id}): blocked {age}s, parked ticket session left alone (TRDD-JM1U649N); stop it only with {STOP_BLOCKED_OPTION}=1")
+            continue
+        stops.append(BgStop(session_id, name, age, state, status))
     return stops, skipped
 
 
@@ -658,20 +678,40 @@ def stop_bg_session(session_id: str) -> tuple[bool, str]:
     return proc.returncode == 0, (proc.stdout or proc.stderr).strip()[:200]
 
 
-def janitor_roots() -> tuple[list[str], list[str]]:
-    """(roots, version parents): this install tree, every installed version, and the data dir."""
-    import launchd_keepalive  # noqa: PLC0415 - sibling, only needed on the live path
+def roots_for(plugin_root: Path, data_dirs: Iterable[Path], cache_root: Path) -> tuple[list[str], list[str]]:
+    """(roots, version parents) for kind_of. Pure apart from listing cache_root.
 
-    plugin_root = Path(__file__).parent.parent.parent
+    The daemon imports this module from its STAGED copy in the data dir, not from the installed
+    plugin, so `plugin_root` alone never names the cache tree that dispatch and the detectors run
+    from. Every `<cache_root>/<marketplace>/ai-maestro-janitor` folder is therefore a version
+    parent (each `<version>/` below it is an installed janitor tree, old versions included).
+    """
     roots: set[str] = set()
     parents: set[str] = set()
     for path in (plugin_root, plugin_root.resolve()):
         roots.add(str(path))
-        if path.parent.name == "ai-maestro-janitor":  # .../cache/<marketplace>/ai-maestro-janitor/<version>
+        if path.parent.name == "ai-maestro-janitor":
             parents.add(str(path.parent))
-    for data in (launchd_keepalive.data_dir(), *runaway_guard.janitor_own_paths()[1:]):
+    for data in data_dirs:
         roots.update({str(data), str(Path(data).resolve())})
+    try:
+        marketplaces = [m for m in cache_root.iterdir() if m.is_dir()]
+    except OSError:
+        marketplaces = []
+    for marketplace in marketplaces:
+        versions = marketplace / "ai-maestro-janitor"
+        if versions.is_dir():
+            parents.update({str(versions), str(versions.resolve())})
     return sorted(roots), sorted(parents)
+
+
+def janitor_roots() -> tuple[list[str], list[str]]:
+    """roots_for() on this machine: this tree, the data dir, and every installed janitor version."""
+    import launchd_keepalive  # noqa: PLC0415 - sibling, only needed on the live path
+
+    config = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    data_dirs = [launchd_keepalive.data_dir(), *runaway_guard.janitor_own_paths()[1:]]
+    return roots_for(Path(__file__).parent.parent.parent, data_dirs, config / "plugins" / "cache")
 
 
 # Lines that report a signal or a stop: logged on every pass, never deduplicated.
@@ -716,7 +756,12 @@ def run_once(*, log: Callable[[str], None] | None = None) -> Outcome:
             return Outcome()
         roots, parents = janitor_roots()
         plan = plan_processes(rows, uid=os.getuid(), self_pid=os.getpid(), daemon_pid=global_state.daemon_pid(), roots=roots, version_parents=parents)
-        stops, bg_skipped = plan_bg_sessions(list_agents() or [], now_s=int(time.time()), data_dir=str(launchd_keepalive.data_dir()))
+        stops, bg_skipped = plan_bg_sessions(
+            list_agents() or [],
+            now_s=int(time.time()),
+            data_dir=str(launchd_keepalive.data_dir()),
+            stop_blocked=state.is_truthy_env(STOP_BLOCKED_OPTION, False),
+        )
         lines: list[str] = []
         out = execute(plan, mode=mode, snapshot=lambda: snapshot_rows(snap), open_locks=open_lock_files, send_signal=os.kill, sleep=time.sleep, log=lines.append)
         for stop in stops:
