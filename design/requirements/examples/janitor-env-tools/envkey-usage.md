@@ -445,7 +445,7 @@ From the directory containing the downloaded or saved `envkey.sh`:
 ```bash
 mkdir -p "$HOME/.config/env-tools"
 cp ./envkey.sh "$HOME/.config/env-tools/envkey.sh"
-chmod 700 "$HOME/.config/env-tools/envkey.sh"
+chmod u=rwx,go= "$HOME/.config/env-tools/envkey.sh"
 ```
 
 ### Execute without declaring a function

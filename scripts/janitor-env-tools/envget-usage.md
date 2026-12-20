@@ -318,7 +318,7 @@ From the directory containing the downloaded or saved `envget.sh`:
 ```bash
 mkdir -p "$HOME/.config/env-tools"
 cp ./envget.sh "$HOME/.config/env-tools/envget.sh"
-chmod 700 "$HOME/.config/env-tools/envget.sh"
+chmod u=rwx,go= "$HOME/.config/env-tools/envget.sh"
 ```
 
 ### Execute it without loading a function
