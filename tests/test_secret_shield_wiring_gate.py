@@ -9,7 +9,7 @@ plugin.json declares none) until each blocker has shipped; it cannot stop someon
 The nudge mod (TRDD-GOLIQHY3) is meant to ship as a modules entry of its own, ./nudge/register.ts.
 A modules entry loads its file and everything that file imports, so the tests at the end of this
 file pin that closure: the nudge mod imports nothing from hooks/secret-shield and nothing outside
-hooks/nudge. This gate itself still refuses every modules value until the blockers ship.
+hooks/nudge. This gate lets exactly that one entry, ["./nudge/register.ts"], through while the blockers are open; every other modules value still waits for them.
 """
 
 from __future__ import annotations
@@ -38,6 +38,11 @@ WIRING_CARD = "2V7OAUPE"  # the card whose blocked-by the gate also reads
 NUDGE_DIR = _REPO / "hooks" / "nudge"
 NUDGE_ENTRY = NUDGE_DIR / "register.ts"
 
+# The one modules value allowed while the blockers are open: the idle-nudge mod alone. Exact list
+# equality, so an added entry, a reordered list, a string, or another spelling of the path all fall
+# back to the blocker gate.
+NUDGE_ONLY_MODULES = ["./nudge/register.ts"]
+
 # Columns a blocker can sit in without having shipped: each one must keep the mod unwired.
 # "completed" is left out of this list and of _SHIPPED below: it is done but not terminal
 # today, so trdd-drift never releases a card on it — see TRDD-OEEH2W28.
@@ -57,6 +62,10 @@ def _releases(column: str) -> bool:
 def wiring_refusal(hooks: dict[str, Any], columns: dict[str, str], blockers: Iterable[str]) -> str | None:
     """Why `hooks` may not load the secret-shield mod yet, or None when it may."""
     if "modules" not in hooks:
+        return None
+    # TRDD-GOLIQHY3: exactly the nudge entry loads no shield code (its import closure is pinned by
+    # test_nudge_import_closure_stays_inside_hooks_nudge), so it does not wait for the blockers.
+    if hooks["modules"] == NUDGE_ONLY_MODULES:
         return None
     # A blocker id absent from the board reads as column "": never assume a card shipped.
     pending = [f"TRDD-{uid} (column {columns.get(uid, '')!r})" for uid in blockers if not _releases(columns.get(uid, ""))]
@@ -159,6 +168,31 @@ def test_gate_allows_modules_once_both_ship(column: str) -> None:
 def test_gate_ignores_hooks_json_without_modules() -> None:
     """A hooks.json with no "modules" key loads no mod, so the blockers' columns do not matter."""
     assert wiring_refusal({"hooks": {}}, dict.fromkeys(BLOCKERS, "design"), BLOCKERS) is None
+
+
+@pytest.mark.parametrize("column", _NEVER_SHIPPED)
+def test_gate_allows_exactly_the_nudge_entry_while_blockers_are_open(column: str) -> None:
+    """TRDD-GOLIQHY3: the nudge-only entry loads no shield code, so open blockers do not hold it."""
+    assert wiring_refusal({"hooks": {}, "modules": ["./nudge/register.ts"]}, dict.fromkeys(BLOCKERS, column), BLOCKERS) is None
+
+
+@pytest.mark.parametrize(
+    "modules",
+    [
+        ["./nudge/register.ts", "./secret-shield/register.ts"],
+        ["./secret-shield/register.ts", "./nudge/register.ts"],
+        ["./secret-shield/register.ts"],
+        "./nudge/register.ts",
+        ["nudge/register.ts"],
+        ["./nudge/../secret-shield/register.ts"],
+        ["./index.ts"],
+        [],
+    ],
+    ids=["nudge-plus-shield", "shield-plus-nudge", "shield", "string", "no-dot-slash", "dotdot", "index", "empty"],
+)
+def test_gate_refuses_any_other_modules_value(modules: object) -> None:
+    """Anything but the exact nudge-only list still waits for the blockers."""
+    assert wiring_refusal({"hooks": {}, "modules": modules}, dict.fromkeys(BLOCKERS, "design"), BLOCKERS) is not None
 
 
 def test_gate_refuses_a_blocker_only_the_card_lists() -> None:
