@@ -96,6 +96,7 @@ _LOG_MAX_BYTES = 1_048_576
 _MAX_LISTED_FILES = 20
 _COMMIT_TIMEOUT_S = 900.0  # the repo hooks run: ubs and pytest stages can take minutes
 _SCAN_TIMEOUT_S = 330.0  # staged_secret_scan's own scanner limit is 300 s
+_QUIET_WAIT_CAP_S = 5.0  # the longest a run waits once for a just-written file to settle
 
 DEFAULTS: dict[str, Any] = {
     "enabled": True,  # owner order 2026-12-20: a commit at every turn
@@ -850,18 +851,28 @@ def _run(base: Path, *, now: float | None, scanner: list[str], directory: Path |
 
 
 def _commit(root: Path, git_dir: Path, settings: dict[str, Any], t: float, now: float | None, scanner: list[str], directory: Path | None) -> Outcome:
-    busy = _busy(root, git_dir, settings, t)
-    if busy:
-        return _skip(busy)
-    head = _out(_git(root, "rev-parse", "-q", "--verify", "HEAD"))
-    status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
-    if status.returncode != 0:
-        return _skip(f"git status failed: {_last_line(status.stderr)}")
-    entries = parse_porcelain(status.stdout)
-    unmerged = [path for xy, path, _ in entries if xy in _UNMERGED]
-    if unmerged:
-        return _skip(f"{len(unmerged)} unmerged path(s)")
-    adds, removes, held, excluded = _select(root, entries, settings, t)
+    head = ""
+    for attempt in range(2):
+        # Checked again after the quiet-window wait: a merge or rebase may have started meanwhile.
+        busy = _busy(root, git_dir, settings, t)
+        if busy:
+            return _skip(busy)
+        head = _out(_git(root, "rev-parse", "-q", "--verify", "HEAD"))
+        status = _git(root, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=all")
+        if status.returncode != 0:
+            return _skip(f"git status failed: {_last_line(status.stderr)}")
+        entries = parse_porcelain(status.stdout)
+        unmerged = [path for xy, path, _ in entries if xy in _UNMERGED]
+        if unmerged:
+            return _skip(f"{len(unmerged)} unmerged path(s)")
+        adds, removes, held, excluded = _select(root, entries, settings, t)
+        if attempt or now is not None or not any(" (modified " in h for h in held):
+            break
+        # The turn's LAST edit is often seconds old when the worker starts: wait the quiet window out
+        # once (at most _QUIET_WAIT_CAP_S) and look again, so that edit lands in THIS turn's checkpoint
+        # instead of the next one. A file still being written after the wait stays held back.
+        time.sleep(min(settings["quiet_window_s"], _QUIET_WAIT_CAP_S))
+        t = time.time()
     notes = []
     if held:
         notes.append(f"held back {len(held)}: {', '.join(held[:3])}")

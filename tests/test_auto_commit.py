@@ -394,6 +394,19 @@ def test_a_file_written_seconds_ago_is_held_back(repo: Repo, scanner: list[str])
     assert run(repo, scanner).status == "committed"
 
 
+def test_the_turns_last_edit_is_committed_in_the_same_run_at_the_default_window(repo: Repo, scanner: list[str]) -> None:
+    """No backdated mtime: a file written just before the run waits out the default 2 s window once
+    and lands in this checkpoint instead of the next turn's."""
+    ac.set_setting("quiet_window_s", None)
+    assert ac.settings_of(ac.read_store())["quiet_window_s"] == 2
+    repo.write("a.txt", "written right now\n")
+    started = time.monotonic()
+    out = run(repo, scanner)
+    assert out.status == "committed", out
+    assert set(out.files) == {"a.txt"}
+    assert time.monotonic() - started >= 1.0
+
+
 def test_a_new_file_over_the_size_cap_is_held_back(repo: Repo, scanner: list[str]) -> None:
     ac.set_setting("allow_new_globs", "*.bin")
     ac.set_setting("max_new_file_bytes", 10)
