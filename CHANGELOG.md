@@ -2,6 +2,27 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.13.1] — 2026-12-20
+
+### Bug Fixes
+
+- Fire the marketplace notify workflow on release tags (248a8f7)
+- **ci:** Notify the marketplace when a release tag is pushed (1d9bd36)
+- **publish:** Also fast-forward origin's default branch on release (53d2bc8)
+- **publish:** Fast-forward origin's default branch on release push (8f87444)
+- Add two words to the spelling list for the publish helper (TRDD-GOLIQHY3) (d12e124)
+
+### Documentation
+
+- Record the 3.13.0 release and the open items on the nudge mod card (TRDD-GOLIQHY3) (adf5f9e)
+
+### Features
+
+- **publish:** Verify the marketplace lists the new version (898aca3)
+
+### Testing
+
+- Cover marketplace delivery check for new plugin versions (0716163)
 ## [3.13.0] — 2026-12-20
 
 ### Bug Fixes
@@ -50,6 +71,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous Tasks
 
 - Bump version to 3.12.0 (87e1ca9)
+- Bump version to 3.13.0 (e36e92e)
 
 ### Refactor
 
