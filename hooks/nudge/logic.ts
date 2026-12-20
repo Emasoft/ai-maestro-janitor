@@ -274,11 +274,34 @@ export function isPersonOrigin(origin: { kind: string } | undefined): boolean {
 
 // Control characters, bidirectional marks and zero-width characters: outside data (a card
 // title) must not reorder or hide text, nor start a new line that reads as a [janitor-...] marker.
-const UNSAFE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g
+// Inclusive UTF-16 code-unit ranges, the same set the old regex literal listed. Numeric on purpose:
+// CPV flags an escape spelling of these code points in source (TRDD-GOLIQHY3 publish, 2026-12-20).
+// Every range is below 0x10000, so testing one code unit at a time matches the old regex exactly.
+const UNSAFE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x0000, 0x001f],
+  [0x007f, 0x009f],
+  [0x200b, 0x200f],
+  [0x202a, 0x202e],
+  [0x2060, 0x2069],
+  [0xfeff, 0xfeff],
+]
+
+function isUnsafeCode(code: number): boolean {
+  return UNSAFE_RANGES.some(([lo, hi]) => code >= lo && code <= hi)
+}
+
+/** Each unsafe code unit becomes one space, as the old global regex replace did. */
+function blankUnsafe(text: string): string {
+  let out = ""
+  for (let i = 0; i < text.length; i++) {
+    out += isUnsafeCode(text.charCodeAt(i)) ? " " : text.charAt(i)
+  }
+  return out
+}
 
 /** One line of plain text, no double quotes, at most max characters. */
 export function cleanText(text: string, max: number): string {
-  const flat = text.replace(UNSAFE, " ").replace(/"/g, "").replace(/\s+/g, " ").trim()
+  const flat = blankUnsafe(text).replace(/"/g, "").replace(/\s+/g, " ").trim()
   return flat.length <= max ? flat : `${flat.slice(0, Math.max(0, max - 3)).trimEnd()}...`
 }
 

@@ -363,7 +363,7 @@ The portable dot spelling also works:
 
 These are shell-startup settings, not machine-boot hooks. No reboot is required. Source the file once to use it now; the startup configuration loads it in future shells.
 
-### zsh: ~/.zshrc
+### zsh: interactive startup file
 
 Add this block to `~/.zshrc`:
 
@@ -377,7 +377,7 @@ If you have configured `ZDOTDIR`, use `$ZDOTDIR/.zshrc` instead of `~/.zshrc`.
 
 `.zshrc` is the appropriate place for a function you want in every interactive zsh. `.zprofile` is read by login shells only; putting the block there alone does not cover non-login interactive shells. You can use `.zprofile` when you specifically want login-shell-only loading.
 
-### Bash: ~/.bashrc and your login profile
+### Bash: interactive startup file and your login profile
 
 Add the same block to `~/.bashrc`:
 

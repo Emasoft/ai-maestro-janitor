@@ -18,8 +18,9 @@ Helper facts this file adapts to (read in dispatch.py, not assumed):
   unreadable card: both helpers skip it, so that card drops out of the counts.
 - `_board_workable_ids()` is an unordered set of dev/todo ids, not a ranking, so the
   ranking is defined here: `_RANK` column priority, then board order (oldest first).
-- `_board_nudge_lease_acquire(sd, now)` takes the session id from
-  `CLAUDE_CODE_SESSION_ID`, so `--session-id` is placed there before the call.
+- `_board_nudge_lease_acquire(sd, now, session_id=...)` takes the holder id as an explicit
+  argument (`--session-id`), and `--project-root` goes to `state.set_project_root_explicit`;
+  neither value is written to the process environment.
 """
 
 from __future__ import annotations
@@ -33,7 +34,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 _HERE = Path(__file__).resolve().parent
 
@@ -52,7 +53,8 @@ class _ArgError(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> Any:  # type: ignore[override]
+    # NoReturn, as in the argparse stub: it always raises, so no type-checker suppression is needed.
+    def error(self, message: str) -> NoReturn:
         raise _ArgError(message)
 
 
@@ -162,11 +164,16 @@ def _titles(uids: list[str], root: str) -> dict[str, str]:
     return out
 
 
-def _snapshot(sid: str) -> dict[str, Any]:
+def _snapshot(sid: str, root_flag: Path | None = None) -> dict[str, Any]:
     sys.path.insert(0, str(_HERE / "lib"))
     sys.path.insert(0, str(_HERE))
-    import dispatch  # noqa: PLC0415
     import state  # noqa: PLC0415
+
+    # The --project-root flag must win over an inherited CLAUDE_PROJECT_DIR. Recorded BEFORE
+    # dispatch is imported and before the first lru-cached project_root()/state_dir() call.
+    if root_flag is not None:
+        state.set_project_root_explicit(str(root_flag))
+    import dispatch  # noqa: PLC0415
     import trdd_common  # noqa: PLC0415
 
     root = state.project_root()
@@ -197,8 +204,8 @@ def _snapshot(sid: str) -> dict[str, Any]:
     sd.mkdir(parents=True, exist_ok=True)  # the lease fails OPEN when its dir is missing
     issues, source, age = _open_issues(sd, now)
 
-    os.environ["CLAUDE_CODE_SESSION_ID"] = sid  # the lease reads the holder id from here
-    held = dispatch._board_nudge_lease_acquire(sd, now)
+    # The holder id is passed explicitly; the process environment is never written.
+    held = dispatch._board_nudge_lease_acquire(sd, now, session_id=sid)
 
     sig_src = json.dumps(
         [sorted([uid, col] for _r, _p, uid, col in actionable), _git_head(root), issues]
@@ -227,14 +234,14 @@ def main(argv: list[str] | None = None) -> int:
         # Anything a helper prints goes to stderr: stdout carries exactly one JSON line.
         with contextlib.redirect_stdout(sys.stderr):
             ns = _parse(sys.argv[1:] if argv is None else argv)
+            root: Path | None = None
             if ns.project_root is not None:
                 root = Path(ns.project_root).expanduser().resolve()
                 if not root.is_dir():
                     raise NotADirectoryError(f"--project-root is not a directory: {root}")
-                # The flag wins over an inherited CLAUDE_PROJECT_DIR: state.project_root()
-                # prefers the env var and is lru-cached, so it is set before any import.
-                os.environ["CLAUDE_PROJECT_DIR"] = str(root)
-            out: dict[str, Any] = _snapshot(ns.session_id.strip())
+            # The flag wins over an inherited CLAUDE_PROJECT_DIR: _snapshot records it in state
+            # before the first lru-cached resolution. Nothing is written to the environment.
+            out: dict[str, Any] = _snapshot(ns.session_id.strip(), root)
     except BaseException as exc:  # noqa: BLE001 -- the contract is one JSON line, never a traceback
         out = {"error": f"{type(exc).__name__}: {exc}"}
     real_stdout.write(json.dumps(out, separators=(",", ":")) + "\n")

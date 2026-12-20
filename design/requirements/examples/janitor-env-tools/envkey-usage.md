@@ -489,7 +489,7 @@ envkey -f .env.local --force API_KEY MY_SERVICE_API_KEY
 
 These are shell-startup settings, not machine-boot hooks. No reboot is needed. Source the file once to use the function now; the configuration loads it in future shell sessions.
 
-### zsh: ~/.zshrc
+### zsh: interactive startup file
 
 Add this block to `~/.zshrc`:
 
@@ -501,7 +501,7 @@ fi
 
 If you have set `ZDOTDIR`, use `$ZDOTDIR/.zshrc` instead. `.zshrc` is read by interactive zsh sessions. `.zprofile` is read by login shells only; put the block there when you specifically want login-shell-only loading. [zsh startup-file reference](https://zsh.sourceforge.io/Doc/Release/Files.html)
 
-### Bash: ~/.bashrc and your login profile
+### Bash: interactive startup file and your login profile
 
 Add the same block to `~/.bashrc`:
 

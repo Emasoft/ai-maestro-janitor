@@ -95,6 +95,8 @@ DAEMON_ROTATION_ESC_FILE = "daemon-rotation-esc.ts"
 # identical to the old behaviour where the hook set the env var before the first
 # resolution).
 _PROJECT_DIR_OVERRIDE: Optional[str] = None
+# Set by set_project_root_explicit; the only value ranked above the env var.
+_PROJECT_ROOT_EXPLICIT: Optional[str] = None
 
 
 def set_project_dir_override(cwd: Optional[str]) -> None:

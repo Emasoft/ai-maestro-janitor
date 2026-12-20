@@ -3837,7 +3837,7 @@ _BOARD_NUDGE_LEASE_FILE = "keep-going-board-nudge-lease.json"
 _BOARD_NUDGE_LEASE_TTL_S = 2700
 
 
-def _board_nudge_lease_acquire(sd: Path, now: int) -> bool:
+def _board_nudge_lease_acquire(sd: Path, now: int, *, session_id: str | None = None) -> bool:
     """True iff THIS session may receive the zero-agent board nudge (TRDD-LH84WTL5).
 
     WHY: the board is per project root, so two sessions sharing a root both read the same
@@ -3855,7 +3855,12 @@ def _board_nudge_lease_acquire(sd: Path, now: int) -> bool:
     lease): the nudge is the night-survival pulse, and a duplicate is cheaper than silence.
     The read-decide-write runs under an exclusive flock so two simultaneous fires cannot both win.
     """
-    sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
+    # `session_id` is the holder id passed explicitly (nudge_snapshot.py passes its --session-id
+    # flag); None keeps the old read of the harness variable, so the keep-going caller is unchanged.
+    # WHY explicit: the snapshot CLI used to write the id into its own process environment first,
+    # which CPV blocks as environment poisoning (TRDD-GOLIQHY3 publish, 2026-12-20).
+    raw_sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "") if session_id is None else session_id
+    sid = raw_sid.strip()
     if not sid:
         return True
     lease_file = sd / _BOARD_NUDGE_LEASE_FILE
