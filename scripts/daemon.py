@@ -714,6 +714,7 @@ def task_version_update() -> None:
     outcome = "incomplete"
     new_latest, latest_published = "", ""
     updated = False
+    attempt_failures: list[str] = []
     try:
         if not state.is_truthy_env("CLAUDE_PLUGIN_OPTION_AUTO_UPDATE_ON_NEW_RELEASE", True):
             outcome = "disabled"
@@ -732,7 +733,7 @@ def task_version_update() -> None:
                 outcome = "deferred"
                 return
             updated, new_latest, latest_published = vu.do_auto_update_if_needed(
-                plugin_root, _log, update_log_path=None,
+                plugin_root, _log, update_log_path=None, on_attempt_failed=attempt_failures.append,
             )
         if updated:
             gs.set_reload_flag(f"janitor-self-update@{new_latest}")
@@ -798,6 +799,8 @@ def task_version_update() -> None:
                     f"  version-update: periodic re-pin certified last-good="
                     f"{newly_pinned} (C3 manifest-HMAC trust anchor refreshed)",
                 )
+        # TRDD-2L6723F2: an attempted update that did not advance must raise so failcount backs off.
+        vu.raise_if_attempt_failed(attempt_failures)
         # Last statement of the try body. WHY: a BaseException that is not an Exception
         # (SystemExit from the post-self-update SIGTERM, KeyboardInterrupt) skips the
         # except clause but still runs finally; it must never be logged as ok.
@@ -4596,17 +4599,21 @@ def _consume_version_update_request(tasks: list[Task]) -> bool:
     `task_version_update()` call) FORCES the run past the 6 h cadence yet keeps the
     normal bookkeeping: the last-run stamp resets the 6 h clock and the failcount/backoff
     supervision still applies. The detector only re-requests while genuinely behind, so on
-    a successful update the requests stop (self-terminating); a persistently-failing update
-    retries at most at the detector's ~5 min cadence (the flag is cleared here and only
-    re-set on the detector's next fire), never every loop. Returns True iff a request was
-    consumed. Called from the main loop AFTER the stop/pause/maintenance branches — a
-    stopped or idled daemon must never self-update."""
+    a successful update the requests stop (self-terminating); during a failure streak the
+    request is cleared but the run waits until the Task is due on its own backoff
+    (TRDD-2L6723F2): forcing it on every ~5 min re-raise looped 262 times on 2026-12-20.
+    Returns True iff a request was consumed. Called from the main loop AFTER the
+    stop/pause/maintenance branches — a stopped or idled daemon must never self-update."""
     if not gs.version_update_requested_present():
         return False
     gs.clear_version_update_request()
     for task in tasks:
         if task.name == "version-update":
-            task.run()
+            fails, due = task._failcount(), task.time_until_due()
+            if vu.forced_run_blocked_by_backoff(fails, due):  # TRDD-2L6723F2
+                _version_update_log(f"version-update: request cleared, run skipped (consecutive={fails}, due in {due}s)")
+            else:
+                task.run()
             break
     return True
 
