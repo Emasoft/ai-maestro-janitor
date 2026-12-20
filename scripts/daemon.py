@@ -4599,9 +4599,10 @@ def _consume_version_update_request(tasks: list[Task]) -> bool:
     `task_version_update()` call) FORCES the run past the 6 h cadence yet keeps the
     normal bookkeeping: the last-run stamp resets the 6 h clock and the failcount/backoff
     supervision still applies. The detector only re-requests while genuinely behind, so on
-    a successful update the requests stop (self-terminating); during a failure streak the
-    request is cleared but the run waits until the Task is due on its own backoff
-    (TRDD-2L6723F2): forcing it on every ~5 min re-raise looped 262 times on 2026-12-20.
+    a successful update the requests stop (self-terminating); from the 3rd consecutive
+    failure (vu.FORCED_RUN_BACKOFF_AFTER_FAILS) the request is cleared but the run waits
+    until the Task is due on its own backoff (TRDD-2L6723F2): forcing it on every ~5 min
+    re-raise looped 262 times on 2026-12-20.
     Returns True iff a request was consumed. Called from the main loop AFTER the
     stop/pause/maintenance branches — a stopped or idled daemon must never self-update."""
     if not gs.version_update_requested_present():
