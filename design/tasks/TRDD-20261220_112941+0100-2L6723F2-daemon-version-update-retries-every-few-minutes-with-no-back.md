@@ -4,7 +4,7 @@ title: Daemon version-update retries every few minutes with no backoff when the 
 column: todo
 status: tasked
 created: 2026-12-20T11:29:41+0100
-updated: 2026-12-20T11:29:41+0100
+updated: 2026-12-20T11:39:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,4 @@ Found 2026-12-20 in daemon-version-update.log: 237 or more consecutive 'auto-upd
 ## Approval log
 
 - 2026-12-20T11:29:41+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-20 agent note (main agent, not the owner's words): correction read after the card was written (scripts/daemon.py _consume_version_update_request, scripts/lib/version_update_lib.py do_auto_update_if_needed). The daemon DOES have failcount and backoff supervision in Task, so 'no backoff' in the body is wrong as worded. What is true: (1) do_auto_update_if_needed returns (False, ...) on a no-advance outcome instead of raising, so Task sees a normal run and failcount stays 0; (2) a session version-update detector re-raises the request flag about every 5 minutes while the cache is behind, and the consume path forces a run past the 6 h cadence; its docstring accepts that cadence as the bound for a persistently failing update, but nothing caps the streak. Fix target: count a no-advance outcome as a failure, or add a streak counter with a growing gap and one finding after N. Not verified: whether the gaps come from one detector or from several sessions raising the flag.
