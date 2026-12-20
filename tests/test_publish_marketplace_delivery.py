@@ -10,6 +10,7 @@ release; the fetch is monkeypatched here, the Layout A wiring is real files.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -97,6 +98,16 @@ def test_delivery_reports_fetch_failure(layout_a: Path, monkeypatch: pytest.Monk
     out = capsys.readouterr().out
     assert "MARKETPLACE NOT UPDATED" in out
     assert "could not be fetched" in out
+
+
+def test_delivery_survives_gh_timeout(layout_a: Path, monkeypatch: pytest.MonkeyPatch,
+                                       capsys: pytest.CaptureFixture[str]) -> None:
+    def fetch(owner: str, repo: str) -> dict | None:
+        raise subprocess.TimeoutExpired(cmd="gh", timeout=60)
+
+    monkeypatch.setattr(publish, "_fetch_remote_marketplace_json", fetch)
+    publish.stage_marketplace_delivery(layout_a, NEW, dry_run=False)
+    assert "could not be fetched" in capsys.readouterr().out
 
 
 def test_delivery_dry_run_does_not_fetch(layout_a: Path, monkeypatch: pytest.MonkeyPatch,

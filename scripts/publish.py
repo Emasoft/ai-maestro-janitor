@@ -3809,6 +3809,98 @@ def stage_install_smoke(root: Path, new_ver: str, dry_run: bool) -> None:
         sys.exit(1)
 
 
+# Poll cadence and budget of stage_marketplace_delivery. Module-level so a test
+# can set both to 0 and get exactly one fetch with no sleep.
+MARKETPLACE_DELIVERY_POLL_S = 15
+MARKETPLACE_DELIVERY_TIMEOUT_S = 180
+
+
+def _marketplace_version_for(data: dict | None, plugin_name: str) -> str | None:
+    """The `version` the marketplace manifest lists for `plugin_name`, else None.
+
+    None covers every way of not knowing: no manifest, no `plugins` list, no
+    entry by that name, or an entry without a string `version`.
+    """
+    if not isinstance(data, dict):
+        return None
+    plugins = data.get("plugins")
+    if not isinstance(plugins, list):
+        return None
+    for entry in plugins:
+        if isinstance(entry, dict) and entry.get("name") == plugin_name:
+            version = entry.get("version")
+            return version if isinstance(version, str) and version else None
+    return None
+
+
+def stage_marketplace_delivery(root: Path, new_ver: str, dry_run: bool) -> None:
+    """Prove the online marketplace now LISTS the new version (Layout A).
+
+    WHY: 3.12.0 and 3.13.0 were published while Emasoft/ai-maestro-plugins kept
+    listing the janitor at 3.11.1, so `claude plugin update` found nothing to
+    update and still reported success. stage_marketplace_registration only
+    proves the plugin is REGISTERED there; nothing proved the notify workflow
+    actually delivered the new version. This polls the remote manifest until
+    the entry carries `new_ver`.
+
+    Post-release like stage_install_smoke, so it reports loudly instead of
+    failing the run: the release is already public and an exit here could not
+    un-ship it. Cannot-check is reported SKIPPED with the reason, never a pass.
+    """
+    cprint(f"\n{BOLD}[post-release] Verifying the marketplace lists the new version...{NC}")
+    layout, details = _detect_layout(root)
+    if layout != "A":
+        cprint(f"  {YELLOW}SKIPPED - layout {layout!r} is not a standalone repo notifying a remote "
+               f"marketplace, so there is no remote listing to verify. Not a pass.{NC}")
+        return
+    owner, repo = details.get("mkt_owner"), details.get("mkt_repo")
+    if not (isinstance(owner, str) and owner and isinstance(repo, str) and repo):
+        cprint(f"  {YELLOW}SKIPPED - notify-marketplace.yml names no MARKETPLACE_OWNER/MARKETPLACE_REPO "
+               f"(owner={owner!r}, repo={repo!r}). Not a pass.{NC}")
+        return
+    plugin_name = _read_plugin_name(root)
+    if dry_run:
+        cprint(f"  {YELLOW}(dry-run) Would verify {owner}/{repo} lists {plugin_name} at {new_ver}.{NC}")
+        return
+    if shutil.which("gh") is None:
+        cprint(f"  {YELLOW}SKIPPED - the `gh` CLI is not on PATH, so {owner}/{repo} cannot be read. "
+               f"Not a pass.{NC}")
+        return
+    deadline = time.monotonic() + MARKETPLACE_DELIVERY_TIMEOUT_S
+    seen: str | None = None
+    fetched = False
+    # At least one fetch even with a 0 s budget; sleep never past the deadline.
+    while True:
+        # The helper catches neither a gh timeout nor an OSError; a post-release
+        # stage must only warn, so a raise here counts as an unfetched result.
+        try:
+            data = _fetch_remote_marketplace_json(owner, repo)
+        except (subprocess.SubprocessError, OSError):
+            data = None
+        if data is not None:
+            fetched = True
+            seen = _marketplace_version_for(data, plugin_name)
+        if seen == new_ver:
+            cprint(f"  {GREEN}{owner}/{repo} lists {plugin_name} at {new_ver}: "
+                   f"`claude plugin update` will deliver it.{NC}")
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(MARKETPLACE_DELIVERY_POLL_S, remaining))
+    listed = seen if seen is not None else (
+        "an unknown version (the manifest could not be fetched)" if not fetched
+        else "no version (no versioned entry for this plugin)")
+    cprint(f"  {RED}MARKETPLACE NOT UPDATED: {owner}/{repo} still lists {plugin_name} at {listed}, "
+           f"not {new_ver} (waited {MARKETPLACE_DELIVERY_TIMEOUT_S} s).{NC}")
+    cprint(f"  {RED}`claude plugin update {plugin_name}@<marketplace>` will report success without "
+           f"advancing to {new_ver}.{NC}")
+    cprint(f"  {RED}One-time repair (fires the marketplace receiver workflow):{NC}")
+    cprint(f"  {RED}  gh api repos/{owner}/{repo}/dispatches -f event_type=plugin-updated "
+           f"-f 'client_payload[plugin]={plugin_name}' -f 'client_payload[version]={new_ver}'{NC}")
+    cprint(f"  {RED}The release itself is public; this run is not failed for it.{NC}")
+
+
 # ── Canon version reporting (--canon-version) ────────────────────────────────
 #
 # This pipeline is a COPY of the CPV publish canon, so "which canon am I on?"
@@ -4011,6 +4103,12 @@ def main() -> int:
         # Same post-release contract: no static check catches an uninstallable
         # release, so the only proof is installing it (ai-maestro#62 R2).
         stage_install_smoke(root, new_ver, args.dry_run)
+
+        # The release can install and still never reach users: the notify
+        # workflow may not deliver it, leaving the online marketplace on the old
+        # version so `claude plugin update` finds nothing (3.12.0 and 3.13.0
+        # both stayed listed at 3.11.1). Prove the listing advanced.
+        stage_marketplace_delivery(root, new_ver, args.dry_run)
 
         cprint(f"\n{GREEN}{BOLD}Published {new_ver} successfully!{NC}")
         return 0
