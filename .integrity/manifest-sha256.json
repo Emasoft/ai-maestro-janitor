@@ -1,7 +1,7 @@
 {
   "files": {
     "CLAUDE.md": "6bf53c8d10c13dc726694876bc044e3b604cf57be162669d20771938a32efb79",
-    "README.md": "f8dd1ce3daae3f0a9e4ae859f4f453895874f6385c028796f76a6b1c2475c54c",
+    "README.md": "cbfaffb74235a48bdc70ded1da1a7450fd3816f4d7fdca584657d135d7b6479d",
     "commands/janitor-memory-user-add.md": "7d9d059612ceff14768651d7d8fd089121792d20cb3fb32263a836c2ee9af7b5",
     "commands/janitor-memory-user-search.md": "6132cbf652db6496beb69e5225ddcea1151931166db1c8505d5352b56084e245",
     "commands/janitor-memory-user-share.md": "b47f2a66da18ed76d4e39fe3329983b70f2aae635a38bbf67d91e9263c14af25",
@@ -22,6 +22,9 @@
     "skills/janitor-actions-up/SKILL.md": "1010955f79ef5b64946f3e01a0a4f5feae9f1412f8616bbc9cce7b1bc72728b3",
     "skills/janitor-arm/SKILL.md": "b1f708ee23b73a538f942b416d9a562f29efbd82ef982a8f17b2013af31d36c5",
     "skills/janitor-audit/SKILL.md": "97d7cceecaab6d7b22e8e96e463022ad3f0c17662bc3338d73af9a121df4aac0",
+    "skills/janitor-auto-commit-off/SKILL.md": "f3ded6423bd08eb02c791abb03b314c04b046bfc1f92702898feabb455d146c2",
+    "skills/janitor-auto-commit-on/SKILL.md": "c66115d6cc460c48a07f5b4a61f1bb29d72f2f61dee31c57a7a9322485831a81",
+    "skills/janitor-auto-commit-status/SKILL.md": "7f917567f5c86fe18b96154a56667a98adf23db401aca9108082323fad932e7b",
     "skills/janitor-auto-manage-oauth-both/SKILL.md": "a985b7534f7d6cf0972aa14421e901c47f0e0decd1014aee3fb9102d0643759d",
     "skills/janitor-auto-manage-oauth-off/SKILL.md": "af65a802b078e277cf06e368ce783b42f03ad5f250b7082c2a63f90c7656194e",
     "skills/janitor-auto-manage-oauth-on/SKILL.md": "11a89241ba4c3504e1d86bfa9a21e506fc4208f7ae885053addc995dae5afb68",

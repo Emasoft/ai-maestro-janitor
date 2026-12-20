@@ -2,6 +2,46 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.13.2] — 2026-12-20
+
+### Bug Fixes
+
+- **update:** Back off daemon when an update attempt does not advance (d0df137)
+- **daemon:** Back off failed self-update attempts that do not advance (c52064c)
+- **version-update:** Run forced update until 3 consecutive fails (469bc8e)
+- **auto-commit:** Initialize loop-assigned names before use (280ad51)
+
+### Documentation
+
+- Add TRDD-2L6723F2 (daemon update retry without backoff) and TRDD-O6ZCSAK6 (reload after self-update) (e38c371)
+- Correct the retry-loop cause on TRDD-2L6723F2 (ffd2a11)
+- **daemon:** The forced-run backoff starts at the 3rd failure (TRDD-2L6723F2) (97a49a0)
+- Record the update-backoff fix and its quarantine consequence on TRDD-2L6723F2 (207d1bc)
+- Mark the version-update quarantine gap as an open owner decision (TRDD-2L6723F2) (4a59707)
+- Record the owner order to convert janitor harness-command skills to mods (TRDD-O6ZCSAK6) (454f67c)
+- Record owner order for janitor to run all harness commands (fe71715)
+- Add TRDD-5CL130XL janitor mod that auto-kills duplicate janitor processes and zombies (1e836ac)
+- Add TRDD-NK0MF1P1 janitor turn-end auto-commit with the agent-callable switch (6a689cc)
+- Add the process reaper wiring and auto-commit tests (f709ac0)
+- Add TRDD-O6ZCSAK6 harness-command for janitor slash commands (33d1479)
+- Record the process-reaper defaults decision on TRDD-5CL130XL (3d21f6a)
+- Record the auto-commit agent result and open items on TRDD-NK0MF1P1 (d93c209)
+
+### Features
+
+- **harness-command:** Add run logic for slash commands (TRDD-O6ZCSAK6) (15d9e5b)
+- **janitor:** Add process reaper for stale janitor processes (03494dd)
+- **process-reaper:** Add opt-in stop for parked janitor bg sessions (a71054f)
+- **janitor:** Add auto-commit on, off and status switch (54c7c2b)
+- **auto-commit:** Wait out the quiet window once before checkpointing (4bb6654)
+
+### Miscellaneous Tasks
+
+- Add the new names and test words to the cspell list so the CI-parity gate passes (74bf417)
+
+### Testing
+
+- **harness-command:** Add tests for request parsing and command listing (9cde36e)
 ## [3.13.1] — 2026-12-20
 
 ### Bug Fixes
@@ -19,6 +59,10 @@ All notable changes to this project will be documented in this file.
 ### Features
 
 - **publish:** Verify the marketplace lists the new version (898aca3)
+
+### Miscellaneous Tasks
+
+- Bump version to 3.13.1 (3f4e78e)
 
 ### Testing
 
