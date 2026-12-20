@@ -2,7 +2,62 @@
 
 All notable changes to this project will be documented in this file.
 
-## [3.12.0] — 2026-12-19
+## [3.12.0] — 2026-12-20
+
+### Bug Fixes
+
+- Retry uv EINTR failures in hook-run.sh before failing open (0d0e1bb)
+- Fail open on uv EINTR only for UserPromptSubmit (a5a9e31)
+- Call sha256Hex synchronously and pass the session root to the CLI (3b4f99b)
+- Fall back to wall clock when the nudge clock read fails (4c964ba)
+- Add two words to the spelling list for the nudge mod (TRDD-GOLIQHY3) (e28cd7f)
+
+### Documentation
+
+- Record the owner directives of 2026-12-19 and the library session reports (TRDD-RYFF7ZZR, TRDD-2V7OAUPE) (a15e51d)
+- Record the janitor-side conditions on the issue 19 design draft (TRDD-RYFF7ZZR) (198aa70)
+- Card for the idle-nudge mod ordered on 2026-12-19 (TRDD-GOLIQHY3) (d17a477)
+- Cards for issues 449 and 453 (TRDD-SBA97UCG, TRDD-ZRGPY7TM) (915e19b)
+- Correct the issue 453 card, the proposed fix demonstrably loosens (TRDD-ZRGPY7TM) (563b791)
+- Record the mods expert answer and the build decisions for the idle-nudge mod (TRDD-GOLIQHY3) (c7157cb)
+- Final issue 453 worker findings and the gate-narrowing owner question (TRDD-ZRGPY7TM, TRDD-GOLIQHY3) (5248a73)
+- Record the relayed owner ruling on issue 19 and the held rc1 adoption (TRDD-RYFF7ZZR) (e869583)
+- Record the answers on library issues 16 and 17 and the open owner question (TRDD-RYFF7ZZR) (5140ccc)
+- Record the rc1 consumer check results, adoption stays held (TRDD-RYFF7ZZR) (461c3a8)
+- Record the u0026 recheck of the rc1 consumer checks (TRDD-RYFF7ZZR) (069f5a7)
+- Record the nudge mod build review nits (TRDD-GOLIQHY3) (82e9b42)
+- Record the open issue 16 shape questions (TRDD-RYFF7ZZR) (a65a1d8)
+- Record the open library issue 7 consumer question (TRDD-RYFF7ZZR) (9faf837)
+- Record the strict-validate finding for a modules key (TRDD-TEP6F3A3) (40321dd)
+- Record release and CI evidence for the shield hook test fix (TRDD-U10M95PQ) (0f109e9)
+- Record the owner go order for the nudge mod wiring (TRDD-GOLIQHY3) (8e0661c)
+- Write env tool install chmod in symbolic form (986f695)
+
+### Features
+
+- Board snapshot CLI for the idle-nudge mod (TRDD-GOLIQHY3) (7fa253c)
+- Add idle nudge hook that types continue for the janitor (TRDD-GOLI (7860a34)
+- Lease flag and new skip reasons for the idle-nudge mod (4af4824)
+- Skip board reads inside the fetch floor and back off on no progres (f9669ad)
+- Finish the idle-nudge mod floor, title cleaning and tests (TRDD-GOLIQHY3) (b158fa4)
+- Defer the keep-going nudge to the idle-nudge mod ledger (aa33353)
+- Load the idle-nudge mod from hooks.json (TRDD-GOLIQHY3) (04e21d1)
+- Add explicit project root for the nudge snapshot CLI (e5b8021)
+
+### Refactor
+
+- Make nudge sha256 synchronous and reword nudge text (6729a4c)
+- Pass the nudge session id explicitly, not via env (TRDD-GOLIQH (2c81aef)
+
+### Styling
+
+- Drop spaces after redirection operators in hook-run.sh (51bac71)
+
+### Testing
+
+- Parametrize the fake uv helper by event and stderr (412d56c)
+- Cover the idle-nudge engine with stubbed events and a mock clock (b296d60)
+## [3.12.0] — 2026-12-20
 
 ### Bug Fixes
 
@@ -318,6 +373,7 @@ All notable changes to this project will be documented in this file.
 - Bump version to 3.12.0 (bfb4384)
 - Add the atom id fragments CGFD and YYOJ to the cspell word list (081635e)
 - Bump version to 3.12.0 (8bfa537)
+- Bump version to 3.12.0 (de766f6)
 
 ### Refactor
 
