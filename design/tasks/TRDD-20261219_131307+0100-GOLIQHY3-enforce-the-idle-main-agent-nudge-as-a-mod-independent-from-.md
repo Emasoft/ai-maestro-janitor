@@ -4,7 +4,7 @@ title: Enforce the idle main agent nudge as a mod independent from the heartbeat
 column: todo
 status: tasked
 created: 2026-12-19T13:13:07+0100
-updated: 2026-12-20T06:58:15+0100
+updated: 2026-12-20T08:36:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -26,6 +26,7 @@ approval-datetime: 2026-12-19T13:13:07+0100
 - 2026-12-19T13:13:07+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-20 owner, verbatim: "you decide yourself on everything, go on and stop procrastinating! i need the updated version that nudges the agents!" - covers: narrowing the wiring gate test to the nudge mod only, hooks.json modules key, publish.py mod test entry, release via scripts/publish.py, local plugin update.
 2026-12-20 agent note (not the owner words): the fourth publish.py --minor run passed every gate (lint, mod suites incl. nudge 33, full tests, CPV strict 0/0/0/0, CI-parity preflight) and stopped at the push: tags v3.12.0 and ai-maestro-janitor--v3.12.0 already exist on origin (earlier 3.12.0 run, Release workflow failed) and point at an older commit, and the script refuses to move a published tag. A local bump commit 87e1ca9fd is unpushed. Open decision for the owner: delete both remote tags by hand and rerun --minor, or publish with --major. Not done: presence fix in scripts/hooks/on-prompt-submit.py (guard refused it), live probe of the mod, claude plugin validate after the modules key.
+2026-12-20 agent note (not the owner words): released as v3.13.0 (GitHub release Latest; Release and memgrep binaries workflows succeeded). It carries the nudge mod wiring (hooks.json modules key, gate test narrowed to the nudge-only list), the CPV fixes, and a publish.py baseline fix (baseline = higher of origin plugin.json and highest vX.Y.Z tag; commit e299f34a8) because 3.12.0 was already published from a branch. Installed plugin NOT updated: the guard refused claude plugin update (p(allow) 0.00); the owner can run it with the ! prefix. Still open: presence fix in scripts/hooks/on-prompt-submit.py (guard refused it twice, text in reports_dev/mods-forge-agent/refused-edits-for-main-agent.md part C), live probe of the mod (never run live), claude plugin validate after the modules key (121 TS warnings measured on a stale register.ts), jev-auto-allow issues for the plugin update refusal and the worker rm refusal, worker scratch in reports_dev/sonnet-worker, cspell and changelog regenerated after preflight not pre-checked.
 
 ## Owner order
 
