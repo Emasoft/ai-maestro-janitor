@@ -17,7 +17,7 @@ on:
     # main, so a branches-only trigger never fired on a release and the
     # marketplace stayed on an old version. Fire on the plain release tag too.
     # 'v[0-9]*' matches v3.13.0 but not the second tag ai-maestro-janitor--v3.13.0
-    # (one dispatch per release). GitHub does not evaluate paths: for tag pushes.
+    # (one dispatch per release). Per GitHub docs, paths: is not evaluated for tag pushes.
     tags: ['v[0-9]*']
     paths:
       # Kept equal to the CPV canonical trigger set. `commands/**` and
