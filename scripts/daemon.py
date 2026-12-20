@@ -87,6 +87,7 @@ import memory_guard as mg  # noqa: E402  # Tier-1 OOM guard (TRDD-7100178d Pilla
 import notify  # noqa: E402  # human-notification channel — daemon-only (TRDD-4649ZLE0)
 import pane_actuate  # noqa: E402  # THE actuator: read the pane → policy table → type → verify (TRDD-N954KWUC)
 import pane_state  # noqa: E402  # one screen-state reader for a Claude Code pane (TRDD-N954KWUC)
+import process_reaper  # noqa: E402  # stale janitor processes + zombie report (TRDD-5CL130XL)
 import recovery_audit as ra  # noqa: E402  # F3 recovery audit log (TRDD-F3AUDLOG) — fail-open side-channel
 import rules_installer as ri  # noqa: E402  # post-uninstall orphaned-rule cleanup (TRDD-H9IBY95W)
 import session_liveness as sl  # noqa: E402  # diagnosis→recovery mapping (TRDD-324223a6)
@@ -292,6 +293,11 @@ _REPIN_DECLINE_TICKET_AFTER = 3
 # case (no marker, no work), and the marker only ever exists after a real rate limit.
 _INTERVAL_OAUTH_RECOVERY = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_OAUTH_RECOVERY_INTERVAL", 120
+)
+# 10 min — the process reaper (TRDD-5CL130XL). Its own age gates start at 300 s, so a finer
+# beat would only re-read the same table; DRY-RUN until CLAUDE_PLUGIN_OPTION_PROCESS_REAPER_MODE=on.
+_INTERVAL_PROCESS_REAPER = _env_interval(
+    "CLAUDE_PLUGIN_OPTION_DAEMON_PROCESS_REAPER_INTERVAL", 600
 )
 # How long to let the hook's own detached child finish before the daemon does the work
 # itself. Long enough that the healthy path is not duplicated, short enough that a dead
@@ -1420,6 +1426,16 @@ def task_runaway_guard() -> None:
         )
     except Exception:  # noqa: BLE001 - a ledger failure must never break the daemon
         state.log_line("daemon", "runaway-guard: could not record the kill in the ledger")
+
+
+def task_process_reaper() -> None:
+    """End stale janitor script processes and report zombies (TRDD-5CL130XL, owner order 2026-12-20).
+
+    All decisions and guards live in lib/process_reaper.py (pure planner + guarded executor).
+    DRY-RUN by default: it logs what it would end until CLAUDE_PLUGIN_OPTION_PROCESS_REAPER_MODE=on;
+    the machine-wide kill switch forces it off. Never raises (run_once logs any fault).
+    """
+    process_reaper.run_once()
 
 
 def _plugins_cache_root() -> Path:
@@ -3858,6 +3874,10 @@ def _build_tasks() -> list[Task]:
         Task("runaway-guard", _INTERVAL_RUNAWAY_GUARD, task_runaway_guard,
              pressure_exempt=True),
         Task("cache-prune", _INTERVAL_CACHE_PRUNE, task_cache_prune),
+        # Ends stale janitor script processes and reports zombies (TRDD-5CL130XL). Not background:
+        # one ps, one lsof and one `claude agents --json`; at most ~20 s of sleeps when it acts.
+        # Gated by the pressure rule like any cleanup: it is not the pressure-relief path.
+        Task("process-reaper", _INTERVAL_PROCESS_REAPER, task_process_reaper),
         Task("rules-cleanup", _INTERVAL_RULES_CLEANUP, task_rules_cleanup),
         Task("github-config-audit", _INTERVAL_GITHUB_CONFIG_AUDIT, task_github_config_audit,
              background=True),
