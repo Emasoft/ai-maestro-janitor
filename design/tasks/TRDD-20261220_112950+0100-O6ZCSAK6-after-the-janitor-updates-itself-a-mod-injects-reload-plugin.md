@@ -1,0 +1,28 @@
+---
+trdd-id: O6ZCSAK6
+title: After the janitor updates itself, a mod injects /reload-plugins --force into every session
+column: todo
+status: tasked
+created: 2026-12-20T11:29:50+0100
+updated: 2026-12-20T11:29:50+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: feature
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-20T11:29:50+0100
+---
+
+# After the janitor updates itself, a mod injects /reload-plugins --force into every session
+
+Owner order 2026-12-20 (verbatim): be sure that you have added the functionality to auto update the janitor plugin followed by the /reload-plugins --force command injected by the mod. State read 2026-12-20: the daemon update path exists (version_update_lib, daemon-version-update.log) and the heartbeat emits a janitor-reload marker whose skill types the reload through scripts/reload_trigger.py; the guard refused that script twice (p 0.35, p 0.33) and the owner had to type the reload himself. The nudge mod (hooks/nudge, card GOLIQHY3) already submits prompts as the user, so the open question is whether a mod can run the built-in slash command reload-plugins, or only submit text. Steps: 1 read the mods API docs for a slash-command or reload call; 2 if absent, prove whether prompt.submit with the literal text works for a built-in command in a live session; 3 add a reload-after-update module that fires once per new installed version per session, idle only, never mid-turn, with a kill switch; 4 live probe. Not verified: that any of this works; nothing was run.
+
+## Approval log
+
+- 2026-12-20T11:29:50+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
