@@ -3,8 +3,9 @@
 Releases 3.12.0 and 3.13.0 were pushed from release/janitor-next with
 `git push --atomic origin HEAD <tags>`: HEAD updated only that branch, origin
 main stayed on plugin.json 3.11.1, and the marketplace (which installs from the
-default branch) never saw them. `_default_branch_fast_forward_ref` returns the
-extra `HEAD:refs/heads/<default>` refspec ONLY for a pure fast-forward, and
+default branch) never saw them. `publish_default_branch.fast_forward_ref`
+(scripts/lib; moved out of publish.py to keep ubs under its step limit) returns
+the extra `HEAD:refs/heads/<default>` refspec ONLY for a pure fast-forward, and
 None (old behaviour) for every other case.
 
 REAL git repositories (a working repo plus a bare origin), as in
@@ -24,6 +25,7 @@ from exe_path import exe
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 
 import publish  # noqa: E402
+import publish_default_branch as dbff  # noqa: E402
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -64,7 +66,7 @@ def repo(tmp_path: Path) -> Path:
 def test_fast_forwardable_returns_ref_and_the_push_advances_main(repo: Path) -> None:
     # No refs/remotes/origin/HEAD here (only a clone sets it): the `main`
     # fallback is taken because ls-remote proves origin has main.
-    ref = publish._default_branch_fast_forward_ref(repo)
+    ref = dbff.fast_forward_ref(repo)
     assert ref == "HEAD:refs/heads/main"
     head = _git(repo, "rev-parse", "HEAD")
     _git(repo, "push", "-q", "--atomic", "origin", "HEAD", ref)
@@ -76,18 +78,18 @@ def test_default_resolved_from_origin_head(repo: Path) -> None:
     _git(repo, "push", "-q", "origin", "main:trunk")
     _git(repo, "fetch", "-q", "origin")
     _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-    assert publish._default_branch_fast_forward_ref(repo) == "HEAD:refs/heads/trunk"
+    assert dbff.fast_forward_ref(repo) == "HEAD:refs/heads/trunk"
 
 
 def test_current_branch_is_default_returns_none(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _git(repo, "checkout", "-q", "main")
-    assert publish._default_branch_fast_forward_ref(repo) is None
+    assert dbff.fast_forward_ref(repo) is None
     assert "is the default branch" in capsys.readouterr().out
 
 
 def test_detached_head_returns_none(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _git(repo, "checkout", "-q", "--detach")
-    assert publish._default_branch_fast_forward_ref(repo) is None
+    assert dbff.fast_forward_ref(repo) is None
     assert "detached" in capsys.readouterr().out
 
 
@@ -97,7 +99,7 @@ def test_diverged_returns_none(repo: Path, capsys: pytest.CaptureFixture[str]) -
     _commit(repo, "main-only.txt")
     _git(repo, "push", "-q", "origin", "main")
     _git(repo, "checkout", "-q", "release")
-    assert publish._default_branch_fast_forward_ref(repo) is None
+    assert dbff.fast_forward_ref(repo) is None
     assert "not an ancestor" in capsys.readouterr().out
 
 
@@ -106,14 +108,14 @@ def test_fetch_failure_returns_none(repo: Path, capsys: pytest.CaptureFixture[st
     _git(repo, "fetch", "-q", "origin")
     _git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     _git(repo, "remote", "set-url", "origin", str(repo.parent / "does-not-exist.git"))
-    assert publish._default_branch_fast_forward_ref(repo) is None
+    assert dbff.fast_forward_ref(repo) is None
     assert "fetch" in capsys.readouterr().out
 
 
 def test_unresolvable_default_returns_none(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # No origin/HEAD and ls-remote cannot reach origin: never guess `main`.
     _git(repo, "remote", "set-url", "origin", str(repo.parent / "does-not-exist.git"))
-    assert publish._default_branch_fast_forward_ref(repo) is None
+    assert dbff.fast_forward_ref(repo) is None
     assert "cannot be resolved" in capsys.readouterr().out
 
 
@@ -121,8 +123,8 @@ def test_exception_returns_none(repo: Path, monkeypatch: pytest.MonkeyPatch) -> 
     def _boom(*_a: object, **_k: object) -> None:
         raise OSError("git vanished")
 
-    monkeypatch.setattr(publish.subprocess, "run", _boom)
-    assert publish._default_branch_fast_forward_ref(repo) is None
+    monkeypatch.setattr(dbff.subprocess, "run", _boom)
+    assert dbff.fast_forward_ref(repo) is None
 
 
 def test_no_fetch_leaves_tracking_ref_untouched(repo: Path) -> None:
@@ -131,7 +133,7 @@ def test_no_fetch_leaves_tracking_ref_untouched(repo: Path) -> None:
     before = _git(repo, "rev-parse", "refs/remotes/origin/main")
     _git(repo, "push", "-q", "origin", "release:main")
     _git(repo, "update-ref", "refs/remotes/origin/main", before)
-    assert publish._default_branch_fast_forward_ref(repo, fetch=False) == "HEAD:refs/heads/main"
+    assert dbff.fast_forward_ref(repo, fetch=False) == "HEAD:refs/heads/main"
     assert _git(repo, "rev-parse", "refs/remotes/origin/main") == before
 
 
@@ -146,7 +148,7 @@ def test_dry_run_lists_the_default_branch_ref(
         calls.append(fetch)
         return "HEAD:refs/heads/main"
 
-    monkeypatch.setattr(publish, "_default_branch_fast_forward_ref", _ff)
+    monkeypatch.setattr(dbff, "fast_forward_ref", _ff)
     monkeypatch.setattr(publish, "_dependency_tag_name", lambda _r, v: f"demo--v{v}")
     monkeypatch.setattr(publish, "_head_commit_message", lambda _r: "chore: bump version to 1.0.0")
     monkeypatch.setattr(publish, "_git_porcelain_clean", lambda _r: True)

@@ -2959,83 +2959,6 @@ def _rev_parse_commit(root: Path, rev: str) -> str | None:
     return out if r.returncode == 0 and out else None
 
 
-def _default_branch_fast_forward_ref(root: Path, *, fetch: bool = True) -> str | None:
-    """The refspec that also fast-forwards origin's DEFAULT branch, or None.
-
-    WHY: the release push is `git push --atomic origin HEAD <tags>`, and `HEAD`
-    updates only the same-named branch. Published from a non-default branch
-    (release/janitor-next), origin main never moved, and the marketplace
-    resolves the plugin from the default branch: installs kept seeing
-    plugin.json 3.11.1 while 3.12.0 and 3.13.0 existed only as tags.
-
-    Returned only for a PURE fast-forward (origin/<default> is an ancestor of
-    HEAD), so the same atomic push advances the default branch or nothing
-    lands. Never a force, never a merge. Every doubt (detached HEAD, already
-    on the default branch, unresolvable default, failed fetch, diverged
-    history, any exception) returns None with a printed reason: the publish
-    then proceeds exactly as before, it never fails toward an unexpected push.
-    """
-    def _note(why: str) -> None:
-        cprint(f"  {YELLOW}Not fast-forwarding the default branch: {why}{NC}")
-
-    def _git(*args: str, timeout: int = 15) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [exe("git"), *args], capture_output=True, text=True, cwd=str(root),
-            check=False, timeout=timeout, env=_readonly_git_env(),
-        )
-
-    try:
-        head = _git("symbolic-ref", "--short", "-q", "HEAD")
-        current = head.stdout.strip()
-        if head.returncode != 0 or not current:
-            _note("HEAD is detached.")
-            return None
-        default = ""
-        sym = _git("symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD")
-        sym_out = sym.stdout.strip()
-        if sym.returncode == 0 and sym_out.startswith("origin/"):
-            default = sym_out[len("origin/"):]
-        if not default:
-            # Fallback to `main` ONLY when origin really has it: a guessed name
-            # would push a brand-new branch instead of advancing the default.
-            probe = _git("ls-remote", "--exit-code", "origin", "refs/heads/main", timeout=60)
-            if probe.returncode == 0:
-                default = "main"
-        if not default:
-            _note("origin's default branch cannot be resolved (no origin/HEAD, no main on origin).")
-            return None
-        if current == default:
-            _note(f"the current branch is the default branch '{default}'; pushing HEAD already updates it.")
-            return None
-        # Explicit refspec so the tracking ref is refreshed even without a
-        # configured remote.origin.fetch; the ancestry check below must see
-        # the CURRENT tip on origin, not a stale local copy. A dry run
-        # (fetch=False) changes nothing locally and reads the tracking ref as is.
-        if fetch:
-            fetched = _git("fetch", "--quiet", "origin",
-                           f"+refs/heads/{default}:refs/remotes/origin/{default}", timeout=120)
-            if fetched.returncode != 0:
-                _note(f"`git fetch origin {default}` failed (exit {fetched.returncode}).")
-                return None
-        anc = _git("merge-base", "--is-ancestor", f"refs/remotes/origin/{default}", "HEAD")
-        if anc.returncode != 0:
-            _note(f"origin/{default} is not an ancestor of HEAD (diverged, or the check "
-                  f"failed: exit {anc.returncode}); it is never forced and never merged.")
-            return None
-    except Exception as exc:  # any surprise falls back to the old push, never a new one
-        _note(f"the check raised {type(exc).__name__}: {exc}.")
-        return None
-    return f"HEAD:refs/heads/{default}"
-
-
-def _default_branch_ff_summary(root: Path, ff_ref: str) -> str:
-    """`'main' <old sha> -> <new sha>` for the fast-forward line printed before the push."""
-    default = ff_ref.split("refs/heads/", 1)[1]
-    old = _rev_parse_commit(root, f"refs/remotes/origin/{default}") or "?"
-    new = _rev_parse_commit(root, "HEAD") or "?"
-    return f"'{default}' {old[:12]} -> {new[:12]}"
-
-
 def _remote_tag_commit(root: Path, tag: str) -> str | None:
     """The COMMIT `tag` names ON ORIGIN, or None if it cannot be determined.
 
@@ -3277,6 +3200,7 @@ def stage_commit_and_push(root: Path, new_ver: str, dry_run: bool) -> None:
     perm — instead of an opaque git push failure mid-pipeline.
     """
     cprint(f"\n{BOLD}[10/11] Committing and pushing...{NC}")
+    import publish_default_branch as dbff  # noqa: PLC0415 -- lives in scripts/lib so this file stays under the ubs step limit
     # Before the tree is inspected: a regenerated manifest must count as dirty here, or
     # it would sit uncommitted and the next publish would refuse it as a stray file.
     if not dry_run:
@@ -3332,14 +3256,10 @@ def stage_commit_and_push(root: Path, new_ver: str, dry_run: bool) -> None:
                    f"re-point-or-BLOCK decision as above")
         else:
             cprint(f"  Would tag (dependency resolution): {dep_tag}")
-        # The marketplace installs from the DEFAULT branch, so a release from a
-        # side branch must advance it too, or installs never see the new version.
-        # fetch=False: a dry run must not touch the local tracking ref.
-        _ff_ref = _default_branch_fast_forward_ref(root, fetch=False)
-        if _ff_ref is not None:
+        # Side-branch release also fast-forwards the default branch; fetch=False: a dry run must not touch the local tracking ref.
+        if (_ff_ref := dbff.fast_forward_ref(root, fetch=False)) is not None:
             push_refs.append(_ff_ref)
-            cprint(f"  Would fast-forward origin's default branch "
-                   f"{_default_branch_ff_summary(root, _ff_ref)} (HEAD before the bump commit)")
+            cprint(f"  Would fast-forward origin's default branch {dbff.ff_summary(root, _ff_ref)} (HEAD before the bump commit)")
         cprint(f"  Would push (atomic): origin {' '.join(push_refs)}")
         return
 
@@ -3443,17 +3363,10 @@ def stage_commit_and_push(root: Path, new_ver: str, dry_run: bool) -> None:
     else:
         run(["git", "tag", "-a", dep_tag, "-m", f"{_plugin_name(root)} {new_ver}"], cwd=root)
 
-    # DEFAULT-BRANCH FAST-FORWARD. `HEAD` in push_refs updates only the
-    # same-named branch, and the marketplace installs from the default branch:
-    # 3.12.0 and 3.13.0 shipped from release/janitor-next as tags only while
-    # installs kept seeing 3.11.1. A pure fast-forward of the default branch
-    # rides the SAME atomic push (all refs land or none do); anything else
-    # (diverged, unresolvable, fetch failed) leaves the push exactly as before.
-    _ff_ref = _default_branch_fast_forward_ref(root)
-    if _ff_ref is not None:
+    # Side-branch release: also fast-forward origin's default branch (the marketplace installs from it) in the SAME atomic push; see scripts/lib/publish_default_branch.py.
+    if (_ff_ref := dbff.fast_forward_ref(root)) is not None:
         push_refs.append(_ff_ref)
-        cprint(f"  {BLUE}Fast-forwarding origin's default branch "
-               f"{_default_branch_ff_summary(root, _ff_ref)} in the same atomic push.{NC}")
+        cprint(f"  {BLUE}Fast-forwarding origin's default branch {dbff.ff_summary(root, _ff_ref)} in the same atomic push.{NC}")
 
     # gh-auth precheck — fail fast with actionable error if gh missing/unauthed.
     owner, repo = _resolve_owner_repo(root)
