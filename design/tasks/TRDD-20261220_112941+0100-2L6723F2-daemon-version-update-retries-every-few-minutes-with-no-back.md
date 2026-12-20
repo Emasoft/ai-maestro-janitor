@@ -4,7 +4,7 @@ title: Daemon version-update retries every few minutes with no backoff when the 
 column: todo
 status: tasked
 created: 2026-12-20T11:29:41+0100
-updated: 2026-12-20T11:39:14+0100
+updated: 2026-12-20T12:29:01+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -27,3 +27,4 @@ Found 2026-12-20 in daemon-version-update.log: 237 or more consecutive 'auto-upd
 
 - 2026-12-20T11:29:41+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-20 agent note (main agent, not the owner's words): correction read after the card was written (scripts/daemon.py _consume_version_update_request, scripts/lib/version_update_lib.py do_auto_update_if_needed). The daemon DOES have failcount and backoff supervision in Task, so 'no backoff' in the body is wrong as worded. What is true: (1) do_auto_update_if_needed returns (False, ...) on a no-advance outcome instead of raising, so Task sees a normal run and failcount stays 0; (2) a session version-update detector re-raises the request flag about every 5 minutes while the cache is behind, and the consume path forces a run past the 6 h cadence; its docstring accepts that cadence as the bound for a persistently failing update, but nothing caps the streak. Fix target: count a no-advance outcome as a failure, or add a streak counter with a growing gap and one finding after N. Not verified: whether the gaps come from one detector or from several sessions raising the flag.
+2026-12-20 agent note (main agent, not the owner's words): fix committed on release/janitor-next, NOT released: d0df137f0 and c52064ce1 (count an attempted update that did not advance as a failure; skip the forced run while backing off), 469bc8ee8 (forced run blocked only from the 3rd consecutive failure, so one transient failure no longer delays a release update by 6 h), 97a49a059 (docstring). Read from daemon.py: from the 3rd consecutive failure the Task is quarantined, its next run pushed out by interval * 2**(fails-3) capped, and one DAEMON-002 harness ticket opens per streak. Consequence not changed: a persistent outage of 3 forced retries (about 15 min) quarantines the chore for 6 h or more; no-CLI and no-detected-scope now also count as failures. My own run: tests/test_version_update_backoff.py and tests/test_release_triggered_self_update.py, 33 passed. Full suite not run; it runs inside publish.py.
