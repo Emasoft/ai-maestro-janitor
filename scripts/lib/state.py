@@ -108,16 +108,34 @@ def set_project_dir_override(cwd: Optional[str]) -> None:
     _PROJECT_DIR_OVERRIDE = (cwd or "").strip() or None
 
 
+def set_project_root_explicit(root: Optional[str]) -> None:
+    """Record an explicit project root that wins over CLAUDE_PROJECT_DIR.
+
+    For a CLI given its own --project-root flag (nudge_snapshot.py): the flag must beat an
+    inherited CLAUDE_PROJECT_DIR, which set_project_dir_override deliberately does not. Like
+    that override it is module-local and never written to os.environ (CPV blocks a write of
+    the reserved variable, TRDD-GOLIQHY3), and it must be called BEFORE the first
+    project_root()/state_dir()/... call, since those are lru-cached for the process lifetime.
+    None or blank clears it, which restores the env-first order.
+    """
+    global _PROJECT_ROOT_EXPLICIT
+    _PROJECT_ROOT_EXPLICIT = (root or "").strip() or None
+
+
 def _resolve_project_root() -> Path:
     """Equivalent to bash's resolve_project_root.
 
     Priority:
+      0. the explicit root (set_project_root_explicit), the --project-root flag
+         of the caller, which wins over an inherited CLAUDE_PROJECT_DIR
       1. $CLAUDE_PROJECT_DIR
       2. the caller-supplied override (set_project_dir_override) — used only
          when CLAUDE_PROJECT_DIR is absent, so the env var always wins
       3. `git rev-parse --show-toplevel`
       4. cwd
     """
+    if _PROJECT_ROOT_EXPLICIT:
+        return Path(_PROJECT_ROOT_EXPLICIT)
     explicit = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
     if explicit:
         return Path(explicit)
