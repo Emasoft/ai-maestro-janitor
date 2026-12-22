@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-22T16:14:17+0100
+updated: 2026-12-22T16:49:01+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -38,6 +38,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 2026-12-22 read in the v0.5.0-rc2 release notes: the mysql over-hide remains; the new tool-command reader was corrected five times in review, each time for a command line that left the password visible; the false-hit comparison on a real project (3 new findings, called correct) was not repeated after the last reader changes and failed on two more projects for a reason not looked into; no old-against-new comparison of the file redactor. An agent release (issue 19) puts the original text back in readable form whatever rule matched. The janitor worker tests a made-up sample only. Confirming rulings is not adoption.
 2026-12-22, by the library session: the test stays on v0.5.0-rc2 and an rc3 follows after my answer. Known rc2 defects it will fix: a quoted path to the tool and a quoted command holding the same quote inside leave the password VISIBLE; prose such as docker login -p with a literal credential hides an ordinary word; code that joins the mysql -p option to a variable is hidden. So rc2 cannot be adopted whatever the test says. rc3 needs a full rerun of the tool command lines, plus the whole input set compared rc2 against rc3.
 2026-12-22, by the library session: one more rc2 defect, fixed for rc3: a tool password quoted on its own, or written in pieces with quotes inside, stays VISIBLE (curl -u, openssl -passin). To expect at adoption: tests/test_nosql_deeper_patterns.py lines 230 and 252 hold values that become visible, because x characters are more than half of them (issue 17 rule). Not checked by me.
+2026-12-22, by the library session: the tool-command reader was rebuilt after rc2 (commit 228a5f6 on v050) and rc3 comes from it; the rest of the code did not change. The rc2 test was narrowed to everything but tool command lines. For rc3 our own shapes cover what its generator (core/tests/shell-quoting.ts) does not: Windows cmd and PowerShell quoting, prose around a command, cut log lines, commands inside code and JSON. Its claim of no visible part in 306000 generated commands is not checked by me.
 
 ## Owner order
 
