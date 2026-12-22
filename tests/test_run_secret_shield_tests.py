@@ -151,6 +151,61 @@ def test_a_test_file_with_no_header_in_the_output_is_reported_missing() -> None:
     assert shield_runner._unreported_test_files(expected, output) == ["hooks/secret-shield/tests/b.test.ts"]
 
 
+_SHIELD_TESTS = "hooks/secret-shield/tests"
+_GROWTH = "ssh > 8 times the text takes under 12 times as long (or under 2 ms): a digit run"
+
+
+def _suite_output(failed: list[str], *, fail_count: int | None = None, extra: str = "") -> str:
+    """The output of a run of a.test.ts (2 passing tests, then `failed`) and b.test.ts (1 passing test)."""
+    lines = [f"{_SHIELD_TESTS}/a.test.ts:", "(pass) x > one [0.10ms]", "(pass) x > two [0.10ms]"]
+    lines += [f"(fail) {name} [10870.75ms]" for name in failed]
+    lines += ["", f"{_SHIELD_TESTS}/b.test.ts:", "(pass) y [0.10ms]", "", " 3 pass", f" {len(failed) if fail_count is None else fail_count} fail"]
+    return "\n".join(lines) + "\n" + extra
+
+
+_TWO_FILES = [f"{_SHIELD_TESTS}/a.test.ts", f"{_SHIELD_TESTS}/b.test.ts"]
+
+
+def test_only_the_file_that_holds_a_failed_timing_test_is_run_again() -> None:
+    """A run whose only failure is a timing test names its file with its number of tests, and no other file (TRDD-Z41A13XV)."""
+    assert shield_runner.timing_only_failures(_suite_output([_GROWTH]), _TWO_FILES, 4) == {f"{_SHIELD_TESTS}/a.test.ts": 3}
+
+
+@pytest.mark.parametrize(
+    ("output", "expected", "floor"),
+    [
+        pytest.param(_suite_output([_GROWTH, "cards > a bare run of 16 digits is hidden"]), _TWO_FILES, 3, id="another test failed too"),
+        pytest.param(_suite_output([_GROWTH], fail_count=2), _TWO_FILES, 3, id="a counted failure has no line"),
+        pytest.param(_suite_output([_GROWTH], extra=" 1 error\n"), _TWO_FILES, 3, id="a module error"),
+        pytest.param(_suite_output([_GROWTH]), [*_TWO_FILES, f"{_SHIELD_TESTS}/c.test.ts"], 3, id="a file did not run"),
+        pytest.param(_suite_output([_GROWTH]), _TWO_FILES, 5, id="below the floor"),
+        pytest.param(_suite_output([]), _TWO_FILES, 3, id="no failure line at all"),
+        pytest.param("hooks/secret-shield/tests/a.test.ts:\n(fail) " + _GROWTH, _TWO_FILES[:1], 0, id="cut before the counts"),
+    ],
+)
+def test_nothing_is_run_again_unless_every_failure_is_a_timing_test(output: str, expected: list[str], floor: int) -> None:
+    """Any sign of a failure that is not a timing test leaves the run failed (TRDD-Z41A13XV)."""
+    assert shield_runner.timing_only_failures(output, expected, floor) == {}
+
+
+def test_the_release_bound_leaves_room_for_the_timing_reruns() -> None:
+    """publish.py must not kill the script while it is still allowed to rerun timing files (TRDD-Z41A13XV)."""
+    import publish
+
+    assert shield_runner._DEFAULT_TIMEOUT_SEC < shield_runner._TIMING_DEADLINE_SEC < publish._MOD_TESTS_TIMEOUT_SEC
+
+
+@needs_claude
+def test_a_timing_test_that_fails_alone_too_still_fails_the_script(tmp_path: Path) -> None:
+    """A timing test that always fails is run alone and then blocks: the second chance never turns it green (TRDD-Z41A13XV)."""
+    mod = _copy_mod(tmp_path / "secret-shield")
+    with (mod / "tests" / "known-misses.test.ts").open("a", encoding="utf-8") as handle:
+        handle.write("\ntest('an injected scan takes under 1000 ms', () => {\n  expect(1).toBe(2)\n})\n")
+    result = _run("--mod-dir", str(mod))
+    assert result.returncode == 1
+    assert "`claude plugin test` exited 1" in result.stderr
+    assert "attempt 2 alone: exit 1" in result.stderr
+
 
 def test_the_output_summary_gives_bytes_newlines_and_the_last_twenty_lines_of_a_cut_off_run() -> None:
     """For a 30-line output cut mid-line, the summary reports its byte length, newline count, no final newline, and exactly the last 20 lines (TRDD-LAUPB305)."""

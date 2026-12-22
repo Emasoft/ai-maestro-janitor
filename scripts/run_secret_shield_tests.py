@@ -20,6 +20,9 @@ dir, never at the repo root: _corpus_dev/ holds untrusted *.test.ts that a root 
 
 Exit 0: the run passed, reported at least the mod's floor of passing tests, and every test file of the copy appeared in its output. Exit 1: anything else, with
 one `run_secret_shield_tests: FAIL:` line on stderr (the run's own output follows when it ran).
+
+One exception (TRDD-Z41A13XV): when every failure of a run is a timing test, each file that holds one is run
+again alone, with the same limits, and the run passes only if each of those files then passes whole.
 """
 
 from __future__ import annotations
@@ -75,6 +78,24 @@ _ENTRY_MODS = ("nudge", "harness-command")
 
 _PASS_RE = re.compile(r"^\s*(\d+) pass\s*$", re.MULTILINE)
 _FAIL_RE = re.compile(r"^\s*(\d+) fail\s*$", re.MULTILINE)
+# A load or module error is reported beside the counts, not as a failed test.
+_ERROR_RE = re.compile(r"^\s*\d+ errors?\s*$", re.MULTILINE)
+_HEADER_RE = re.compile(r"^(\S+\.test\.tsx?):\s*$")
+_RESULT_RE = re.compile(r"^\((pass|fail)\) (.*?)(?: \[[\d.]+ms\])?\s*$")
+
+# The names of the tests that assert a duration or a growth ratio (TRDD-Z41A13XV).
+# WHY they get a second chance and no other test does: the test runtime has no CPU clock, so they measure wall time,
+# and on a host at 100% CPU a linear scan is sometimes judged superlinear. On 2026-12-22 two releases were blocked by
+# 3 and by 4 of them, with every other test passing. WHY this does not weaken them: the limits are unchanged and a
+# scan that is really quadratic fails again when its file runs alone.
+_TIMING_NAME_RE = re.compile(
+    r"takes under \d+|less than \d+ times as long|the time at most triples|under \d+ (?:ms|s|second)\b|under a second"
+    r"|well under the (?:10 s )?hook limit|growth is linear|the time is linear|the same growth followed by"
+)
+_TIMING_ATTEMPTS = 2
+# The reruns must end this long after the first run started: publish.py kills this script at _MOD_TESTS_TIMEOUT_SEC (360 s),
+# and this script's own failure line must win that race. No time left means no rerun, so the run stays failed.
+_TIMING_DEADLINE_SEC = 345
 
 
 def _fail(message: str, output: str = "") -> int:
@@ -227,6 +248,61 @@ def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path, with_mod_tests: bool
     return sorted(f.relative_to(tmp).as_posix() for pattern in ("*.test.ts", "*.test.tsx") for f in tests_dir.rglob(pattern))
 
 
+def _results_by_file(output: str) -> dict[str, tuple[int, list[str]]]:
+    """Map each test file named in `output` to (number of results under its header, names of its failed tests)."""
+    results: dict[str, tuple[int, list[str]]] = {}
+    current = ""
+    for line in output.splitlines():
+        if header := _HEADER_RE.match(line):
+            current = header.group(1)
+            results.setdefault(current, (0, []))
+        elif current and (result := _RESULT_RE.match(line)):
+            count, failed = results[current]
+            results[current] = (count + 1, [*failed, result.group(2)] if result.group(1) == "fail" else failed)
+    return results
+
+
+def timing_only_failures(output: str, expected: list[str], min_passed: int) -> dict[str, int]:
+    """Map each file to rerun to its number of tests; empty when `output` holds any failure that is not a timing test."""
+    passed, failed = _PASS_RE.findall(output), _FAIL_RE.findall(output)
+    if not passed or not failed or _ERROR_RE.search(output) or _unreported_test_files(expected, output):
+        return {}
+    results = _results_by_file(output)
+    names = [name for _, failures in results.values() for name in failures]
+    # WHY the totals must agree: a failure this parser did not see must block, never be skipped.
+    if not names or len(names) != int(failed[-1]) or int(passed[-1]) + len(names) < min_passed:
+        return {}
+    if not all(_TIMING_NAME_RE.search(name) for name in names):
+        return {}
+    return {rel: count for rel, (count, failures) in results.items() if failures}
+
+
+def _passes_alone(claude: str, mod: str, mod_dir: Path, rel: str, count: int, deadline: float) -> bool:
+    """Run the test file `rel` alone, up to _TIMING_ATTEMPTS times; True when one run passes all of its `count` tests."""
+    for attempt in range(1, _TIMING_ATTEMPTS + 1):
+        remaining = int(deadline - time.monotonic())
+        if remaining <= 0:
+            print(f"run_secret_shield_tests: {rel}: no time left to run it alone", file=sys.stderr)
+            return False
+        with tempfile.TemporaryDirectory(prefix=f"{mod}-timing-") as tmp_name:
+            tmp = Path(tmp_name)
+            for other in assemble_plugin_dir(tmp, mod, mod_dir):
+                if other != rel:
+                    (tmp / other).unlink()
+            try:
+                code, output = _run_in_own_session([claude, "plugin", "test", str(tmp)], tmp, remaining)
+            except subprocess.TimeoutExpired:
+                print(f"run_secret_shield_tests: {rel}: timed out when run alone", file=sys.stderr)
+                return False
+        ran, failures = _results_by_file(output).get(rel, (0, []))
+        # The count must match the first run: a file that collects fewer tests alone proves nothing about the rest.
+        if code == 0 and not failures and ran == count:
+            print(f"run_secret_shield_tests: {rel}: all {count} tests pass when run alone (attempt {attempt})")
+            return True
+        print(f"run_secret_shield_tests: {rel}: attempt {attempt} alone: exit {code}, {ran} of {count} tests ran, failed: {failures}", file=sys.stderr)
+    return False
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Run a hooks/ mod's tests via `claude plugin test` in a temp assembly.")
     parser.add_argument("--mod", choices=sorted(_MIN_PASSED), default=_DEFAULT_MOD, help=f"which hooks/<mod> to test (default {_DEFAULT_MOD})")
@@ -255,6 +331,7 @@ def main(argv: list[str]) -> int:
     with tempfile.TemporaryDirectory(prefix=f"{mod}-tests-") as tmp_name:
         tmp = Path(tmp_name)
         expected = assemble_plugin_dir(tmp, mod, mod_dir, with_mod_tests=args.with_mod_tests)
+        started = time.monotonic()
         try:
             code, output = _run_in_own_session([claude, "plugin", "test", str(tmp)], tmp, args.timeout)
         except subprocess.TimeoutExpired:
@@ -262,8 +339,14 @@ def main(argv: list[str]) -> int:
             return _fail(f"`claude plugin test` timed out after {args.timeout}s; its process group was killed")
 
     if code != 0:
-        # WHY: the runner's own verdict (a failed test, or no hooks module / no test file) is final.
-        return _fail(f"`claude plugin test` exited {code}", output)
+        # WHY: the runner's own verdict (a failed test, or no hooks module / no test file) is final, except for a run
+        # whose only failures are timing tests: those files get a run of their own (see _TIMING_NAME_RE).
+        reruns = timing_only_failures(output, expected, min_passed) if mod == _DEFAULT_MOD else {}
+        deadline = started + _TIMING_DEADLINE_SEC
+        if not reruns or not all(_passes_alone(claude, mod, mod_dir, rel, count, deadline) for rel, count in reruns.items()):
+            return _fail(f"`claude plugin test` exited {code}", output)
+        print(f"run_secret_shield_tests: OK: {mod}: only timing tests failed, and their files pass alone: {', '.join(reruns)}")
+        return 0
     passed = _PASS_RE.findall(output)
     failed = _FAIL_RE.findall(output)
     if not passed or not failed:
