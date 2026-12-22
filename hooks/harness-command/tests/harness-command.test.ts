@@ -4,6 +4,7 @@ import {
   BLOCKED,
   RELOADED_KEY,
   RELOAD_GRACE_MS,
+  confirmedReloadAt,
   decideReload,
   installFor,
   killSwitchPaths,
@@ -126,6 +127,18 @@ test("markReloaded and reloadedFor keep one entry per session, newest first, cap
   expect(reloadedFor(stored, "s0")).toBeNull()
   expect(reloadedFor("corrupt", "s1")).toBeNull()
   expect(reloadedFor(markReloaded({ s1: { version: "1.0.0", at: 1 } }, "s1", "2.0.0", 2), "s1")).toBe("2.0.0")
+})
+
+test("confirmedReloadAt proves a reload only when the marked, the running and the installed version are one", () => {
+  const stored = { s1: { version: "2.0.0", at: 77 } }
+  expect(confirmedReloadAt(stored, "s1", "2.0.0", "2.0.0")).toBe(77)
+  expect(confirmedReloadAt(stored, "s1", "1.0.0", "2.0.0")).toBeNull()
+  expect(confirmedReloadAt(stored, "s1", "2.0.0", "3.0.0")).toBeNull()
+  expect(confirmedReloadAt(stored, "s1", "3.0.0", "3.0.0")).toBeNull()
+  expect(confirmedReloadAt(stored, "s2", "2.0.0", "2.0.0")).toBeNull()
+  expect(confirmedReloadAt(stored, "s1", null, null)).toBeNull()
+  expect(confirmedReloadAt({ s1: { version: "2.0.0" } }, "s1", "2.0.0", "2.0.0")).toBeNull()
+  expect(confirmedReloadAt("corrupt", "s1", "2.0.0", "2.0.0")).toBeNull()
 })
 
 test("nextAck only moves the dispatcher ack forward", () => {
@@ -288,7 +301,20 @@ test("either kill switch file denies list_commands, a query included, with the r
   }
 })
 
-test("after a self-update an idle session reloads once, marks the version, and moves the dispatcher ack", async ($, on) => {
+test("the new copy moves the dispatcher ack to the time of the reload that brought it, and only then", async ($, on) => {
+  const { w, to } = engine(on, $)
+  await start($)
+  await to(RELOAD_GRACE_MS + 2 * SEC)
+  expect(w.files.has(ACK)).toBe(false)
+  const at = (w.store.get(RELOADED_KEY) as Record<string, { at: number }>).s1?.at ?? 0
+  w.runningVersion = "9.9.9"
+  await to(5 * 60 * SEC)
+  expect(at).toBeGreaterThanOrEqual(T0 + RELOAD_GRACE_MS)
+  expect(w.files.get(ACK)).toBe(String(Math.floor(at / 1000)))
+  expect(w.ran).toEqual(["reload-plugins --force"])
+})
+
+test("after a self-update an idle session reloads once and marks the version", async ($, on) => {
   const { w, to } = engine(on, $)
   await start($)
   await to(RELOAD_GRACE_MS - 2 * SEC)
@@ -296,7 +322,8 @@ test("after a self-update an idle session reloads once, marks the version, and m
   await to(RELOAD_GRACE_MS + 2 * SEC)
   expect(w.ran).toEqual(["reload-plugins --force"])
   expect(reloadedFor(w.store.get(RELOADED_KEY), "s1")).toBe("9.9.9")
-  expect(Number(w.files.get(ACK))).toBeGreaterThanOrEqual(Math.floor((T0 + RELOAD_GRACE_MS) / 1000))
+  // The old copy still runs, so nothing is proven yet and the marker of the heartbeat stays owed.
+  expect(w.files.has(ACK)).toBe(false)
   // More idles and ticks: still one reload for that version in this session.
   await $.session.state({ status: "busy" })
   await $.session.state({ status: "idle" })
@@ -374,7 +401,16 @@ test("a session already on the installed version never reloads", async ($, on) =
   expect(w.ran).toEqual([])
 })
 
-test("a refused reload puts the dispatcher ack back and is not retried for that version", async ($, on) => {
+test("a reload that reports success but changes nothing leaves the dispatcher ack alone, so the marker stays the fallback", async ($, on) => {
+  const { w, to } = engine(on, $)
+  w.files.set(ACK, "1234")
+  await start($)
+  await to(5 * 60 * SEC)
+  expect(w.ran).toEqual(["reload-plugins --force"])
+  expect(w.files.get(ACK)).toBe("1234")
+})
+
+test("a refused reload leaves the dispatcher ack alone and is not retried for that version", async ($, on) => {
   const { w, to } = engine(on, $, { failing: "reload-plugins" })
   w.files.set(ACK, "1234")
   await start($)

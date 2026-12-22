@@ -12,6 +12,7 @@ import {
   RUN_SCHEMA,
   RUN_TOOL,
   TICK_MS,
+  confirmedReloadAt,
   decideReload,
   installFor,
   killSwitchPaths,
@@ -120,6 +121,18 @@ function scheduleCheck($: EngineInterface, delayMs: number): void {
   })
 }
 
+/**
+ * Moves the dispatcher ack of this project to the time of a reload that is proven: the copy running now is
+ * the version this session reloaded for. The dispatcher emits [janitor-reload] while its generation is above
+ * the ack, and a --force reload picked up every update made before it, so no marker is owed for those.
+ */
+async function ackConfirmedReload($: EngineInterface, root: string, reloadedAt: number | null): Promise<void> {
+  if (reloadedAt === null) return
+  const ackPath = `${root.replace(/\/+$/, "")}/.janitor/state/reload-acked.ts`
+  const ack = nextAck(await readText($, ackPath), Math.floor(reloadedAt / 1000))
+  if (ack !== null) await $.fs.write(ackPath, ack)
+}
+
 /** Reads every input fresh, decides, and runs /reload-plugins --force at most once per version. */
 async function checkReload($: EngineInterface): Promise<void> {
   if (mod.checking || !mod.interactive) return
@@ -143,6 +156,7 @@ async function checkReload($: EngineInterface): Promise<void> {
     const manifest = install === null ? null : await readText($, `${install.installPath}/.claude-plugin/plugin.json`)
     const session = await $.session.id()
     const stored = await $.store.get(RELOADED_KEY)
+    const runningVersion = running === null ? null : manifestVersion(running)
     const decision = decideReload({
       interactive: mod.interactive,
       killSwitch: sw.killSwitch,
@@ -152,12 +166,13 @@ async function checkReload($: EngineInterface): Promise<void> {
       promptEmpty: box.text.trim() === "",
       idleForMs: mod.idleSince === null ? 0 : now - mod.idleSince,
       runningRoot,
-      runningVersion: running === null ? null : manifestVersion(running),
+      runningVersion,
       install,
       installSettled: install !== null && manifest !== null && manifestVersion(manifest) === install.version,
       reloadedFor: reloadedFor(stored, session),
     })
     if (decision.kind !== "reload") {
+      await ackConfirmedReload($, root, confirmedReloadAt(stored, session, runningVersion, install?.version ?? null))
       if (decision.kind === "wait" && decision.retryInMs !== undefined) scheduleCheck($, decision.retryInMs)
       if (decision.why !== mod.lastWhy) {
         mod.lastWhy = decision.why
@@ -167,19 +182,11 @@ async function checkReload($: EngineInterface): Promise<void> {
     }
     // Marked BEFORE the run: a reload that does not replace this copy must not loop.
     await $.store.set(RELOADED_KEY, markReloaded(stored, session, decision.version, now))
-    // The dispatcher emits [janitor-reload] while its generation is above this project ack. A --force
-    // reload picks up every update made before it, so the ack moves to now; it is put back when the
-    // run is refused, so the heartbeat marker stays the fallback.
-    const ackPath = `${root.replace(/\/+$/, "")}/.janitor/state/reload-acked.ts`
-    const priorAck = await readText($, ackPath)
-    const ack = nextAck(priorAck, Math.floor(now / 1000))
-    if (ack !== null) await $.fs.write(ackPath, ack)
+    // The dispatcher ack is not touched here: an outcome without an error does not prove that the new copy
+    // runs. The new copy moves it itself (ackConfirmedReload), so a reload that was refused, never returned
+    // or changed nothing leaves [janitor-reload] of the heartbeat as the fallback.
     $.ui.log(`harness-command: ai-maestro-janitor ${decision.version} is installed; running /${RELOAD_COMMAND} ${RELOAD_ARGS}`)
-    const outcome = await runCommand($, { command: RELOAD_COMMAND, args: RELOAD_ARGS })
-    if ("error" in outcome && ack !== null) {
-      if (priorAck === null) await $.fs.remove(ackPath).catch(() => undefined)
-      else await $.fs.write(ackPath, priorAck).catch(() => undefined)
-    }
+    await runCommand($, { command: RELOAD_COMMAND, args: RELOAD_ARGS })
   } finally {
     mod.checking = false
   }
