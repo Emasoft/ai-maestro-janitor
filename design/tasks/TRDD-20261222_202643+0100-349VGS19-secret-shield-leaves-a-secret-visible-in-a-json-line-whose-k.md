@@ -4,7 +4,7 @@ title: Secret shield leaves a secret visible in a JSON line whose key ends in a 
 column: todo
 status: tasked
 created: 2026-12-22T20:26:43+0100
-updated: 2026-12-22T20:26:43+0100
+updated: 2026-12-22T20:39:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-22T20:26:43+0100
+severity: HIGH
 ---
 
 # Secret shield leaves a secret visible in a JSON line whose key ends in a name and an equals sign
@@ -26,3 +27,13 @@ Found 2026-12-22 with made-up values, reading hooks/secret-shield/patterns.ts. A
 ## Approval log
 
 - 2026-12-22T20:26:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes
+
+2026-12-22 corrections: the trigger is the key AND a value the rules match (secret-like, a lone quote, a NAME=value pair, or text with a comma and brackets); a plain or empty value does not fail. More failing key endings: = with an opening single or double quote, and a colon with a blank and a single quote. Fourth effect: bridge op both (redact_texts) uses redactText, so it returns the text with the secret still visible instead of refusing it; it has no caller today. The scanner effect comes from reading the code; no scan was run. The library session reports a fix in its commit 7b27330 (its report, not checked here).
+
+## Acceptance checklist
+
+- [ ] every failing shape of this card comes back as valid JSON with its secrets hidden, through redactJsonLine, redactText and the bridge ops jsonl and both
+- [ ] the shapes are permanent tests, seen failing on the old code
+- [ ] no pattern is loosened: the existing shield suite passes
