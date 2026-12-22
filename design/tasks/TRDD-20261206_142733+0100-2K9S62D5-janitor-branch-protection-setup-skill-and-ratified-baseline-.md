@@ -4,7 +4,7 @@ title: janitor-branch-protection-setup skill and ratified-baseline reference mat
 column: blocked
 status: tasked
 created: 2026-12-06T14:27:33+0100
-updated: 2026-12-22T19:58:47+0100
+updated: 2026-12-22T20:01:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: docs
@@ -25,6 +25,7 @@ blocked-by: [UJB1F8NR, RC62XH9T]
 pre-block-column: ai_review
 blocker-probe: trddgrep --porcelain show UJB1F8NR; trddgrep --porcelain show RC62XH9T
 blocker-holds-if: match:\t(backburner|approval|design|design_ai_review|design_human_review|todo|verify_assumptions|plan|dispatch|dev|testing|ai_review|human_review|blocked|failed|proposal|planned)\t
+blocker-probe-canary: match:\tRC62XH9T\t
 ---
 
 # janitor-branch-protection-setup skill and ratified-baseline reference match the owner-only bypass
