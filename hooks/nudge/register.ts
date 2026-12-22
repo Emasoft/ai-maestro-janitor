@@ -54,6 +54,10 @@ type ModState = {
   veto: Veto | null
   status: Status | null
   idleSince: number | null
+  /** Epoch ms the running turn was first seen; null while idle. */
+  busySince: number | null
+  /** Length of the last turn that ended; it decides whether the agent did real work. */
+  lastTurnMs: number
   /** The one pending check: a grace wait or a retry. */
   pending: Timer | null
   tick: Timer | null
@@ -71,6 +75,8 @@ const mod: ModState = {
   veto: null,
   status: null,
   idleSince: null,
+  busySince: null,
+  lastTurnMs: 0,
   pending: null,
   tick: null,
   inFlight: null,
@@ -86,6 +92,18 @@ function setStatus($: EngineInterface, text: string | null | undefined): void {
   if (text === undefined || text === mod.shownStatus) return
   mod.shownStatus = text
   $.ui.status(text === null ? undefined : text)
+}
+
+// The two ends of a turn. A move the events missed is timed from when a check saw it, so a turn can
+// only read shorter than it was: a missed start never makes a short reply look like work.
+function noteBusy(now: number): void {
+  if (mod.busySince === null) mod.busySince = now
+}
+
+function noteIdle(now: number): void {
+  mod.lastTurnMs = mod.busySince === null ? 0 : Math.max(now - mod.busySince, 0)
+  mod.busySince = null
+  mod.idleSince = now
 }
 
 function cancelPending(): void {
@@ -108,6 +126,7 @@ async function currentSession($: EngineInterface): Promise<string> {
   if (mod.sessionId !== id) {
     mod.sessionId = id
     mod.history = freshHistory()
+    mod.lastTurnMs = 0
   }
   return id
 }
@@ -134,11 +153,13 @@ async function killSwitchSet($: EngineInterface): Promise<boolean> {
 async function readGate($: EngineInterface, now: number): Promise<Gate> {
   const info = await $.session.info()
   const status = info.state?.status ?? mod.status
-  if (status !== "idle") mod.idleSince = null
-  else if (mod.idleSince === null) mod.idleSince = now
+  if (status !== "idle") {
+    mod.idleSince = null
+    noteBusy(now)
+  } else if (mod.idleSince === null) noteIdle(now)
   mod.status = status
   const box = await $.prompt.read()
-  return { interactive: mod.interactive, killSwitch: await killSwitchSet($), veto: mod.veto, status, idleSince: mod.idleSince, draft: box.text }
+  return { interactive: mod.interactive, killSwitch: await killSwitchSet($), veto: mod.veto, status, idleSince: mod.idleSince, lastTurnMs: mod.lastTurnMs, draft: box.text }
 }
 
 async function resolveUv($: EngineInterface): Promise<string | null> {
@@ -304,9 +325,13 @@ export async function nudgeSessionState($: EngineInterface, e: SharedEvent<"sess
     }
   }
   const result = await next(e)
-  if (mod.interactive && e.status === "idle" && mod.status === "idle") {
-    const now = await $.clock.now()
-    mod.idleSince = now
+  if (!mod.interactive) return result
+  const now = await $.clock.now()
+  // mod.status is read again: a later move may have been noted while this one was awaited.
+  if (e.status !== "idle") {
+    if (mod.status !== "idle") noteBusy(now)
+  } else if (mod.status === "idle") {
+    noteIdle(now)
     scheduleAt($, now + GRACE_MS, now)
   }
   return result

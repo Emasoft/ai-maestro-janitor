@@ -23,7 +23,10 @@ export const HOUR_MS = 3_600_000
  * give at most 45 an hour, so real work never reaches it; 20 left sessions idle for the rest of the hour.
  */
 export const MAX_PER_HOUR = 60
-/** A turn that ran at least this long after a nudge counts as work, whatever the board says. */
+/**
+ * A turn that ran at least this long counts as work, whatever the board says. The length of the turn itself, never the
+ * time since the last nudge: a heartbeat answered in two seconds must not end the no-progress wait.
+ */
 export const WORKED_MS = 60_000
 /** Nudges allowed under one unchanged board signature before the progress backoff starts. */
 export const NO_PROGRESS_K = 3
@@ -122,6 +125,8 @@ export type Gate = {
   status: Status | null
   /** Epoch ms of the last move to idle; null while busy or unknown. */
   idleSince: number | null
+  /** How long the last turn ran, from busy to idle; 0 when no turn was seen. */
+  lastTurnMs: number
   /** The prompt box draft: anything there means the person is typing. */
   draft: string
 }
@@ -170,6 +175,11 @@ function skip(history: History, reason: SkipReason, retryAt: number | null, stat
   return { decision: { kind: "skip", reason, retryAt, status, notify }, history }
 }
 
+/** The session went idle after `since`, from a turn long enough to be work. */
+function workedAfter(gate: Gate, since: number | null): boolean {
+  return since !== null && gate.idleSince !== null && gate.idleSince > since && gate.lastTurnMs >= WORKED_MS
+}
+
 function minutes(ms: number): number {
   return Math.round(ms / 60_000)
 }
@@ -194,7 +204,10 @@ export function decide(input: DecideInput): Decided {
   if (gate.status !== "idle" || gate.idleSince === null) return skip(h, "not-idle", null)
   if (now - gate.idleSince < GRACE_MS) return skip(h, "grace", gate.idleSince + GRACE_MS)
   if (gate.draft.trim() !== "") return skip(h, "draft", null)
-  if (now < h.retryAt) return skip(h, "retry-wait", h.retryAt)
+  // A turn of real work after the last board read ends the waits that read set (a failed read, a lease held elsewhere, a drained
+  // board): the cause may be gone, and one more read per worked turn is cheap. A read that finds the lease taken does not renew it.
+  const workedSinceRead = workedAfter(gate, h.noNudgeFetchAt)
+  if (now < h.retryAt && !workedSinceRead) return skip(h, "retry-wait", h.retryAt)
   if (h.lastSentAt !== null && now - h.lastSentAt < MIN_GAP_MS) return skip(h, "min-gap", h.lastSentAt + MIN_GAP_MS)
   const recent = h.sent.filter(t => now - t < HOUR_MS)
   const oldest = recent[0]
@@ -202,15 +215,13 @@ export function decide(input: DecideInput): Decided {
     const at = oldest + HOUR_MS
     return skip({ ...h, retryAt: at }, "hour-cap", at, `${STATUS_PREFIX}${MAX_PER_HOUR} nudges in the last hour, next one in ${minutes(at - now)} min`)
   }
-  // A turn that worked after that read ends the floor: an agent that resumed by itself during the read must not wait 5 min at its
-  // next idle. A lease held elsewhere and a drained board keep their own wait in retryAt, so other sessions still get the board.
-  const workedSinceRead = h.noNudgeFetchAt !== null && gate.idleSince - h.noNudgeFetchAt >= WORKED_MS
+  // The same turn also ends the floor: an agent that resumed by itself during the read must not wait 5 min at its next idle.
   if (h.noNudgeFetchAt !== null && !workedSinceRead && now - h.noNudgeFetchAt < FETCH_FLOOR_MS) return skip(h, "fetch-floor", h.noNudgeFetchAt + FETCH_FLOOR_MS)
   // No progress over K nudges under one signature: wait before the next read, then nudge once
   // more whatever the board says; a new signature at that read starts the count over.
   // WHY a worked turn is exempt (owner, 2026-12-22): the nudge that matters most is the one right after the agent goes idle.
   // A long task leaves the board unchanged for many turns, and this wait then left a working agent idle for up to 10 min.
-  const worked = h.lastSentAt !== null && gate.idleSince - h.lastSentAt >= WORKED_MS
+  const worked = workedAfter(gate, h.lastSentAt)
   if (h.unchanged >= NO_PROGRESS_K && h.lastSentAt !== null && !worked) {
     const step = Math.min(h.unchanged - NO_PROGRESS_K, BACKOFF_MIN.length - 1)
     const wait = (BACKOFF_MIN[step] ?? 10) * 60_000

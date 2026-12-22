@@ -386,6 +386,23 @@ test("after each turn that did work, the nudge comes 20 s after idle, though the
   expect(w.notes.length).toBe(0)
 })
 
+test("short heartbeat replies never end the no-progress wait: at most one nudge every 10 min", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  // A 2 s reply every 5 min for 2 h, on a board that never changes.
+  for (let t = 5 * MIN; t <= 120 * MIN; t += 5 * MIN) {
+    await w.to(t, 5 * SEC)
+    w.world.status = "busy"
+    await $.session.state({ status: "busy" })
+    await w.to(t + 2 * SEC)
+    w.world.status = "idle"
+    await $.session.state({ status: "idle" })
+  }
+  const late = w.submits.map(s => s.at - T0).filter(at => at > 20 * MIN)
+  expect(late.length).toBeGreaterThan(5)
+  for (const g of gaps(late)) expect(g).toBeGreaterThanOrEqual(10 * MIN)
+})
+
 test("an agent that resumes by itself within the 20 s is not nudged", async ($, on) => {
   const w = engine(on)
   await start($)
@@ -448,7 +465,7 @@ test("no uv found: no nudge, a failed read with a backoff", async ($, on) => {
 
 // Pure rules.
 
-const GATE: Gate = { interactive: true, killSwitch: false, veto: null, status: "idle", idleSince: 0, draft: "" }
+const GATE: Gate = { interactive: true, killSwitch: false, veto: null, status: "idle", idleSince: 0, lastTurnMs: 0, draft: "" }
 const NOW = GRACE_MS
 const SNAP: Snapshot = {
   actionable: 2,
@@ -482,16 +499,22 @@ test("each gate holds the nudge back, before the board is read", () => {
   expect(reason({}, { sent: Array.from({ length: MAX_PER_HOUR }, (_, i) => NOW - i * 1000 - MIN_GAP_MS) })).toBe("hour-cap")
   expect(reason({ idleSince: NOW - FETCH_FLOOR_MS }, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS + 1 })).toBe("fetch-floor")
   expect(reason({}, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS })).toBe("fetch")
-  expect(reason({ idleSince: 0 }, { noNudgeFetchAt: -WORKED_MS })).toBe("fetch")
-  expect(reason({ idleSince: 0 }, { noNudgeFetchAt: -WORKED_MS + 1 })).toBe("fetch-floor")
+  expect(reason({ lastTurnMs: WORKED_MS }, { noNudgeFetchAt: -1 })).toBe("fetch")
+  // The waits a read set (a failed read, a lease held elsewhere) end after a worked turn too, never after a short one.
+  expect(reason({ lastTurnMs: WORKED_MS }, { noNudgeFetchAt: -1, retryAt: NOW + MIN })).toBe("fetch")
+  expect(reason({ lastTurnMs: WORKED_MS - 1 }, { noNudgeFetchAt: -1, retryAt: NOW + MIN })).toBe("retry-wait")
+  expect(reason({ lastTurnMs: WORKED_MS - 1 }, { noNudgeFetchAt: -1 })).toBe("fetch-floor")
+  // The read came after the turn ended: that turn says nothing about it.
+  expect(reason({ lastTurnMs: WORKED_MS }, { noNudgeFetchAt: 1 })).toBe("fetch-floor")
   // Idle all the time since the last nudge: no turn worked in between.
   expect(reason({ idleSince: NOW - 2 * MIN }, { unchanged: 3, lastSentAt: NOW - 2 * MIN + 1, lastSignature: "sig-1" })).toBe("no-progress")
   expect(reason({ idleSince: NOW - 2 * MIN }, { unchanged: 3, lastSentAt: NOW - 2 * MIN, lastSignature: "sig-1" })).toBe("fetch")
   expect(reason({}, { unchanged: 2, lastSentAt: NOW - MIN, lastSignature: "sig-1" })).toBe("fetch")
   // Idle again after a turn of WORKED_MS or more: the unchanged board no longer holds the nudge back.
-  expect(reason({ idleSince: 0 }, { unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" })).toBe("fetch")
-  expect(reason({ idleSince: 0 }, { unchanged: 9, lastSentAt: -WORKED_MS + 1, lastSignature: "sig-1" })).toBe("no-progress")
-  const after = decide({ gate: GATE, history: { ...freshHistory(), unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" }, now: NOW, snapshot: SNAP })
+  expect(reason({ lastTurnMs: WORKED_MS }, { unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" })).toBe("fetch")
+  // A short turn long after the nudge is no work: only the length of the turn counts.
+  expect(reason({ lastTurnMs: 2 * SEC }, { unchanged: 9, lastSentAt: -8 * MIN, lastSignature: "sig-1" })).toBe("no-progress")
+  const after = decide({ gate: { ...GATE, lastTurnMs: WORKED_MS }, history: { ...freshHistory(), unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" }, now: NOW, snapshot: SNAP })
   expect(after.history).toMatchObject({ unchanged: 1, lastSignature: "sig-1" })
 })
 

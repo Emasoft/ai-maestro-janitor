@@ -58,13 +58,13 @@ _DEFAULT_TIMEOUT_SEC = 300
 # lower it in the same commit. janitor-agent 42 is its exact count too (one file,
 # TRDD-3092LQ5N). Lower a floor in the same commit that removes tests, never to make a red run
 # green.
-# nudge 37 is its exact count (one file, hooks/nudge/tests/nudge.test.ts, measured 2026-12-22 on
+# nudge 38 is its exact count (one file, hooks/nudge/tests/nudge.test.ts, measured 2026-12-22 on
 # Claude Code 2.1.354, TRDD-GOLIQHY3); a removed nudge test must lower it in the same commit.
 # harness-command 29 is its exact count (one file, hooks/harness-command/tests/harness-command.test.ts,
 # measured 2026-12-22 on Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
 # janitor-mods 28 is its exact count (one file, hooks/tests/janitor-mods.test.ts, measured 2026-12-22 on
 # Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
-_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 37, "harness-command": 29, "janitor-mods": 28}
+_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 38, "harness-command": 29, "janitor-mods": 28}
 
 # hooks/janitor-mods.ts is one file that loads two mods, not a hooks/<mod> folder (TRDD-O6ZCSAK6). Its run
 # assembles that file, the two mods it may import and hooks/tests, and nothing else of hooks/: an import that
