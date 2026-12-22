@@ -19,13 +19,17 @@ export const HOUR_MS = 3_600_000
 export const MAX_PER_HOUR = 20
 /** Nudges allowed under one unchanged board signature before the progress backoff starts. */
 export const NO_PROGRESS_K = 3
-/** Minutes waited before each further nudge while the board signature stays unchanged. */
-export const BACKOFF_MIN: readonly number[] = [2, 5, 15, 30, 60]
+/**
+ * Minutes waited before each further nudge while the board signature stays unchanged. Never over 10: the
+ * owner wants an idle session nudged as long as work remains, and a 60 min step left sessions idle
+ * (TRDD-F6LC853D, 2026-12-22).
+ */
+export const BACKOFF_MIN: readonly number[] = [2, 5, 10]
 /**
  * Minutes waited after the first, second, ... failed board read in a row. Never under
  * FETCH_FLOOR_MS: every board read renews the drain lease (orchestrator, 2026-12-19).
  */
-export const ERROR_BACKOFF_MIN: readonly number[] = [5, 10, 15, 30, 60]
+export const ERROR_BACKOFF_MIN: readonly number[] = [5, 10]
 /** Another session holds the drain lease: look again after this. */
 export const LEASE_RETRY_MS = 5 * 60_000
 /** Board drained or nothing actionable: look again after this, new cards may come. */
@@ -195,7 +199,7 @@ export function decide(input: DecideInput): Decided {
   // more whatever the board says; a new signature at that read starts the count over.
   if (h.unchanged >= NO_PROGRESS_K && h.lastSentAt !== null) {
     const step = Math.min(h.unchanged - NO_PROGRESS_K, BACKOFF_MIN.length - 1)
-    const wait = (BACKOFF_MIN[step] ?? 60) * 60_000
+    const wait = (BACKOFF_MIN[step] ?? 10) * 60_000
     if (now - h.lastSentAt < wait) {
       const at = h.lastSentAt + wait
       const notify = h.backoffNotified ? undefined : `No board progress after ${h.unchanged} nudges: the next nudge waits ${minutes(wait)} min.`
@@ -253,7 +257,7 @@ export function afterSubmit(h: History, signature: string, now: number): History
 /** A failed board read (or any failed step): wait longer after each failure in a row. */
 export function afterError(h: History, now: number, reason: string): { history: History; retryAt: number; status: string } {
   const errors = h.errors + 1
-  const wait = (ERROR_BACKOFF_MIN[Math.min(errors, ERROR_BACKOFF_MIN.length) - 1] ?? 30) * 60_000
+  const wait = (ERROR_BACKOFF_MIN[Math.min(errors, ERROR_BACKOFF_MIN.length) - 1] ?? 10) * 60_000
   const retryAt = now + wait
   return {
     history: { ...h, errors, retryAt },

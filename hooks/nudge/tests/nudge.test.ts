@@ -290,14 +290,24 @@ test("no progress: three nudges, then the board is read only when a nudge follow
   expect(w.notes.length).toBe(1)
   // Every board read led to a nudge: no read renewed the lease without one.
   expect(w.runs.map(r => r.at)).toEqual(w.submits.map(s => s.at))
-  // A new signature: the next read (after the 15 min step) starts the count over.
+  // A new signature: the next read (after the 10 min step) starts the count over.
   w.world.board = () => board({ signature: "sig-2" })
-  await w.to(1484 * SEC, 5 * SEC)
+  await w.to(1184 * SEC, 5 * SEC)
   expect(w.submits.length).toBe(5)
-  await w.to(1490 * SEC)
+  await w.to(1190 * SEC)
   expect(w.submits.length).toBe(6)
-  await w.to(1550 * SEC)
+  await w.to(1250 * SEC)
   expect(w.submits.length).toBe(7)
+})
+
+test("a board that never changes is still nudged at least every 10 min: an idle session is never left for longer", async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await w.to(60 * MIN, 5 * SEC)
+  const at = w.submits.map(s => s.at)
+  expect(at.length).toBeGreaterThanOrEqual(9)
+  for (const [i, t] of at.entries()) expect(t - (at[i - 1] ?? t)).toBeLessThanOrEqual(10 * MIN + 5 * SEC)
+  expect(T0 + 60 * MIN - (at.at(-1) ?? 0)).toBeLessThanOrEqual(10 * MIN + 5 * SEC)
 })
 
 test("a board CLI that cannot start backs off 5, 10 min: no tight loop, never under the fetch floor", async ($, on) => {
@@ -445,7 +455,7 @@ test("each board answer but work is no nudge, and starts the fetch floor", () =>
   expect(sent.history).toMatchObject({ noNudgeFetchAt: null, unchanged: 1, lastSentAt: NOW, lastSignature: "sig-1" })
 })
 
-test("failed reads in a row wait 5, 10, 15, 30, then 60 min", () => {
+test("failed reads in a row wait 5, then 10 min and never longer", () => {
   let h = freshHistory()
   const waits: number[] = []
   for (let i = 0; i < 6; i++) {
@@ -453,7 +463,7 @@ test("failed reads in a row wait 5, 10, 15, 30, then 60 min", () => {
     waits.push(f.retryAt / MIN)
     h = f.history
   }
-  expect(waits).toEqual([5, 10, 15, 30, 60, 60])
+  expect(waits).toEqual([5, 10, 10, 10, 10, 10])
 })
 
 test("the CLI line is parsed and checked; anything else is an error", () => {

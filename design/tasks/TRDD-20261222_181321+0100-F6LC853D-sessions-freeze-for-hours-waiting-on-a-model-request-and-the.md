@@ -1,0 +1,35 @@
+---
+trdd-id: F6LC853D
+title: Sessions freeze for hours waiting on a model request and the idle nudge never fires for them
+column: dev
+status: tasked
+created: 2026-12-22T18:13:21+0100
+updated: 2026-12-22T18:22:46+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: bugfix
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-22T18:13:21+0100
+---
+
+# Sessions freeze for hours waiting on a model request and the idle nudge never fires for them
+
+OWNER 2026-12-22 (verbatim): i can't believe you still haven't implemented the mod to nudge the main claude! I have 16 instances of claude code idle because of that! the janitor is not doing its job of ensuring continuity! / it is not working at all. i had to wake up each of those sessions personally. The owner then sent 38 docs links to read in full; the 20 pages are saved in reports_dev/main-agent/cc-docs.
+
+MEASURED from the transcripts of the 16 sessions, 2026-12-22: (1) FROZEN, not idle: ub-mode-gates and reminzer end at an api-request record of 12:36 and 12:37 after a human prompt and hold no reply hours later; tldr-code froze 168 min after a nudge at 12:35, 3-pillars 166 min after a human prompt. claude agents reports them busy, so the nudge skips them. pid 6846 (ub-mode-gates) still held an open connection to the API. (2) Ticket sessions show the same shape (TRDD-55NZ3T47); ticket GQ0CVYXQ logged api-request at 22:54, 05:00 and 11:05 UTC, six hours apart. (3) The nudge works when a session is idle: fastedit got 28 or more. (4) It goes silent by our own rules: no-progress backoff up to 60 min, board-error backoff up to 60 min, one refused nudge or a Stop until the person types, and a session with background work.
+
+LIKELY CAUSE of the freeze, not proven: scripts/lib/settings_ensurer.py sets CLAUDE_CODE_RETRY_WATCHDOG=1. By the docs, a request that meets a usage limit then waits for the reset with no cap, and CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS is unset, so no check is made whether the limit was lifted, for example by an account switch. No 429 was seen in a log.
+
+PLAN: a. settings_ensurer adds CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS=60000 (minimum 60000, claude 2.1.305 or later, read at start of a session). b. Cap the nudge backoffs at 10 min. c. Detect a busy session with no transcript growth for N minutes and recover or alert. d. Re-check the idle rules against the docs pages the owner sent.
+
+## Approval log
+
+- 2026-12-22T18:13:21+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-22 done: settings_ensurer adds the usage-limit recheck at 60000 ms (20 tests pass); nudge backoffs capped at 10 min with a test (34 pass). Read by me: the mods API page whole and the session-state sections of agent-view; a worker reads the other pages. Docs facts: prompt.submit waits until the session is idle, so a nudge can never free a frozen session; mod timers keep running between turns; after a Stop every call that starts work is refused until the person types; claude agents status is only busy, waiting or idle, with no value for a stalled request. NOT done: detection and recovery of a frozen session (busy, no transcript growth), and the no-nudge windows after a refused nudge and during background work. The settings key reaches a session only at its next start. Publish run 12 failed on three timing tests of the secret shield under load, not on this work.

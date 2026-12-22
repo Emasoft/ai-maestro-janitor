@@ -51,6 +51,10 @@ ENV_ADD_IF_MISSING: dict[str, str] = {
     "CLAUDE_CODE_FORK_SUBAGENT": "1",
     "CLAUDE_AUTO_BACKGROUND_TASKS": "1",
     "CLAUDE_CODE_RETRY_WATCHDOG": "1",
+    # Without it the watchdog above waits for the usage limit to reset with no cap and never looks again, so a
+    # session stays "busy" for hours after an account switch lifted the limit, and no nudge reaches it
+    # (TRDD-F6LC853D, owner report 2026-12-22). 60000 is the documented minimum; older claude versions ignore it.
+    "CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS": "60000",
     "CLAUDE_AFK_COUNTDOWN_MS": "20000",
     "CLAUDE_AFK_TIMEOUT_MS": "300000",
     "CLAUDE_ASYNC_AGENT_STALL_TIMEOUT_MS": "2000000",
