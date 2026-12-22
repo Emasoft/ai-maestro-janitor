@@ -4,7 +4,7 @@ title: Secret shield leaves a complete provider key visible when it is glued to 
 column: todo
 status: tasked
 created: 2026-12-22T17:04:11+0100
-updated: 2026-12-22T17:04:11+0100
+updated: 2026-12-22T19:31:26+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -26,3 +26,4 @@ Found 2026-12-22 by the worker test of secrets-shield-core v0.5.0-rc2 (reports/s
 ## Approval log
 
 - 2026-12-22T17:04:11+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-22 not planned in secrets-shield-core 0.5.0; the janitor copy is to be patched after release 3.13.3.

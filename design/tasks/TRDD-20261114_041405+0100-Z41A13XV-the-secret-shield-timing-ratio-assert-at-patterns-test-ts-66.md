@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-19T00:45:23+0100
+updated: 2026-12-22T19:31:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -36,6 +36,7 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 ## Approval log
 
 - 2026-11-14T04:14:05+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-22 fix in a5cd61715: when only timing tests fail, each file that holds one runs again alone, at most twice, limits unchanged, within 345 s of the start; any other failure still blocks. Limit of the fix: at 100 percent CPU cards.test.ts also failed when run alone (9 timing failures in the full run), so a release still needs a calmer host. publish.py was left unchanged because the ubs header_injection detector cannot finish on it, which blocks any commit that stages it.
 
 ## Notes
 
