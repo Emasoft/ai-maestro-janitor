@@ -12,48 +12,74 @@ import { harnessPromptSubmit, harnessSessionStart, harnessSessionState, harnessS
 import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop } from "./nudge/register"
 
 type Pass<E, R> = (e: E) => Promise<R>
-type Handler<E, R> = ($: EngineInterface, e: E, next: Pass<E, R>) => R | Promise<R>
+type Step<E, R> = (e: E, next: Pass<E, R>) => R | Promise<R>
+type OnThrow = (mod: string, err: unknown) => void
 
-function logThrow($: EngineInterface, where: string, err: unknown): void {
+function logThrow($: EngineInterface, event: string, mod: string, err: unknown): void {
   try {
-    $.ui.log(`janitor-mods: ${where} threw, the event went on without it: ${err instanceof Error ? err.message : String(err)}`, { to: "debug" })
+    $.ui.log(`janitor-mods: ${mod} ${event} threw, the event went on without it: ${err instanceof Error ? err.message : String(err)}`, { to: "debug" })
   } catch {
     // A failed log line must not cost the event either.
   }
 }
 
 /**
- * Runs one mod with the rest of the chain below it. A throw in the mod is logged and the event goes
+ * Runs one mod with the rest of the chain below it. A throw in the mod is reported and the event goes
  * on: the result from below stands when the mod had already asked for it, else it is asked for now.
- * A failure from below is not the mod: it goes up unchanged and unlogged, as if the mod were absent.
+ * A failure from below is not the mod: it goes up unchanged and unreported, as if the mod were absent.
  */
-async function contained<E, R>($: EngineInterface, e: E, next: Pass<E, R>, where: string, handler: Handler<E, R>): Promise<R> {
+async function contained<E, R>(e: E, next: Pass<E, R>, mod: string, step: Step<E, R>, onThrow: OnThrow): Promise<R> {
   let below: Promise<R> | null = null
-  let belowFailed: { err: unknown } | null = null
+  const failedBelow: unknown[] = []
   // Memoized: every call of `next` really runs what is below again, and a mod that threw after
   // calling it (awaited or not) must not make the event, or the mod below, happen twice.
-  const once: Pass<E, R> = event => (below ??= next(event).catch((err: unknown) => {
-    belowFailed = { err }
+  const once: Pass<E, R> = seen => (below ??= next(seen).catch((err: unknown) => {
+    failedBelow.push(err)
     throw err
   }))
   try {
     // Called with no await before it: both mods note session.state and session.stop synchronously.
-    return await handler($, e, once)
+    return await step(e, once)
   } catch (err) {
-    if (belowFailed === null || (belowFailed as { err: unknown }).err !== err) logThrow($, where, err)
+    if (!failedBelow.includes(err)) onThrow(mod, err)
     return once(e)
   }
 }
 
-function both<E, R>($: EngineInterface, e: E, next: Pass<E, R>, event: string, nudge: Handler<E, R>, harness: Handler<E, R>): Promise<R> {
-  return contained($, e, seen => contained($, seen, next, `harness-command ${event}`, harness), `nudge ${event}`, nudge)
+/** nudge, then harness-command, then `next`. */
+function chained<E, R>(e: E, next: Pass<E, R>, nudge: Step<E, R>, harness: Step<E, R>, onThrow: OnThrow): Promise<R> {
+  return contained(e, seen => contained(seen, next, "harness-command", harness, onThrow), "nudge", nudge, onThrow)
 }
 
+// The engine follows `$` only into a function named in the call: one declared at the top of this file
+// or imported from a file of the module. A handler handed over as a parameter stops the module from
+// loading ("$ is passed to ..., which is not a function declared at the top of this file"), so each
+// hook names both handlers here and the chain above never sees `$`.
 export const register: Register = (on, options) => {
-  on("session.start", ($, e, next) => both($, e, next, "session.start", nudgeSessionStart, harnessSessionStart))
-  on("session.state", ($, e, next) => both($, e, next, "session.state", nudgeSessionState, harnessSessionState))
-  on("session.stop", ($, e, next) => both($, e, next, "session.stop", nudgeSessionStop, harnessSessionStop))
+  on("session.start", ($, e, next) => chained(
+    e, next,
+    (seen, below) => nudgeSessionStart($, seen, below),
+    (seen, below) => harnessSessionStart($, seen, below),
+    (mod, err) => logThrow($, "session.start", mod, err),
+  ))
+  on("session.state", ($, e, next) => chained(
+    e, next,
+    (seen, below) => nudgeSessionState($, seen, below),
+    (seen, below) => harnessSessionState($, seen, below),
+    (mod, err) => logThrow($, "session.state", mod, err),
+  ))
+  on("session.stop", ($, e, next) => chained(
+    e, next,
+    (seen, below) => nudgeSessionStop($, seen, below),
+    (seen, below) => harnessSessionStop($, seen, below),
+    (mod, err) => logThrow($, "session.stop", mod, err),
+  ))
   // The pass-through .catch both mods have on their own: a prompt is never lost to a failure or a timeout here.
-  on("prompt.submit", ($, e, next) => both($, e, next, "prompt.submit", nudgePromptSubmit, harnessPromptSubmit)).catch(($, e, next) => next(e))
+  on("prompt.submit", ($, e, next) => chained(
+    e, next,
+    (seen, below) => nudgePromptSubmit($, seen, below),
+    (seen, below) => harnessPromptSubmit($, seen, below),
+    (mod, err) => logThrow($, "prompt.submit", mod, err),
+  )).catch(($, e, next) => next(e))
   registerHarnessTools(on, options)
 }

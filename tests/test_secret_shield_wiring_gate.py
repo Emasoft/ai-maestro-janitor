@@ -235,10 +235,12 @@ def _resolve_relative(importer: Path, spec: str) -> Path | None:
     return next((c.resolve() for c in candidates if c.is_file()), None)
 
 
-def import_closure_violations(entry: Path, allowed_root: Path) -> list[str]:
-    """Every import reachable from `entry` that names hooks/secret-shield, leaves `allowed_root`,
-    resolves to no file, or is a bare specifier outside _ALLOWED_BARE; [] when the closure is clean."""
-    root = allowed_root.resolve()
+def import_closure_violations(entry: Path, *allowed: Path) -> list[str]:
+    """Every import reachable from `entry` that names hooks/secret-shield, leaves every folder or file
+    of `allowed`, resolves to no file, is computed, or is a bare specifier outside _ALLOWED_BARE; []
+    when the closure is clean."""
+    roots = [path.resolve() for path in allowed]
+    names = ", ".join(root.name if root.is_file() else f"{root.name}/" for root in roots)
     violations: list[str] = []
     seen: set[Path] = set()
     todo = [entry.resolve()]
@@ -247,7 +249,10 @@ def import_closure_violations(entry: Path, allowed_root: Path) -> list[str]:
         if current in seen:
             continue
         seen.add(current)
-        for spec in _SPECIFIER_RE.findall(current.read_text(encoding="utf-8")):
+        source = current.read_text(encoding="utf-8")
+        for call in _COMPUTED_IMPORT_RE.findall(source):
+            violations.append(f"{current.name}: has a computed import {call!r}, so the file it loads cannot be checked")
+        for spec in _SPECIFIER_RE.findall(source):
             where = f"{current.name}: {spec!r}"
             if "secret-shield" in spec:
                 violations.append(f"{where} names the secret-shield mod")
@@ -255,8 +260,8 @@ def import_closure_violations(entry: Path, allowed_root: Path) -> list[str]:
                 target = _resolve_relative(current, spec)
                 if target is None:
                     violations.append(f"{where} resolves to no file")
-                elif not target.is_relative_to(root):
-                    violations.append(f"{where} leaves {root.name}/")
+                elif not any(target.is_relative_to(root) for root in roots):
+                    violations.append(f"{where} leaves {names}")
                 else:
                     todo.append(target)
             elif spec not in _ALLOWED_BARE:
@@ -312,3 +317,78 @@ def test_closure_check_passes_a_clean_mod(tmp_path: Path) -> None:
     (nudge / "logic.ts").write_text("export const x = 1\n", encoding="utf-8")
     (nudge / "register.ts").write_text("import type { Register } from \"claude-code\"\nimport { x } from \"./logic\"\n", encoding="utf-8")
     assert import_closure_violations(nudge / "register.ts", nudge) == []
+
+# ---------- The combined entry: nudge plus harness-command (TRDD-O6ZCSAK6) ----------
+
+
+def test_combined_entry_import_closure_reaches_only_its_two_mods() -> None:
+    """What a modules entry of ./janitor-mods.ts loads is that file and files of hooks/nudge and
+    hooks/harness-command, so that entry cannot load the shield, liveness or janitor-agent."""
+    assert MODS_ENTRY.is_file(), f"{MODS_ENTRY} is gone: a combined modules entry would load nothing"
+    assert import_closure_violations(MODS_ENTRY, *MODS_ENTRY_ROOTS) == []
+
+
+def test_combined_entry_imports_both_mods() -> None:
+    """The entry names both register files, so the closure check above follows real imports."""
+    specifiers = set(_SPECIFIER_RE.findall(MODS_ENTRY.read_text(encoding="utf-8")))
+    assert {"./nudge/register", "./harness-command/register"} <= specifiers
+
+
+def test_no_harness_command_file_leaves_its_folder() -> None:
+    """No module file under hooks/harness-command, its tests included, imports from outside that folder:
+    the same rule hooks/nudge has, so an import added to any of them is caught."""
+    files = sorted(p for suffix in _MODULE_SUFFIXES for p in HARNESS_COMMAND_DIR.rglob(f"*{suffix}"))
+    assert files, f"no module files under {HARNESS_COMMAND_DIR}"
+    assert [v for f in files for v in import_closure_violations(f, HARNESS_COMMAND_DIR)] == []
+
+
+def _combined_tree(root: Path) -> tuple[Path, tuple[Path, Path, Path]]:
+    """A hooks folder with the entry, its two mods and the three mods it may not reach; returns the
+    entry and the roots its imports may stay in, as MODS_ENTRY and MODS_ENTRY_ROOTS name them."""
+    hooks = root / "hooks"
+    for mod in ("nudge", "harness-command", "liveness", "janitor-agent", "secret-shield"):
+        (hooks / mod).mkdir(parents=True)
+        (hooks / mod / "logic.ts").write_text("export const x = 1\n", encoding="utf-8")
+        (hooks / mod / "register.ts").write_text("import type { Register } from \"claude-code\"\nimport { x } from \"./logic\"\n", encoding="utf-8")
+    # A file inside an allowed folder that is really a file of a mod the entry may not load.
+    (hooks / "harness-command" / "linked.ts").symlink_to(hooks / "liveness" / "register.ts")
+    entry = hooks / "janitor-mods.ts"
+    entry.write_text("import { a } from \"./nudge/register\"\nimport { b } from \"./harness-command/register\"\n", encoding="utf-8")
+    return entry, (entry, hooks / "nudge", hooks / "harness-command")
+
+
+def test_closure_check_passes_a_clean_combined_entry(tmp_path: Path) -> None:
+    """The entry may import both mods, and they may import their own files, with no violation."""
+    entry, roots = _combined_tree(tmp_path)
+    assert import_closure_violations(entry, *roots) == []
+
+
+_LEAVES_ENTRY = "leaves janitor-mods.ts, nudge/, harness-command/"
+
+
+@pytest.mark.parametrize(
+    ("importer", "line", "expected"),
+    [
+        ("janitor-mods.ts", "import { s } from \"./secret-shield/register\"", "names the secret-shield mod"),
+        ("janitor-mods.ts", "import { l } from \"./liveness/register\"", _LEAVES_ENTRY),
+        ("janitor-mods.ts", "export * from \"./janitor-agent/register\"", _LEAVES_ENTRY),
+        ("janitor-mods.ts", "import \"./nudge/../liveness/logic\"", _LEAVES_ENTRY),
+        ("janitor-mods.ts", "import \"./harness-command/linked\"", _LEAVES_ENTRY),
+        ("janitor-mods.ts", "const m = await import(`./liveness/register`)", _LEAVES_ENTRY),
+        ("janitor-mods.ts", "const m = await import(\"./nudge/logic\" + tail)", "has a computed import"),
+        ("janitor-mods.ts", "const m = require(name)", "has a computed import"),
+        ("janitor-mods.ts", "import fs from \"node:fs\"", "is a bare import outside"),
+        ("janitor-mods.ts", "import { g } from \"./gone/register\"", "resolves to no file"),
+        ("nudge/register.ts", "import { l } from \"../liveness/register\"", _LEAVES_ENTRY),
+        ("harness-command/register.ts", "import { s } from \"../secret-shield/logic\"", "names the secret-shield mod"),
+        ("harness-command/logic.ts", "import \"../janitor-agent/logic\"", _LEAVES_ENTRY),
+    ],
+    ids=["shield", "liveness", "janitor-agent", "dotdot", "symlink", "backtick", "computed-import", "computed-require", "bare-node", "missing-file", "through-nudge", "shield-through-harness", "two-hops"],
+)
+def test_combined_entry_closure_flags_each_escape(tmp_path: Path, importer: str, line: str, expected: str) -> None:
+    """Each way out of the two folders is reported, from the entry itself or through a file it loads."""
+    entry, roots = _combined_tree(tmp_path)
+    source = entry.parent / importer
+    source.write_text(f"{source.read_text(encoding='utf-8')}{line}\n", encoding="utf-8")
+    violations = import_closure_violations(entry, *roots)
+    assert [v for v in violations if expected in v and v.startswith(f"{source.name}: ")], violations

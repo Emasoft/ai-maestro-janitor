@@ -315,8 +315,9 @@ def _cpv_env() -> dict[str, str]:
 
 # The hooks/ mods whose tests the release gate runs, one `run_secret_shield_tests.py --mod <mod>` each
 # (TRDD-3GP0D06D secret-shield, TRDD-KADV0ZO6 liveness, TRDD-3092LQ5N janitor-agent, TRDD-GOLIQHY3 nudge,
-# TRDD-O6ZCSAK6 harness-command). A mod added here also needs a floor in that script.
-_MOD_TESTS = ("secret-shield", "liveness", "janitor-agent", "nudge", "harness-command")
+# TRDD-O6ZCSAK6 harness-command and janitor-mods, the entry that loads nudge and harness-command together).
+# A mod added here also needs a floor in that script.
+_MOD_TESTS = ("secret-shield", "liveness", "janitor-agent", "nudge", "harness-command", "janitor-mods")
 
 # Wall-clock bound PER MOD for the hooks/ mod tests (scripts/run_secret_shield_tests.py).
 # The secret-shield suite takes ~5 s (841 tests, measured 2026-11-14), liveness ~0.3 s (15 tests); the
