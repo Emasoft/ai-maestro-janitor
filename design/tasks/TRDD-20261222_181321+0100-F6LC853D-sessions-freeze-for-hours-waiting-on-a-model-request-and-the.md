@@ -4,7 +4,7 @@ title: Sessions freeze for hours waiting on a model request and the idle nudge n
 column: dev
 status: tasked
 created: 2026-12-22T18:13:21+0100
-updated: 2026-12-22T22:48:08+0100
+updated: 2026-12-22T23:46:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -37,3 +37,4 @@ PLAN: a. settings_ensurer adds CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS
 2026-12-22 evidence: the reminzer screen read 'Weekly limit reached, retrying in 9s (5pm), attempt 1/100', so for that session the freeze is a usage-limit wait, PROVEN. For ub-mode-gates, tldr-code, 3-pillars and the ticket sessions (TRDD-55NZ3T47) the same cause is INFERRED from timing. ub-mode-gates resumed by itself about 6 h after its request (12:36 to 18:38). Correction: typing did not free tldr-code and 3-pillars, Esc did; both logged 'Request interrupted by user' and worked within 30 s, while text typed at 12:45 stayed queued until 15:23.
 2026-12-22 next build: all owner sessions run in Herdr, which the janitor does not support. A daemon chore will use the hc command (ls, get, read, interrupt, send). First version: act only on a session whose screen shows the usage-limit wait after the account changed, never on a busy session without that text (a long build looks the same), never over a draft, never on a permission prompt, never with --force; start in report-only mode.
 2026-12-22 recovery chore built, commit f2f5c2511 on feat/herdr-recovery, default report-only. Its three test files pass (55, 13, 43); 3 of 32 condition-removal checks confirmed, 29 still to run. The detector finds the wait on the real reminzer screen captured today. Not proven on a real frozen session: the account-change test, the stop key and the send. Before mode on: check in real logs whether a retry writes a new api-request record, because that would hide an earlier switch.
+2026-12-22 owner (verbatim): 'the most important nudge is the one that happens as soon as the agent becomes idle.' Then: 'no, let's just wait some 20 seconds of time after it becomes idle, before nudging it. sometimes a main agent resume the work by itself.' And: 'of course if it has resumed working, the nudging will not necessary anymore.' Done in 4aa8f4152 and corrected in 7b97fd7da (work is the length of the turn, not the time since the last nudge); both are in the 3.13.3 release run. Two edge cases of missed or doubled idle events are fixed on release/next-3.13.4.
