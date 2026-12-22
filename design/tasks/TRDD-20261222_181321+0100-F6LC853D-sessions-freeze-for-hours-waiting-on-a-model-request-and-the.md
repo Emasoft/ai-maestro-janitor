@@ -4,7 +4,7 @@ title: Sessions freeze for hours waiting on a model request and the idle nudge n
 column: dev
 status: tasked
 created: 2026-12-22T18:13:21+0100
-updated: 2026-12-22T18:22:46+0100
+updated: 2026-12-22T18:30:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -33,3 +33,4 @@ PLAN: a. settings_ensurer adds CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS
 
 - 2026-12-22T18:13:21+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-22 done: settings_ensurer adds the usage-limit recheck at 60000 ms (20 tests pass); nudge backoffs capped at 10 min with a test (34 pass). Read by me: the mods API page whole and the session-state sections of agent-view; a worker reads the other pages. Docs facts: prompt.submit waits until the session is idle, so a nudge can never free a frozen session; mod timers keep running between turns; after a Stop every call that starts work is refused until the person types; claude agents status is only busy, waiting or idle, with no value for a stalled request. NOT done: detection and recovery of a frozen session (busy, no transcript growth), and the no-nudge windows after a refused nudge and during background work. The settings key reaches a session only at its next start. Publish run 12 failed on three timing tests of the secret shield under load, not on this work.
+2026-12-22 cause, strong evidence: the frozen sessions sent their request at 12:35 to 12:37 local; at 12:43:50 Claude Code logged that the signed-in claude.ai account changed (tldr-code, 3-pillars, reminzer); the requests stayed unanswered until the owner typed into each session by hand from 15:21, after which tldr-code and 3-pillars logged that the earlier thinking came from another organization and then worked at once. So a request started under the old account is never re-sent under the new one. In ub-mode-gates and reminzer the owner's typed text is still queued behind it. No 429 is logged. NOT verified: that the recheck setting asks with the new account. Recovery idea to test: interrupt the turn, then send continue; after an interruption only the person's input lifts the refusal, so a mod cannot do it alone, but a typed Esc plus text can. Read whole by me: cross-session-messaging and goal. Useful: a peer message is read between tool calls or starts a turn when idle, so it cannot free a frozen session either; goal check-ins start a turn while idle with background work running, at most three.
