@@ -202,6 +202,10 @@ def test_unabsorbed_chores_are_pinned_by_name() -> None:
         # absorbing it would leave stale janitor processes unreaped on a server host. Dry-run until
         # the owner sets CLAUDE_PLUGIN_OPTION_PROCESS_REAPER_MODE=on.
         "process-reaper",
+        # `herdr-recovery` joined 2026-12-22 (TRDD-F6LC853D): the server does not read Herdr terminals, so
+        # absorbing it would leave sessions frozen on a usage-limit wait. Report-only until
+        # CLAUDE_PLUGIN_OPTION_HERDR_RECOVERY_MODE=on.
+        "herdr-recovery",
         # user-plugins-update briefly returned here 2026-08-19 (TRDD-TIZHEPNC) and was
         # then RETIRED from GLOBAL_CHORES entirely 2026-08-20 (TRDD-E39YT9G6): the
         # harness self-updates installed plugins, so no sweep exists to be absorbed OR
