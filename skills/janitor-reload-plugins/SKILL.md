@@ -12,9 +12,11 @@ the cron stub rolls to the new code on its next fire, but the RUNNING session is
 still using the OLD cached hooks and skills until `/reload-plugins` runs. The
 heartbeat surfaces a bare `[janitor-reload]` marker for exactly this — but the
 agent cannot run a built-in slash command via the Skill tool (it refuses
-`/reload-plugins`, `/compact`, `/clear`). This skill is the working path: it
-types `/reload-plugins --force` into this session's own terminal pane (iTerm via
-osascript, or tmux via `send-keys`). `--force` is ALWAYS sent (user directive 2026-07-10): without
+`/reload-plugins`, `/compact`, `/clear`). This skill is the working path. It asks the
+janitor's own tool `mcp__ai-maestro-janitor__run` (hooks/harness-command) to run
+`/reload-plugins --force` inside the harness; only where that tool is not loaded it
+types the command into this session's own terminal pane (iTerm via osascript, or tmux
+via `send-keys`). `--force` is ALWAYS sent (user directive 2026-07-10): without
 it, a plugin whose code is mid-use can refuse the reload and silently stay on the
 old cached version.
 
@@ -52,11 +54,25 @@ session's registry is thin.
 
 ## Instructions
 
-1. **Run the backing script** (fires the detached /reload-plugins at this pane
-   after a short delay). The default is SOFT (TRDD-0GPQROC1): the command is
-   typed without ESC, so it enqueues and runs after the current turn ends — no
-   in-flight work is interrupted. Add `--hard` only when the reload must happen
-   NOW at the cost of the in-flight turn:
+1. **Call the tool `mcp__ai-maestro-janitor__run`** with `command` set to
+   `reload-plugins` and `args` set to `--force`, as the LAST call of the turn. It
+   runs the command inside this process, in any terminal, with no typing. Emit one
+   short line like *"Reloading plugins to pick up the update."* first, then call it:
+   - A `queued: /reload-plugins --force ...` answer → END YOUR TURN IMMEDIATELY and
+     call no more tools: the reload runs once the turn ends and the session is idle.
+     Do not report an outcome, it has not run yet.
+   - A refusal (the janitor kill switch, `harness-command-off.flag`, or any other
+     reason) → tell the user the reason in one line and stop. Do NOT go on to the
+     script: the refusal is the answer, and the script would go around the switch.
+
+   `--hard` belongs to the script. The tool needs none: the turn that asks for the
+   reload is the turn that ends.
+
+2. **Only when that tool is not in your tool list, run the backing script** (fires
+   the detached /reload-plugins at this pane after a short delay). The default is
+   SOFT (TRDD-0GPQROC1): the command is typed without ESC, so it enqueues and runs
+   after the current turn ends — no in-flight work is interrupted. Add `--hard` only
+   when the reload must happen NOW at the cost of the in-flight turn:
 
    ```bash
    # SOFT (default): enqueue /reload-plugins --force (no ESC — runs after the
@@ -70,13 +86,13 @@ session's registry is thin.
 
    Read the one-word result:
    - `RELOAD_FIRED` → the reload is queued at your pane (iTerm or tmux); proceed to
-     step 2.
+     step 3.
    - `NO_ITERM` → this session is not in an automatable terminal (iTerm or tmux),
      so self-trigger isn't available. Tell the user: *"Plugins were auto-updated —
      please run `/reload-plugins --force` now (auto-trigger works in iTerm and tmux)."*
      Then stop.
 
-2. **END YOUR TURN IMMEDIATELY.** The script fired a *detached* keystroke sender
+3. **END YOUR TURN IMMEDIATELY.** The script fired a *detached* keystroke sender
    that, after ~2 s, types `/reload-plugins --force` to your pane. In SOFT mode
    (the default) the command enqueues and runs the moment your turn ends — so
    stopping now is what makes it run promptly. Emit one short line like
@@ -86,17 +102,22 @@ session's registry is thin.
 
 ## Output
 
-One short line to the user, then the turn ends. Side effect: launches a detached
-keystroke sender (osascript in iTerm, `tmux send-keys` in tmux) that types
-`/reload-plugins --force` into this session's own pane — SOFT mode (default) sends
-no ESC (enqueue, runs after the current turn ends), `--hard` prepends a raw ESC
-(interrupt now).
+One short line to the user, then the turn ends. Side effect with the tool: the
+command waits in the harness until the session is idle, then runs. Side effect with
+the script: a detached keystroke sender (osascript in iTerm, `tmux send-keys` in
+tmux) types `/reload-plugins --force` into this session's own pane — SOFT mode
+(default) sends no ESC (enqueue, runs after the current turn ends), `--hard`
+prepends a raw ESC (interrupt now).
 
 ## Done when (terminating conditions)
 
 This skill fires once and ends the turn — it never loops or polls. It is complete
 when ONE of these holds:
 
+- [ ] **queued** — `mcp__ai-maestro-janitor__run` answered `queued: ...`: the one
+  short line is out, END THE TURN IMMEDIATELY (call no more tools). STOP.
+- [ ] **refused** — the tool refused: tell the user its reason, then STOP. The
+  script is not a second try.
 - [ ] **RELOAD_FIRED** — `reload_trigger.py` queued the detached
   `/reload-plugins --force` at this pane: emit one short line (e.g. "Reloading
   plugins to pick up the update.") and END THE TURN IMMEDIATELY (call no more
@@ -134,5 +155,9 @@ sessions.
 
 ## Resources
 
+- `mcp__ai-maestro-janitor__run` — the tool of hooks/harness-command, the first
+  choice; off with `~/.claude/janitor-control/harness-command-off.flag` or the
+  janitor kill switch.
 - `${CLAUDE_PLUGIN_ROOT}/scripts/reload_trigger.py` — backing script (fires the
-  detached /reload-plugins send; soft/enqueue by default, `--hard` for ESC-now).
+  detached /reload-plugins send; soft/enqueue by default, `--hard` for ESC-now), for
+  sessions without that tool.

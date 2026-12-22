@@ -51,11 +51,11 @@ function chained<E, R>(e: E, next: Pass<E, R>, nudge: Step<E, R>, harness: Step<
   return contained(e, seen => contained(seen, next, "harness-command", harness, onThrow), "nudge", nudge, onThrow)
 }
 
-// The engine follows `$` only into a function named in the call: one declared at the top of this file
-// or imported from a file of the module. A handler handed over as a parameter stops the module from
-// loading ("$ is passed to ..., which is not a function declared at the top of this file"), so each
-// hook names both handlers here and the chain above never sees `$`.
-export const register: Register = (on, options) => {
+// The engine follows `$` only into a function the call names: one declared at the top of this file, or
+// a function declaration imported from a file of the module. A handler handed over as a parameter, or
+// imported as a const bound to an arrow, stops the whole module from loading. So each hook names both
+// handlers here, and the chain above never sees `$`.
+export const register: Register = on => {
   on("session.start", ($, e, next) => chained(
     e, next,
     (seen, below) => nudgeSessionStart($, seen, below),
@@ -81,5 +81,5 @@ export const register: Register = (on, options) => {
     (seen, below) => harnessPromptSubmit($, seen, below),
     (mod, err) => logThrow($, "prompt.submit", mod, err),
   )).catch(($, e, next) => next(e))
-  registerHarnessTools(on, options)
+  registerHarnessTools(on)
 }

@@ -6,10 +6,14 @@ trdd-drift releases it only when each blocker's column is terminal AND done. Thi
 the expected edit (a "modules" key in hooks/hooks.json, the only hooks file the plugin loads while
 plugin.json declares none) until each blocker has shipped; it cannot stop someone editing this test.
 
-The nudge mod (TRDD-GOLIQHY3) is meant to ship as a modules entry of its own, ./nudge/register.ts.
-A modules entry loads its file and everything that file imports, so the tests at the end of this
-file pin that closure: the nudge mod imports nothing from hooks/secret-shield and nothing outside
-hooks/nudge. This gate lets exactly that one entry, ["./nudge/register.ts"], through while the blockers are open; every other modules value still waits for them.
+Two modules entries load no shield code and do not wait for the blockers: ./nudge/register.ts, the
+nudge mod alone (TRDD-GOLIQHY3), and ./janitor-mods.ts, which loads hooks/nudge and
+hooks/harness-command together because "modules" takes one path (TRDD-O6ZCSAK6). A modules entry loads
+its file and everything that file imports, so the tests at the end of this file pin both closures: the
+nudge mod imports nothing outside hooks/nudge, and the combined entry nothing outside itself and its two
+folders, so neither reaches hooks/secret-shield, hooks/liveness or hooks/janitor-agent. While the blockers
+are open this gate lets exactly ["./nudge/register.ts"] or ["./janitor-mods.ts"] through; every other
+modules value still waits for them.
 """
 
 from __future__ import annotations
@@ -38,10 +42,18 @@ WIRING_CARD = "2V7OAUPE"  # the card whose blocked-by the gate also reads
 NUDGE_DIR = _REPO / "hooks" / "nudge"
 NUDGE_ENTRY = NUDGE_DIR / "register.ts"
 
-# The one modules value allowed while the blockers are open: the idle-nudge mod alone. Exact list
-# equality, so an added entry, a reordered list, a string, or another spelling of the path all fall
-# back to the blocker gate.
+# The combined entry (TRDD-O6ZCSAK6): "modules" takes one path, so this file loads hooks/nudge and
+# hooks/harness-command together. It may import from itself and those two folders, nothing else.
+HARNESS_COMMAND_DIR = _REPO / "hooks" / "harness-command"
+MODS_ENTRY = _REPO / "hooks" / "janitor-mods.ts"
+MODS_ENTRY_ROOTS = (MODS_ENTRY, NUDGE_DIR, HARNESS_COMMAND_DIR)
+
+# The two modules values allowed while the blockers are open: the idle-nudge mod alone (what hooks.json
+# held before the combined entry; it goes once hooks.json names that one), and the combined entry alone.
+# Exact list equality, so an added entry, a reordered list, a string, or another spelling of the path all
+# fall back to the blocker gate.
 NUDGE_ONLY_MODULES = ["./nudge/register.ts"]
+COMBINED_MODULES = ["./janitor-mods.ts"]
 
 # Columns a blocker can sit in without having shipped: each one must keep the mod unwired.
 # "completed" is left out of this list and of _SHIPPED below: it is done but not terminal
@@ -63,9 +75,10 @@ def wiring_refusal(hooks: dict[str, Any], columns: dict[str, str], blockers: Ite
     """Why `hooks` may not load the secret-shield mod yet, or None when it may."""
     if "modules" not in hooks:
         return None
-    # TRDD-GOLIQHY3: exactly the nudge entry loads no shield code (its import closure is pinned by
-    # test_nudge_import_closure_stays_inside_hooks_nudge), so it does not wait for the blockers.
-    if hooks["modules"] == NUDGE_ONLY_MODULES:
+    # TRDD-GOLIQHY3, TRDD-O6ZCSAK6: either of these two entries, alone in the list, loads no shield code (their
+    # import closures are pinned by test_nudge_import_closure_stays_inside_hooks_nudge and
+    # test_combined_entry_import_closure_reaches_only_its_two_mods), so it does not wait for the blockers.
+    if hooks["modules"] in (NUDGE_ONLY_MODULES, COMBINED_MODULES):
         return None
     # A blocker id absent from the board reads as column "": never assume a card shipped.
     pending = [f"TRDD-{uid} (column {columns.get(uid, '')!r})" for uid in blockers if not _releases(columns.get(uid, ""))]
@@ -367,9 +380,9 @@ def test_no_harness_command_file_leaves_its_folder() -> None:
     assert [v for f in files for v in import_closure_violations(f, HARNESS_COMMAND_DIR)] == []
 
 
-def _combined_tree(root: Path) -> tuple[Path, tuple[Path, Path, Path]]:
+def _combined_tree(root: Path) -> tuple[Path, tuple[Path, ...]]:
     """A hooks folder with the entry, its two mods and the three mods it may not reach; returns the
-    entry and the roots its imports may stay in, as MODS_ENTRY and MODS_ENTRY_ROOTS name them."""
+    entry and the roots its imports may stay in, the ones MODS_ENTRY_ROOTS names."""
     hooks = root / "hooks"
     for mod in ("nudge", "harness-command", "liveness", "janitor-agent", "secret-shield"):
         (hooks / mod).mkdir(parents=True)
@@ -379,7 +392,8 @@ def _combined_tree(root: Path) -> tuple[Path, tuple[Path, Path, Path]]:
     (hooks / "harness-command" / "linked.ts").symlink_to(hooks / "liveness" / "register.ts")
     entry = hooks / "janitor-mods.ts"
     entry.write_text("import { a } from \"./nudge/register\"\nimport { b } from \"./harness-command/register\"\n", encoding="utf-8")
-    return entry, (entry, hooks / "nudge", hooks / "harness-command")
+    # From MODS_ENTRY_ROOTS, not a second list: a root added there makes the escape test of that mod fail.
+    return entry, tuple(hooks / path.name for path in MODS_ENTRY_ROOTS)
 
 
 def test_closure_check_passes_a_clean_combined_entry(tmp_path: Path) -> None:

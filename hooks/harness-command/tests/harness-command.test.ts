@@ -262,6 +262,32 @@ test("list_commands answers the grouped list", async ($, on) => {
   expect((await $.tool.call({ tool: LIST } as any)).result).toBe(listText(COMMANDS as any))
 })
 
+test("the off flag denies list_commands with the reason run gives, and lifting it brings the list back", async ($, on) => {
+  const { w } = engine(on, $)
+  await start($, false)
+  const flag = `${HOME}/.claude/janitor-control/harness-command-off.flag`
+  w.files.set(flag, "")
+  const denied = await $.tool.call({ tool: LIST } as any)
+  expect(denied.deny).toBe("harness-command is switched off (harness-command-off.flag in the janitor control dir)")
+  expect(denied.result).toBeUndefined()
+  expect((await $.tool.call({ tool: RUN, command: "compact" } as any)).deny).toBe(denied.deny)
+  w.files.delete(flag)
+  expect((await $.tool.call({ tool: LIST } as any)).result).toBe(listText(COMMANDS as any))
+})
+
+test("either kill switch file denies list_commands, a query included, with the reason run gives", async ($, on) => {
+  const { w } = engine(on, $)
+  await start($, false)
+  for (const flag of killSwitchPaths({ home: HOME })) {
+    w.files.set(flag, "")
+    const denied = await $.tool.call({ tool: LIST, query: "reload" } as any)
+    expect(denied.deny).toBe("the janitor kill switch is set, so harness-command runs nothing")
+    expect(denied.result).toBeUndefined()
+    expect((await $.tool.call({ tool: RUN, command: "compact" } as any)).deny).toBe(denied.deny)
+    w.files.delete(flag)
+  }
+})
+
 test("after a self-update an idle session reloads once, marks the version, and moves the dispatcher ack", async ($, on) => {
   const { w, to } = engine(on, $)
   await start($)

@@ -266,7 +266,7 @@ export function killSwitchPaths(env: JanitorEnv): string[] {
   return out
 }
 
-/** This mod alone off: the run tool denies and no reload runs. */
+/** This mod alone off: both tools deny and no reload runs. */
 export function modOffPath(env: JanitorEnv): string | null {
   const control = controlDir(env)
   return control === null ? null : `${control}/harness-command-off.flag`

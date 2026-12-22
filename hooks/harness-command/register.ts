@@ -260,7 +260,7 @@ export function harnessPromptSubmit($: EngineInterface, e: SharedEvent<"prompt.s
 }
 
 /** The two tools. No other janitor mod handles them, so hooks/janitor-mods.ts registers them as they are. */
-export const registerHarnessTools: Register = on => {
+export function registerHarnessTools(on: Parameters<Register>[0]): void {
   // RegExp literals: the string form of a matcher takes only built-in tool names. mcp__<plugin>__<tool>.
   on("tool.call", { tool: /^mcp__ai-maestro-janitor__run$/ }, async ($, e) => {
     const off = await offReason($)
@@ -283,10 +283,10 @@ export const registerHarnessTools: Register = on => {
   }).catch(async ($, e, next) => failClosed(LIST_TOOL, next.error))
 }
 
-export const register: Register = (on, options) => {
+export const register: Register = on => {
   on("session.start", harnessSessionStart)
   on("session.state", harnessSessionState)
   on("session.stop", harnessSessionStop)
   on("prompt.submit", harnessPromptSubmit).catch(($, e, next) => next(e))
-  registerHarnessTools(on, options)
+  registerHarnessTools(on)
 }

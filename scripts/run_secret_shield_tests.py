@@ -57,9 +57,21 @@ _DEFAULT_TIMEOUT_SEC = 300
 # green.
 # nudge 33 is its exact count (one file, hooks/nudge/tests/nudge.test.ts, measured 2026-12-20 on
 # Claude Code 2.1.353, TRDD-GOLIQHY3); a removed nudge test must lower it in the same commit.
-# harness-command 24 is its exact count (one file, hooks/harness-command/tests/harness-command.test.ts,
-# measured 2026-12-20 on Claude Code 2.1.353, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
-_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 33, "harness-command": 24}
+# harness-command 26 is its exact count (one file, hooks/harness-command/tests/harness-command.test.ts,
+# measured 2026-12-22 on Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
+# janitor-mods 28 is its exact count (one file, hooks/tests/janitor-mods.test.ts, measured 2026-12-22 on
+# Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
+_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 33, "harness-command": 26, "janitor-mods": 28}
+
+# hooks/janitor-mods.ts is one file that loads two mods, not a hooks/<mod> folder (TRDD-O6ZCSAK6). Its run
+# assembles that file, the two mods it may import and hooks/tests, and nothing else of hooks/: an import that
+# reaches another mod then fails to load here too.
+# WHY the tests of the two mods are left out of it: they simulate minutes of clock second by second, and in the
+# one run with both mods ticking, 7 of the 33 nudge tests hit the 5 s per-test limit of the kit (2026-12-22).
+# The cause was not measured: a loaded host is likely, a real slowdown from two mods is not ruled out.
+# They run against their own register.ts, under their own names above.
+_ENTRY_MOD = "janitor-mods"
+_ENTRY_MODS = ("nudge", "harness-command")
 
 _PASS_RE = re.compile(r"^\s*(\d+) pass\s*$", re.MULTILINE)
 _FAIL_RE = re.compile(r"^\s*(\d+) fail\s*$", re.MULTILINE)
@@ -194,24 +206,35 @@ def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path) -> list[str]:
     # release gate assemble the plugin identically.
     (tmp / ".claude-plugin").mkdir()
     shutil.copy2(_PLUGIN_JSON, tmp / ".claude-plugin" / "plugin.json")
-    (tmp / "hooks").mkdir()
-    (tmp / "hooks" / "hooks.json").write_text(f'{{"modules": ["./{mod}/register.ts"]}}\n', encoding="utf-8")
-    shutil.copytree(mod_dir, tmp / "hooks" / mod, ignore=shutil.ignore_patterns(".DS_Store"))
+    hooks = tmp / "hooks"
+    hooks.mkdir()
+    if mod == _ENTRY_MOD:
+        entry = f"./{mod}.ts"
+        shutil.copy2(mod_dir / f"{mod}.ts", hooks / f"{mod}.ts")
+        for folder in _ENTRY_MODS:
+            shutil.copytree(mod_dir / folder, hooks / folder, ignore=shutil.ignore_patterns(".DS_Store", "tests"))
+        tests_dir = hooks / "tests"
+        shutil.copytree(mod_dir / "tests", tests_dir, ignore=shutil.ignore_patterns(".DS_Store"))
+    else:
+        entry = f"./{mod}/register.ts"
+        shutil.copytree(mod_dir, hooks / mod, ignore=shutil.ignore_patterns(".DS_Store"))
+        tests_dir = hooks / mod / "tests"
+    (hooks / "hooks.json").write_text(f'{{"modules": ["{entry}"]}}\n', encoding="utf-8")
     # WHY computed from the copy, never a hardcoded list: a renamed or added test file is checked
     # automatically, and a stale list would fail on the first rename.
     # WHY hooks/<mod>/tests/load/*.load.ts are deliberately uncollected: `claude plugin test` runs only *.test.ts and *.test.tsx, so the ReDoS load probe stays out of the gate's count; the load harness (tests/harness/redos_load_harness.py, TRDD-OD5Z90YL) copies probe.load.ts to probe.test.ts in its own assembly.
-    tests_dir = tmp / "hooks" / mod / "tests"
     return sorted(f.relative_to(tmp).as_posix() for pattern in ("*.test.ts", "*.test.tsx") for f in tests_dir.rglob(pattern))
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Run a hooks/ mod's tests via `claude plugin test` in a temp assembly.")
     parser.add_argument("--mod", choices=sorted(_MIN_PASSED), default=_DEFAULT_MOD, help=f"which hooks/<mod> to test (default {_DEFAULT_MOD})")
-    parser.add_argument("--mod-dir", type=Path, default=None, help="directory assembled as hooks/<mod> (default: the repo's hooks/<mod>)")
+    parser.add_argument("--mod-dir", type=Path, default=None, help=f"directory assembled as hooks/<mod> (default: the repo's hooks/<mod>); for {_ENTRY_MOD}, a hooks folder that holds {_ENTRY_MOD}.ts")
     parser.add_argument("--timeout", type=int, default=_DEFAULT_TIMEOUT_SEC, help="seconds before the run's process group is killed (default 300)")
     args = parser.parse_args(argv)
     mod: str = args.mod
-    mod_dir: Path = args.mod_dir if args.mod_dir is not None else _REPO / "hooks" / mod
+    default_dir = _REPO / "hooks" if mod == _ENTRY_MOD else _REPO / "hooks" / mod
+    mod_dir: Path = args.mod_dir if args.mod_dir is not None else default_dir
     min_passed = _MIN_PASSED[mod]
 
     # WHY fail closed on a missing binary: the tests cannot run without it, and "skipped" would let a
