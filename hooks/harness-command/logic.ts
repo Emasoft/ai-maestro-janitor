@@ -21,8 +21,12 @@ export const LIST_TOOL_FULL = `mcp__${PLUGIN}__${LIST_TOOL}`
 export const RELOAD_COMMAND = "reload-plugins"
 export const RELOAD_ARGS = "--force"
 
-/** Wait after the session goes idle before the update reload: the person may be about to type. */
-export const RELOAD_GRACE_MS = 20_000
+/**
+ * Wait after the session goes idle before the update reload: the person may be about to type. Shorter than the
+ * nudge wait (hooks/nudge/logic.ts GRACE_MS, 20 s since 2026-12-22): a nudge starts a turn, and the reload would
+ * then have to wait for the next idle.
+ */
+export const RELOAD_GRACE_MS = 10_000
 /** Safety poll: session.state is not raised at load and bursts fold, so a tick looks again. */
 export const TICK_MS = 60_000
 /** $.store key: per session id, the installed janitor version this session already reloaded for. */

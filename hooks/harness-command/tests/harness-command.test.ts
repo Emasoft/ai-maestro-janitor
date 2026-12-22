@@ -351,7 +351,7 @@ test("a draft in the prompt box holds the reload until the box is empty", async 
 test("busy cancels the wait; the next idle starts a fresh grace", async ($, on) => {
   const { w, to } = engine(on, $)
   await start($)
-  await to(10 * SEC)
+  await to(RELOAD_GRACE_MS - 5 * SEC)
   w.status = "busy"
   await $.session.state({ status: "busy" })
   await to(50 * SEC)

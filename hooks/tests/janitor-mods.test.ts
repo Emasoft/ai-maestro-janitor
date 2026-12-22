@@ -282,6 +282,8 @@ test("loaded by the engine, each event reaches Claude Code once and both mods wo
   const w = engine(on)
   await start($)
   expect(w.registeredTools).toEqual(["run", "list_commands"])
+  // An owed reload runs before the nudge starts a turn.
+  expect(RELOAD_GRACE_MS).toBeLessThan(GRACE_MS)
   await w.to(RELOAD_GRACE_MS + SEC)
   expect(w.markerReads.length).toBe(1)
   expect(w.boardReads.length).toBe(0)

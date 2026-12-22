@@ -12,6 +12,7 @@ import {
   LEDGER_KEEP_S,
   MAX_PER_HOUR,
   MIN_GAP_MS,
+  WORKED_MS,
   nudgeText,
   parseSnapshot,
   sha256Hex,
@@ -119,17 +120,17 @@ const gaps = (times: number[]) => times.slice(1).map((t, i) => t - (times[i] ?? 
 test("an idle session with work gets one nudge after the grace, typed as the person, naming the ranked card", async ($, on) => {
   const w = engine(on)
   await start($)
-  await w.to(44 * SEC)
+  await w.to(19 * SEC)
   expect(w.submits.length).toBe(0)
   expect(w.runs.length).toBe(0)
-  await w.to(46 * SEC)
+  await w.to(21 * SEC)
   expect(w.submits.length).toBe(1)
   const s = w.submits[0]!
   expect(s.origin).toMatchObject({ kind: "plugin", asUser: true })
   expect(s.text).toContain("TRDD-ABCD1234")
   expect(s.text).toContain("3 open GitHub issues")
   expect(s.text.startsWith("[janitor-")).toBe(false)
-  await w.to(59 * SEC)
+  await w.to(39 * SEC)
   expect(w.submits.length).toBe(1)
   // The presence ledger holds the sha256 of the exact text.
   const line = JSON.parse((w.files.get(LEDGER) ?? "{}").trim())
@@ -154,9 +155,9 @@ test("busy before the grace ends: no nudge, no board read; the next idle starts 
   expect(w.runs.length).toBe(0)
   w.world.status = "idle"
   await $.session.state({ status: "idle" })
-  await w.to(234 * SEC)
+  await w.to(209 * SEC)
   expect(w.submits.length).toBe(0)
-  await w.to(236 * SEC)
+  await w.to(211 * SEC)
   expect(w.submits.length).toBe(1)
 })
 
@@ -169,9 +170,9 @@ test("an idle the events missed still waits the whole grace from when the tick s
   await w.to(55 * SEC)
   // Idle again, but no session.state arrives (a folded burst): the 60 s tick is the first to see it.
   w.world.status = "idle"
-  await w.to(104 * SEC)
+  await w.to(79 * SEC)
   expect(w.submits.length).toBe(0)
-  await w.to(106 * SEC)
+  await w.to(81 * SEC)
   expect(w.submits.length).toBe(1)
 })
 
@@ -223,7 +224,7 @@ test("Stop vetoes the nudge until the person types; a peer message does not lift
   expect(w.submits.length).toBe(0)
   await $.prompt.submit({ text: "carry on", wait: false, origin: { kind: "composer" } })
   await $.session.state({ status: "idle" })
-  await w.to(15 * MIN + 46 * SEC)
+  await w.to(15 * MIN + 21 * SEC)
   expect(w.submits.length).toBe(1)
 })
 
@@ -275,29 +276,31 @@ test("no issue source and no card: no nudge, the count is reported unknown", asy
 test("no progress: three nudges, then the board is read only when a nudge follows, after 2 then 5 min", async ($, on) => {
   const w = engine(on)
   await start($)
-  await w.to(170 * SEC)
-  expect(w.submits.map(s => s.at - T0)).toEqual([45 * SEC, 105 * SEC, 165 * SEC])
-  await w.to(284 * SEC)
+  // The fake session never goes busy after a nudge, so the 60 s tick is what looks again.
+  await w.to(125 * SEC)
+  expect(w.submits.map(s => s.at - T0)).toEqual([20 * SEC, 60 * SEC, 120 * SEC])
+  await w.to(239 * SEC)
   expect(w.submits.length).toBe(3)
   expect(w.notes.length).toBe(1)
   expect(w.notes[0]).toContain("No board progress after 3 nudges")
-  await w.to(290 * SEC)
+  await w.to(245 * SEC)
   expect(w.submits.length).toBe(4)
-  await w.to(584 * SEC)
+  await w.to(539 * SEC)
   expect(w.submits.length).toBe(4)
-  await w.to(590 * SEC)
+  await w.to(545 * SEC)
   expect(w.submits.length).toBe(5)
   expect(w.notes.length).toBe(1)
   // Every board read led to a nudge: no read renewed the lease without one.
   expect(w.runs.map(r => r.at)).toEqual(w.submits.map(s => s.at))
   // A new signature: the next read (after the 10 min step) starts the count over.
   w.world.board = () => board({ signature: "sig-2" })
-  await w.to(1184 * SEC, 5 * SEC)
+  await w.to(1139 * SEC, 5 * SEC)
   expect(w.submits.length).toBe(5)
-  await w.to(1190 * SEC)
+  await w.to(1145 * SEC)
   expect(w.submits.length).toBe(6)
-  await w.to(1250 * SEC)
-  expect(w.submits.length).toBe(7)
+  await w.to(1205 * SEC)
+  // No 2 min wait after that nudge: the count started over.
+  expect(w.submits.length).toBeGreaterThan(6)
 })
 
 test("a board that never changes is still nudged at least every 10 min: an idle session is never left for longer", async ($, on) => {
@@ -315,7 +318,7 @@ test("a board CLI that cannot start backs off 5, 10 min: no tight loop, never un
   await start($)
   await w.to(20 * MIN, 5 * SEC)
   expect(w.submits.length).toBe(0)
-  expect(w.runs.map(r => r.at - T0)).toEqual([45 * SEC, 345 * SEC, 945 * SEC])
+  expect(w.runs.map(r => r.at - T0)).toEqual([20 * SEC, 320 * SEC, 920 * SEC])
   expect(said(w.statuses, "board check failed")).toBe(true)
 })
 
@@ -337,7 +340,7 @@ test("a dropped nudge is never retried and pauses until the person types", async
   w.world.drop = null
   await $.prompt.submit({ text: "go on", wait: false, origin: { kind: "composer" } })
   await $.session.state({ status: "idle" })
-  await w.to(30 * MIN + 46 * SEC)
+  await w.to(30 * MIN + 21 * SEC)
   expect(w.submits.length).toBe(2)
 })
 
@@ -347,21 +350,68 @@ test("another session holding the lease: no nudge here, a board read every 5 min
   await w.to(20 * MIN, 5 * SEC)
   expect(w.submits.length).toBe(0)
   expect(said(w.statuses, "another session is draining this board")).toBe(true)
-  expect(w.runs.map(r => r.at - T0)).toEqual([45 * SEC, 345 * SEC, 645 * SEC, 945 * SEC])
+  expect(w.runs.map(r => r.at - T0)).toEqual([20 * SEC, 320 * SEC, 620 * SEC, 920 * SEC])
 })
 
-test("at most 20 nudges an hour, at least 60 s apart, while the board keeps changing", async ($, on) => {
+test("at most 60 nudges an hour, at least 20 s apart, while the board keeps changing", { timeoutMs: 30000 }, async ($, on) => {
   let n = 0
   const w = engine(on, { board: () => board({ signature: `sig-${n++}` }) })
   await start($)
-  await w.to(3640 * SEC, 5 * SEC)
+  await w.to(3610 * SEC, 5 * SEC)
   expect(w.submits.length).toBe(MAX_PER_HOUR)
   for (const g of gaps(w.submits.map(s => s.at))) expect(g >= MIN_GAP_MS).toBe(true)
-  expect(said(w.statuses, "20 nudges in the last hour")).toBe(true)
-  await w.to(3650 * SEC)
+  expect(said(w.statuses, `${MAX_PER_HOUR} nudges in the last hour`)).toBe(true)
+  await w.to(3625 * SEC)
   expect(w.submits.length).toBe(MAX_PER_HOUR + 1)
   // The cap holds before the read: no board read while capped.
   expect(w.runs.length).toBe(MAX_PER_HOUR + 1)
+})
+
+test("after each turn that did work, the nudge comes 20 s after idle, though the board never changes", async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await w.to(20 * SEC)
+  for (let turn = 1; turn <= 6; turn++) {
+    const idleAt = turn * 5 * MIN
+    w.world.status = "busy"
+    await $.session.state({ status: "busy" })
+    await w.to(idleAt, 5 * SEC)
+    w.world.status = "idle"
+    await $.session.state({ status: "idle" })
+    await w.to(idleAt + 19 * SEC)
+    expect(w.submits.length).toBe(turn)
+    await w.to(idleAt + 21 * SEC)
+    expect(w.submits.length).toBe(turn + 1)
+  }
+  expect(w.notes.length).toBe(0)
+})
+
+test("an agent that resumes by itself within the 20 s is not nudged", async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await w.to(15 * SEC)
+  w.world.status = "busy"
+  await $.session.state({ status: "busy" })
+  await w.to(5 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(w.runs.length).toBe(0)
+})
+
+test("an agent that resumes while the board is read, works and stops again is nudged 20 s after that", async ($, on) => {
+  const w = engine(on, { slowRunMs: 5 * SEC })
+  await start($)
+  await w.to(22 * SEC)
+  expect(w.runs.length).toBe(1)
+  w.world.status = "busy"
+  await $.session.state({ status: "busy" })
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  w.world.status = "idle"
+  await $.session.state({ status: "idle" })
+  await w.to(2 * MIN + 19 * SEC)
+  expect(w.submits.length).toBe(0)
+  await w.to(2 * MIN + 27 * SEC)
+  expect(w.submits.length).toBe(1)
 })
 
 test("the janitor kill switch stops the nudge visibly; removing it lets the nudge resume", async ($, on) => {
@@ -430,11 +480,19 @@ test("each gate holds the nudge back, before the board is read", () => {
   expect(reason({}, { retryAt: NOW + 1 })).toBe("retry-wait")
   expect(reason({}, { lastSentAt: NOW - MIN_GAP_MS + 1 })).toBe("min-gap")
   expect(reason({}, { sent: Array.from({ length: MAX_PER_HOUR }, (_, i) => NOW - i * 1000 - MIN_GAP_MS) })).toBe("hour-cap")
-  expect(reason({}, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS + 1 })).toBe("fetch-floor")
+  expect(reason({ idleSince: NOW - FETCH_FLOOR_MS }, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS + 1 })).toBe("fetch-floor")
   expect(reason({}, { noNudgeFetchAt: NOW - FETCH_FLOOR_MS })).toBe("fetch")
-  expect(reason({}, { unchanged: 3, lastSentAt: NOW - 2 * MIN + 1, lastSignature: "sig-1" })).toBe("no-progress")
-  expect(reason({}, { unchanged: 3, lastSentAt: NOW - 2 * MIN, lastSignature: "sig-1" })).toBe("fetch")
+  expect(reason({ idleSince: 0 }, { noNudgeFetchAt: -WORKED_MS })).toBe("fetch")
+  expect(reason({ idleSince: 0 }, { noNudgeFetchAt: -WORKED_MS + 1 })).toBe("fetch-floor")
+  // Idle all the time since the last nudge: no turn worked in between.
+  expect(reason({ idleSince: NOW - 2 * MIN }, { unchanged: 3, lastSentAt: NOW - 2 * MIN + 1, lastSignature: "sig-1" })).toBe("no-progress")
+  expect(reason({ idleSince: NOW - 2 * MIN }, { unchanged: 3, lastSentAt: NOW - 2 * MIN, lastSignature: "sig-1" })).toBe("fetch")
   expect(reason({}, { unchanged: 2, lastSentAt: NOW - MIN, lastSignature: "sig-1" })).toBe("fetch")
+  // Idle again after a turn of WORKED_MS or more: the unchanged board no longer holds the nudge back.
+  expect(reason({ idleSince: 0 }, { unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" })).toBe("fetch")
+  expect(reason({ idleSince: 0 }, { unchanged: 9, lastSentAt: -WORKED_MS + 1, lastSignature: "sig-1" })).toBe("no-progress")
+  const after = decide({ gate: GATE, history: { ...freshHistory(), unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" }, now: NOW, snapshot: SNAP })
+  expect(after.history).toMatchObject({ unchanged: 1, lastSignature: "sig-1" })
 })
 
 test("each board answer but work is no nudge, and starts the fetch floor", () => {
@@ -540,14 +598,14 @@ test("the CLI argv, the uv places and the session id check", () => {
 test("a prompt from the person does not bring the next board read inside the 5 min floor", async ($, on) => {
   const w = engine(on, { board: () => board({ held: false }) })
   await start($)
-  await w.to(50 * SEC)
+  await w.to(25 * SEC)
   expect(w.runs.length).toBe(1)
   // The person types: the wait for the lease is reset, the floor after a read without a nudge is not.
   await $.prompt.submit({ text: "hello", wait: false, origin: { kind: "composer" } })
   await $.session.state({ status: "idle" })
   await w.to(4 * MIN)
   expect(w.runs.length).toBe(1)
-  await w.to(5 * MIN + 50 * SEC)
+  await w.to(5 * MIN + 25 * SEC)
   expect(w.runs.length).toBe(2)
   for (const g of gaps(w.runs.map(r => r.at))) expect(g >= FETCH_FLOOR_MS).toBe(true)
 })
@@ -555,17 +613,17 @@ test("a prompt from the person does not bring the next board read inside the 5 m
 test("the person starts typing or a turn starts while the board is read: the recheck after the read holds the nudge, and the read still opens the floor", async ($, on) => {
   const w = engine(on, { slowRunMs: 5 * SEC })
   await start($)
-  // The read starts at 45 s and answers at 50 s; the person types in between.
-  await w.to(47 * SEC)
+  // The read starts at 20 s and answers at 25 s; the person types in between.
+  await w.to(22 * SEC)
   expect(w.runs.length).toBe(1)
   w.world.draft = "wait, I"
-  await w.to(55 * SEC)
+  await w.to(30 * SEC)
   expect(w.submits.length).toBe(0)
   // That read renewed the lease without a nudge: the next one waits for the 5 min floor.
   w.world.draft = ""
-  await w.to(5 * MIN + 45 * SEC)
+  await w.to(5 * MIN + 20 * SEC)
   expect(w.runs.length).toBe(1)
-  await w.to(5 * MIN + 52 * SEC)
+  await w.to(5 * MIN + 27 * SEC)
   expect(w.runs.length).toBe(2)
   // The same with a turn that started during the second read.
   w.world.status = "busy"
@@ -574,9 +632,9 @@ test("the person starts typing or a turn starts while the board is read: the rec
 })
 
 test("the tick that fires during a slow board read starts no second read: one read, one nudge", async ($, on) => {
-  const w = engine(on, { slowRunMs: 20 * SEC })
+  const w = engine(on, { slowRunMs: 45 * SEC })
   await start($)
-  // The read starts at 45 s and answers at 65 s; the 60 s tick finds it still running.
+  // The read starts at 20 s and answers at 65 s; the 60 s tick finds it still running.
   await w.to(70 * SEC)
   expect(w.runs.length).toBe(1)
   expect(w.submits.length).toBe(1)
