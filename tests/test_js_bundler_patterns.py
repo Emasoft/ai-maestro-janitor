@@ -911,9 +911,9 @@ def test_no_catastrophic_backtracking_on_long_inputs() -> None:
         + "\nconst x = { sourcemap: true };\n"
     )
     import time
-    t0 = time.time()
+    t0 = time.process_time()
     findings = jbp.scan_text(pathological)
-    elapsed = time.time() - t0
+    elapsed = time.process_time() - t0
     # Should be well under 1 second on any modern machine.
     assert elapsed < 2.0, f"scan_text too slow: {elapsed:.3f}s"
     # H-15 should still fire on the pragma.

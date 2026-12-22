@@ -9,8 +9,14 @@
 // "escaped" is a distinct verdict, never a pass: a big run under ESCAPE_MS is too fast to time. The sizes are grown by `step` while the big run is under
 // ESCAPE_MS, up to SIZE_CAP; a row still under ESCAPE_MS there proves nothing and the caller must assert it false.
 export const RUNS_PER_ROUND = 5
+// Whether the runtime can count CPU time (see "WHY the clock is process CPU time" below).
+const hasCpuClock = typeof process !== "undefined" && typeof process.cpuUsage === "function"
+export const CLOCK: "cpu" | "wall" = hasCpuClock ? "cpu" : "wall"
 // The round cap. A quadratic scan always uses all of them, so the test that calls this needs an explicit timeoutMs (Bun's default is 5000 ms).
-export const ROUNDS = 10
+// WHY fewer rounds on the wall clock (TRDD-Z41A13XV, 2026-12-22): on a busy host more rounds do not settle a wall-clock ratio. The card growth test used all 10,
+// took 67 to 154 s and still failed, and the whole suite then ran past its 300 s limit. scripts/run_secret_shield_tests.py decides such a test on CPU time under bun.
+// Fewer rounds are never looser: "linear" needs the same proof, so a scan can only lose a pass here, not gain one.
+export const ROUNDS = hasCpuClock ? 10 : 4
 export const ESCAPE_MS = 2
 export const SIZE_CAP = 16 * 1024 * 1024
 // The growth precheck samples the big text up to this many times and grows the sizes as soon as ONE run is under ESCAPE_MS: noise only adds time, so a single fast run
@@ -55,8 +61,6 @@ export const replay = (trajectory: Round[], step: number, factor: number): { ver
 // WHY the clock is process CPU time when the runtime has it (release-gate flake 2026-11-29: two linear scans judged superlinear, ratios 29.9 and 30.4 against a limit of 20.8, at a 1-minute load average of 184 on 14 cores): wall time keeps running while the process is preempted, and under
 // 13x oversubscription a long run is preempted far more often than a short one, so the big minimum never converged down to its true cost. CPU time (user + system) is not spent while the process is preempted, so host load stops inflating the
 // big run, and a quadratic scan still costs quadratic CPU, so the detection power is unchanged. Without process.cpuUsage the wall clock stays.
-const hasCpuClock = typeof process !== "undefined" && typeof process.cpuUsage === "function"
-export const CLOCK: "cpu" | "wall" = hasCpuClock ? "cpu" : "wall"
 const cpuMicros = (): number => {
   const usage = process.cpuUsage()
   return usage.user + usage.system

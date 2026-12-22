@@ -876,9 +876,9 @@ def test_re2_safe_long_input_does_not_hang() -> None:
     """A 100 KB chunk of innocuous shell must scan in well under a second."""
     import time
     text = "echo hello world\n" * 5000  # ~85 KB
-    start = time.time()
+    start = time.process_time()
     findings = cslp.scan_text(text)
-    elapsed = time.time() - start
+    elapsed = time.process_time() - start
     # If any pattern has catastrophic backtracking, this blows up
     # exponentially. 5s is generous; in practice this completes in < 0.2s.
     assert elapsed < 5.0, f"scan took {elapsed:.2f}s (possible ReDoS)"
@@ -891,9 +891,9 @@ def test_re2_safe_adversarial_repetition_does_not_hang() -> None:
     # Throw repeated `set ` / `bash ` prefixes — every Rule 1 alternative
     # gets stressed.
     adversarial = ("set " + "a" * 80 + "\n") * 500
-    start = time.time()
+    start = time.process_time()
     cslp.scan_text(adversarial)
-    elapsed = time.time() - start
+    elapsed = time.process_time() - start
     assert elapsed < 5.0, f"adversarial scan took {elapsed:.2f}s"
 
 

@@ -666,8 +666,8 @@ def test_no_catastrophic_backtracking_on_large_input() -> None:
         "YAML.safe_load(input)\n"
         "Oj.load(data, mode: :compat)\n"
     ) * 1000
-    start = time.perf_counter()
+    start = time.process_time()
     cdp.scan_text(payload)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     # 2s ceiling on 50KB input is generous; real-world < 100ms.
     assert elapsed < 2.0, f"scan_text took {elapsed:.2f}s on 50KB input"

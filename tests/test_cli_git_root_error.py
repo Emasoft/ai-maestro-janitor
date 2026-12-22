@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -86,10 +87,10 @@ def test_ticket_cli_proposals_reports_git_failure_in_one_line(tmp_path: Path, fa
     _assert_one_line(proc, "ticket_cli", tmp_path)
 
 
-# Why timeout(450): the test runs fleet_status up to 2 x 90 s, plus fixture and process
+# Why timeout(450): the last fleet_status run starts within 300 s and may take 90 s, plus fixture and process
 # setup; the old 3 x 120 s loop bound would exceed the suite-wide --timeout=300 (ci.yml and
 # scripts/publish.py _PYTEST_CMD, thread method), which kills the whole xdist worker ("node
-# down"). 450 s covers 2 x 90 s with headroom; the kill is inferred, not observed.
+# down"). 450 s covers 300 s + 90 s with headroom; the kill is inferred, not observed.
 @pytest.mark.timeout(450)
 @pytest.mark.skipif(
     sys.platform != "darwin" or shutil.which("lsof", path="/usr/bin:/bin:/usr/sbin:/sbin") is None,
@@ -111,7 +112,12 @@ def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_wo
     scan_missed = True
     proc: subprocess.CompletedProcess[str] | None = None
     with _fake_claude_session(tmp_path, project):
-        for _attempt in range(2):
+        # Up to 6 scans, none started after 300 s: on 2026-12-22 a host at 100% CPU missed both of the 2 allowed before and blocked
+        # a release. A missed scan only means the check could not start; the check itself is unchanged and runs once.
+        give_up = time.monotonic() + 300
+        for _attempt in range(6):
+            if _attempt > 0 and time.monotonic() > give_up:
+                break
             proc = subprocess.run(
                 [sys.executable, str(FLEET_STATUS), "--text", "--no-open"],
                 cwd=project, capture_output=True, text=True, env=_env(project, failing_worktree_list_git_path), timeout=90,

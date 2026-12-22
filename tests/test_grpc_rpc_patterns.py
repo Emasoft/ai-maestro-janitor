@@ -979,9 +979,9 @@ def test_redos_safety_pathological_input() -> None:
         + "allow_origins=" + "x" * 100 + "\n"
         + "allow_credentials=True\n"
     )
-    start = time.perf_counter()
+    start = time.process_time()
     grp.scan_text(pathological)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     # Generous bound — typical run is ≤ 50 ms; 2 s catches catastrophic
     # backtracking regressions while tolerating slow CI runners.
     assert elapsed < 2.0, f"scan_text took {elapsed:.2f}s on a 50 KB input"

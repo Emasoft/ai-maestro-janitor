@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import stat
 import subprocess
 import sys
@@ -373,23 +374,32 @@ def test_a_subfolder_of_the_repo_is_resolved_to_the_repo_top(box: Box) -> None:
     assert f"Repository: {box.repo.resolve()}" in text
 
 
+def _children_cpu_s() -> float:
+    """CPU seconds (user + system) of every child process waited for so far, their own children included."""
+    used = resource.getrusage(resource.RUSAGE_CHILDREN)
+    return used.ru_utime + used.ru_stime
+
+
 def test_the_common_path_is_fast(box: Box) -> None:
-    """Gate present and the stamp fresh: the hook adds under 100 ms to a bare interpreter start (best of 7 each)."""
+    """Gate present and the stamp fresh: the hook costs under 100 ms of CPU more than a bare interpreter start (best of 7 each)."""
     box.install_gate()
     assert box.run().stdout == ""
     # WHY relative: an absolute wall limit failed in the release run (121 ms, publish run 21) because the host was busy and the interpreter
     # start alone took that long. A bare interpreter start measured in the same loop carries the same load, so the difference is the hook.
+    # WHY CPU time (release 3.13.3, 2026-12-22): the difference in wall time still read 161 ms at 100% CPU, because the longer run is paused
+    # more often. CPU time leaves the pauses out, so the same 100 ms limit measures the hook and not the host.
     # -S would skip site and hide a slow start; the plain interpreter is what the hook wrapper runs.
     hook_times = []
     bare_times = []
     for _ in range(7):
-        start = time.perf_counter()
+        start = _children_cpu_s()
         subprocess.run([sys.executable, "-c", "pass"], capture_output=True, check=False, timeout=60)
-        bare_times.append(time.perf_counter() - start)
-        start = time.perf_counter()
+        bare_times.append(_children_cpu_s() - start)
+        start = _children_cpu_s()
         done = box.run()
-        hook_times.append(time.perf_counter() - start)
+        hook_times.append(_children_cpu_s() - start)
         assert (done.returncode, done.stdout) == (0, "")
+    assert min(bare_times) > 0, "no CPU time was measured for the child processes"
     overhead = min(hook_times) - min(bare_times)
     assert overhead < 0.1, f"hook added {overhead * 1000:.0f} ms (hook {min(hook_times) * 1000:.0f} ms, bare {min(bare_times) * 1000:.0f} ms)"
 

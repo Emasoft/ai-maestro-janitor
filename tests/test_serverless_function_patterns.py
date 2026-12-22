@@ -1151,9 +1151,9 @@ def test_re2_safety_no_catastrophic_input() -> None:
     """
     import time
     pathological = "a" * 50000 + "\n" + "{" * 1000 + "}" * 1000 + "\n"
-    start = time.perf_counter()
+    start = time.process_time()
     findings = sfp.scan_text(pathological)
-    elapsed = time.perf_counter() - start
+    elapsed = time.process_time() - start
     assert elapsed < 5.0, f"Scan took {elapsed:.2f}s — possible catastrophic backtracking"
     # No findings expected on this nonsense input.
     assert isinstance(findings, list)

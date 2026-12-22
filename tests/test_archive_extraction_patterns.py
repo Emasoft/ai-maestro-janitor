@@ -778,9 +778,9 @@ def test_scan_is_fast_on_large_benign_input() -> None:
     import time
 
     benign = ("def foo():\n    pass\n" * 200) + "import os\n" * 50
-    start = time.monotonic()
+    start = time.process_time()
     findings = aep.scan_text(benign)
-    elapsed = time.monotonic() - start
+    elapsed = time.process_time() - start
     assert elapsed < 1.0, f"scan_text too slow: {elapsed:.3f}s"
     # benign code: should produce no archive-extraction findings
     assert findings == []
@@ -798,9 +798,9 @@ def test_scan_is_fast_on_pathological_repeat() -> None:
         + "zipfile.ZipFile(x)\n" * 200
         + "shutil.copyfileobj(a,b)\n" * 200
     )
-    start = time.monotonic()
+    start = time.process_time()
     aep.scan_text(pathological)
-    elapsed = time.monotonic() - start
+    elapsed = time.process_time() - start
     assert elapsed < 2.0, f"scan_text slow on pathological input: {elapsed:.3f}s"
 
 
