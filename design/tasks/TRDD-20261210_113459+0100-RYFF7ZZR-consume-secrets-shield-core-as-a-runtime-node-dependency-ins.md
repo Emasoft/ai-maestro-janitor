@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-22T15:32:10+0100
+updated: 2026-12-22T15:57:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -36,6 +36,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 2026-12-22 v0.5.0-rc1 is up as a pre-release, by the library session: commit 640e3dda3ca2f024e33af705db82213bb6cd7351, asset redact_bridge.mjs, sha256 cdf38644d932525c94eaff5849f5ef8aa5d19609fc2662ac132f9f9c3fda4beb. Announced changes since v0.4.0: eight tool contexts hidden (issue 7), more than half masked assignment values and the issue 16 numbers and glyph bars visible, unlabeled rules off by default, issue 15 not included. Known over-hide: with mysql earlier in a command, a later glued -p value is hidden, a port too. A worker was launched to test it (acceptance shapes, two-way comparison, exemption limits, file redactor); no result yet. Not adopted. The owner has not confirmed the issue 16 and 17 rulings here.
 2026-12-22 v0.5.0-rc2 replaces rc1, by the library session: commit 3b393947106e0b6a82dbf17142a5b1ba1f24e1e2, redact_bridge.mjs sha256 f9c2b5604b0227ce5e6e891a05d54b12bc6a5f8e75205d80273b53ec079764dd. It says rc1 left two password forms visible (a value starting with a hyphen after sshpass -p or docker login -p, and one after a quote that never closes or closes on another line) and that only the tool-command reader changed. The worker was switched to rc2 and told to rerun everything, not rely on that. No result yet; not adopted.
 2026-12-22 read in the v0.5.0-rc2 release notes: the mysql over-hide remains; the new tool-command reader was corrected five times in review, each time for a command line that left the password visible; the false-hit comparison on a real project (3 new findings, called correct) was not repeated after the last reader changes and failed on two more projects for a reason not looked into; no old-against-new comparison of the file redactor. An agent release (issue 19) puts the original text back in readable form whatever rule matched. The janitor worker tests a made-up sample only. Confirming rulings is not adoption.
+2026-12-22, by the library session: the test stays on v0.5.0-rc2 and an rc3 follows after my answer. Known rc2 defects it will fix: a quoted path to the tool and a quoted command holding the same quote inside leave the password VISIBLE; prose such as docker login -p with a literal credential hides an ordinary word; code that joins the mysql -p option to a variable is hidden. So rc2 cannot be adopted whatever the test says. rc3 needs a full rerun of the tool command lines, plus the whole input set compared rc2 against rc3.
 
 ## Owner order
 
