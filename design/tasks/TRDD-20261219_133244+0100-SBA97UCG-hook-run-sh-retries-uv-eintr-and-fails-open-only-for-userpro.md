@@ -4,7 +4,7 @@ title: hook-run.sh retries uv EINTR and fails open only for UserPromptSubmit (Gi
 column: testing
 status: tasked
 created: 2026-12-19T13:32:44+0100
-updated: 2026-12-19T13:33:04+0100
+updated: 2026-12-22T13:14:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -24,6 +24,8 @@ approval-datetime: 2026-12-19T13:32:44+0100
 ## Approval log
 
 - 2026-12-19T13:32:44+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-22: the fix is released in v3.13.0 through v3.13.2 (git tag --contains a5a9e3190). Stays in testing for the field check only: no EINTR launch failure has been observed since, and none can be forced. Unchanged limit: the event match is an unanchored grep over the payload.
+2026-12-22 correction to the line above: whether an EINTR launch failure happened since the release was not checked. Only the release state was checked.
 
 ## Findings 2026-12-19
 

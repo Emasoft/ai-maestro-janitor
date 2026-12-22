@@ -4,7 +4,7 @@ title: memgrep allows USER links to symlink-published PROJECT pages and the spec
 column: testing
 status: tasked
 created: 2026-12-11T10:35:45+0100
-updated: 2026-12-12T07:19:32+0100
+updated: 2026-12-22T13:14:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -35,6 +35,7 @@ approval-datetime: 2026-12-11T10:35:45+0100
 ## Approval log
 
 - 2026-12-11T10:35:45+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-22: fix bbad0206a is in v3.12.0 through v3.13.2, but memgrep on this machine is still 0.3.0 e92f82c (2026-11-16), so the fix is released and not installed here. A plugin update never replaces that binary. Next: reinstall it from scripts/memgrep when CPU is at most 70, then run the issue 436 reproducer against the installed binary. Stays in testing until then.
 
 ## Notes 2026-12-11
 
