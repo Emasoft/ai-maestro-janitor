@@ -59,6 +59,23 @@ def test_script_fails_closed_when_claude_is_not_on_path(tmp_path: Path) -> None:
     assert "`claude` is not on PATH" in result.stderr
 
 
+def test_with_mod_tests_is_refused_for_any_mod_but_the_entry() -> None:
+    """`--with-mod-tests` with another mod is a usage error, never a silently ignored flag (TRDD-O6ZCSAK6)."""
+    result = _run("--mod", "nudge", "--with-mod-tests")
+    assert result.returncode == 2
+    assert "--with-mod-tests needs --mod janitor-mods" in result.stderr
+
+
+@pytest.mark.parametrize("with_mod_tests", [False, True])
+def test_the_entry_assembly_collects_the_mod_suites_only_when_asked(tmp_path: Path, with_mod_tests: bool) -> None:
+    """The expected files of the entry run hold the suites of both mods with the flag, and only its own without it."""
+    expected = shield_runner.assemble_plugin_dir(tmp_path, "janitor-mods", _REPO / "hooks", with_mod_tests=with_mod_tests)
+    own = ["hooks/tests/janitor-mods.test.ts"]
+    mods = ["hooks/harness-command/tests/harness-command.test.ts", "hooks/nudge/tests/nudge.test.ts"]
+    assert expected == (mods + own if with_mod_tests else own)
+    assert not (tmp_path / "hooks" / "secret-shield").exists()
+
+
 @needs_claude
 def test_a_deliberately_failing_shield_test_fails_the_script(tmp_path: Path) -> None:
     """A failing test(...) injected into a copy of the mod makes the script exit 1 (the card's Done-when)."""
