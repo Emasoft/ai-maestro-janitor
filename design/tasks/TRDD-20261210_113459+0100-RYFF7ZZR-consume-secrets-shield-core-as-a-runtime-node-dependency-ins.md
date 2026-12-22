@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-22T16:55:06+0100
+updated: 2026-12-22T17:22:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -40,6 +40,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 2026-12-22, by the library session: one more rc2 defect, fixed for rc3: a tool password quoted on its own, or written in pieces with quotes inside, stays VISIBLE (curl -u, openssl -passin). To expect at adoption: tests/test_nosql_deeper_patterns.py lines 230 and 252 hold values that become visible, because x characters are more than half of them (issue 17 rule). Not checked by me.
 2026-12-22, by the library session: the tool-command reader was rebuilt after rc2 (commit 228a5f6 on v050) and rc3 comes from it; the rest of the code did not change. The rc2 test was narrowed to everything but tool command lines. For rc3 our own shapes cover what its generator (core/tests/shell-quoting.ts) does not: Windows cmd and PowerShell quoting, prose around a command, cut log lines, commands inside code and JSON. Its claim of no visible part in 306000 generated commands is not checked by me.
 2026-12-22 rc2 RESULT, worker report read whole by me, not rerun: reports/sonnet-worker/20261222_162853+0100-v050-rc2-consumer-checks.md. NOT READY. BLOCKER 1: a complete AWS secret access key or session token with a longer mask run glued to it is hidden by our copy and visible in rc2 (bridge and file redactor). BLOCKER 2: a usable complete password becomes visible when mask characters (x included) are more than half of the string. Both come from the issue 17 rule, so provider rules win does not hold there; the owner has not confirmed that rule. Over-hides: words on later lines after a tool name (jsonl), all lines between an unclosed single quote and a later apostrophe, -p and find -print after the word mysql. File redactor can lose an opening quote. Met: all terminal-code boxes; box 3 except the literal written forms of u0026 and form feed. unlabeled off by default holds. Not tested: release and restore (issue 19), scan.ts command line, CRLF, load. Sent to the library session; my answer on rc3 is no while blocker 1 or 2 is open.
+2026-12-22, by the library session, unreleased and unchecked: both rc2 blockers are reproduced and fixed for rc3 (a value more than half masked is left only when no visible piece could be a whole secret), as are the line-spanning over-hides, the mysql port and find cases, --password-stdin and --verbose, quoted netrc and URL query passwords, and the cut key beside 30 dots. The issue 17 code therefore changes. Not planned for 0.5.0: the glued provider key (its card TAZDN7T1, ours NT83M6Y0). The lost opening quote was not reproduced there; our worker is reducing a case. The SOME_SECRET and PASSWORD shapes are intended and not new since v0.4.0.
 
 ## Owner order
 
