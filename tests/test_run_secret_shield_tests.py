@@ -166,9 +166,9 @@ def _suite_output(failed: list[str], *, fail_count: int | None = None, extra: st
 _TWO_FILES = [f"{_SHIELD_TESTS}/a.test.ts", f"{_SHIELD_TESTS}/b.test.ts"]
 
 
-def test_only_the_file_that_holds_a_failed_timing_test_is_run_again() -> None:
-    """A run whose only failure is a timing test names its file with its number of tests, and no other file (TRDD-Z41A13XV)."""
-    assert shield_runner.timing_only_failures(_suite_output([_GROWTH]), _TWO_FILES, 4) == {f"{_SHIELD_TESTS}/a.test.ts": 3}
+def test_only_the_failed_timing_tests_are_run_again() -> None:
+    """A run whose only failure is a timing test names its file and that test, and no other file (TRDD-Z41A13XV)."""
+    assert shield_runner.timing_only_failures(_suite_output([_GROWTH]), _TWO_FILES, 4) == {f"{_SHIELD_TESTS}/a.test.ts": [_GROWTH]}
 
 
 @pytest.mark.parametrize(
@@ -195,37 +195,44 @@ def test_the_release_bound_leaves_room_for_the_timing_reruns() -> None:
     assert shield_runner._DEFAULT_TIMEOUT_SEC < shield_runner._TIMING_DEADLINE_SEC < publish._MOD_TESTS_TIMEOUT_SEC
 
 
-def _assembled_with_only(dest: Path, mod: Path, rel: str) -> Path:
-    """Assemble the mod in `dest` with the single test file `rel`."""
-    dest.mkdir()
-    for other in shield_runner.assemble_plugin_dir(dest, "secret-shield", mod):
-        if other != rel:
-            (dest / other).unlink()
-    return dest
+_CARDS_GROWTH = "card pass: timing > 256 KB of valid cards, one per line takes under 100 ms"
+# A scan that reads the text again from every 1024th character: its time grows with the square of the size.
+_QUADRATIC_TEST = """
+import { measureLinear } from './load/timing'
+test('an injected scan takes under 12 times as long', { timeoutMs: 120000 }, () => {
+  const scan = (text: string): number => {
+    let sum = 0
+    for (let i = 0; i < text.length; i += 1024) for (let j = 0; j < i; j += 16) sum += text.charCodeAt(j)
+    return sum
+  }
+  expect(measureLinear(scan, (size) => 'x'.repeat(size), 65536, 524288).verdict).toBe('linear')
+})
+"""
 
 
-@needs_claude
-@pytest.mark.parametrize("failing", [False, True])
-def test_a_file_run_alone_passes_only_when_all_its_tests_pass(tmp_path: Path, failing: bool, capfd: pytest.CaptureFixture[str]) -> None:
-    """A file whose timing test always fails is refused after two attempts, and the same file without it passes (TRDD-Z41A13XV)."""
-    # WHY one small file and not the whole script: the whole suite also runs the real timing tests, so host load would decide this test.
+@pytest.mark.skipif(shutil.which("bun") is None, reason="bun is not installed here: it is the runtime of the second run")
+@pytest.mark.real_subprocess("bun")
+def test_the_second_run_passes_a_linear_scan_and_refuses_a_quadratic_one(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
+    """Under bun the real card growth test passes, a quadratic scan with the same check fails, and a test that did not run is refused (TRDD-Z41A13XV)."""
     mod = _copy_mod(tmp_path / "secret-shield")
-    rel = f"{_SHIELD_TESTS}/over-bound-json.test.ts"
-    claude = shutil.which("claude")
-    assert claude is not None
-    code, output = shield_runner._run_in_own_session([claude, "plugin", "test", str(_assembled_with_only(tmp_path / "count", mod, rel))], tmp_path, 120)
-    assert code == 0, output
-    count = shield_runner._results_by_file(output)[rel][0]
-    assert count > 0
-    if failing:
-        with (mod / "tests" / "over-bound-json.test.ts").open("a", encoding="utf-8") as handle:
-            handle.write("\ntest('an injected scan takes under 1000 ms', () => {\n  expect(1).toBe(2)\n})\n")
-        count += 1
-    assert shield_runner._passes_alone(claude, "secret-shield", mod, rel, count, time.monotonic() + 240) is not failing
-    assert ("attempt 2 alone: exit 1" in capfd.readouterr().err) is failing
-    if not failing:
-        # One test fewer than the first run saw: the rerun proves nothing about the missing one.
-        assert shield_runner._passes_alone(claude, "secret-shield", mod, rel, count + 1, time.monotonic() + 240) is False
+    cards = f"{_SHIELD_TESTS}/cards.test.ts"
+    with (mod / "tests" / "cards.test.ts").open("a", encoding="utf-8") as handle:
+        handle.write(_QUADRATIC_TEST)
+
+    def second_run(*names: str) -> bool:
+        return shield_runner._pass_under_bun("secret-shield", mod, cards, list(names), time.monotonic() + 240)
+
+    assert second_run(_CARDS_GROWTH)
+    assert not second_run("an injected scan takes under 12 times as long")
+    assert "1 of 1 tests ran" in capfd.readouterr().err
+    assert not second_run(_CARDS_GROWTH, "a test that is not in the file takes under 1 ms")
+
+
+def test_no_second_run_without_bun_or_without_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A missing bun or a passed deadline leaves the run failed (TRDD-Z41A13XV)."""
+    assert not shield_runner._pass_under_bun("secret-shield", _MOD_DIR, f"{_SHIELD_TESTS}/cards.test.ts", [_CARDS_GROWTH], time.monotonic() - 1)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert not shield_runner._pass_under_bun("secret-shield", _MOD_DIR, f"{_SHIELD_TESTS}/cards.test.ts", [_CARDS_GROWTH], time.monotonic() + 240)
 
 
 def test_the_output_summary_gives_bytes_newlines_and_the_last_twenty_lines_of_a_cut_off_run() -> None:
