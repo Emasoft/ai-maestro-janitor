@@ -1,4 +1,4 @@
-import type { EngineInterface, Register } from "claude-code"
+import type { EngineInterface, EventName, EventResult, Hook, Register } from "claude-code"
 
 import {
   RELOADED_KEY,
@@ -189,64 +189,82 @@ const failClosed = (tool: string, error: { message?: string; kind: string }): { 
   deny: `${tool} failed before it could run: ${error.message || error.kind}`,
 })
 
-export const register: Register = on => {
-  on("session.start", async ($, e, next) => {
-    const result = await next(e)
-    // Registered at start only: a tool added mid-session would change the cached tool list.
-    // isDeferred false puts both tools in the prompt tool list, callable without a ToolSearch.
-    try {
-      await $.tool.register({ name: RUN_TOOL, description: RUN_DESCRIPTION, inputSchema: RUN_SCHEMA, isDeferred: false })
-      await $.tool.register({ name: LIST_TOOL, description: LIST_DESCRIPTION, inputSchema: LIST_SCHEMA, isDeferred: false })
-    } catch (err) {
-      $.ui.log(`harness-command: tool registration failed: ${errText(err)}`)
-    }
-    // Only a session a person sits at reloads on its own: a -p run has nobody to wait for.
-    mod.interactive = e.isInteractive === true
-    if (!mod.interactive) return result
-    if (mod.tick === null) mod.tick = $.clock.every(TICK_MS, () => {
-      checkReload($).catch(() => undefined)
-    })
-    // A session, and each load of this plugin, starts idle; that is not raised as session.state.
-    mod.status = "idle"
+/** Why both tools refuse right now, read fresh on every call, or null when neither switch is set. */
+async function offReason($: EngineInterface): Promise<string | null> {
+  const sw = await switches($, await janitorEnv($))
+  if (sw.killSwitch) return "the janitor kill switch is set, so harness-command runs nothing"
+  if (sw.modOff) return "harness-command is switched off (harness-command-off.flag in the janitor control dir)"
+  return null
+}
+
+// The four handlers are exported because hooks/janitor-mods.ts chains them with the ones of
+// hooks/nudge: hooks.json loads one module, and a second `on` for the same event and matcher stops
+// a module from loading. They are function declarations because the engine follows `$` past an import
+// into nothing else: a const bound to an arrow stops the module from loading too. `next` is typed as
+// the bare call, since that is all the chain passes on: a handler that reads next.signal or
+// next.budget does not type-check.
+type SharedEvent<N extends EventName> = Parameters<Hook<N>>[1]
+type SharedResult<N extends EventName> = Promise<EventResult<N>>
+type SharedNext<N extends EventName> = (e: SharedEvent<N>) => SharedResult<N>
+
+export async function harnessSessionStart($: EngineInterface, e: SharedEvent<"session.start">, next: SharedNext<"session.start">): SharedResult<"session.start"> {
+  const result = await next(e)
+  // Registered at start only: a tool added mid-session would change the cached tool list.
+  // isDeferred false puts both tools in the prompt tool list, callable without a ToolSearch.
+  try {
+    await $.tool.register({ name: RUN_TOOL, description: RUN_DESCRIPTION, inputSchema: RUN_SCHEMA, isDeferred: false })
+    await $.tool.register({ name: LIST_TOOL, description: LIST_DESCRIPTION, inputSchema: LIST_SCHEMA, isDeferred: false })
+  } catch (err) {
+    $.ui.log(`harness-command: tool registration failed: ${errText(err)}`)
+  }
+  // Only a session a person sits at reloads on its own: a -p run has nobody to wait for.
+  mod.interactive = e.isInteractive === true
+  if (!mod.interactive) return result
+  if (mod.tick === null) mod.tick = $.clock.every(TICK_MS, () => {
+    checkReload($).catch(() => undefined)
+  })
+  // A session, and each load of this plugin, starts idle; that is not raised as session.state.
+  mod.status = "idle"
+  mod.idleSince = await $.clock.now()
+  scheduleCheck($, RELOAD_GRACE_MS)
+  return result
+}
+
+export async function harnessSessionState($: EngineInterface, e: SharedEvent<"session.state">, next: SharedNext<"session.state">): SharedResult<"session.state"> {
+  // Noted before any await, so a busy that folds in behind cancels the wait at once.
+  mod.status = e.status
+  if (e.status !== "idle") {
+    mod.idleSince = null
+    cancelPending()
+  }
+  const result = await next(e)
+  if (mod.interactive && e.status === "idle" && mod.status === "idle") {
     mod.idleSince = await $.clock.now()
     scheduleCheck($, RELOAD_GRACE_MS)
-    return result
-  })
+  }
+  return result
+}
 
-  on("session.state", async ($, e, next) => {
-    // Noted before any await, so a busy that folds in behind cancels the wait at once.
-    mod.status = e.status
-    if (e.status !== "idle") {
-      mod.idleSince = null
-      cancelPending()
-    }
-    const result = await next(e)
-    if (mod.interactive && e.status === "idle" && mod.status === "idle") {
-      mod.idleSince = await $.clock.now()
-      scheduleCheck($, RELOAD_GRACE_MS)
-    }
-    return result
-  })
+export function harnessSessionStop($: EngineInterface, e: SharedEvent<"session.stop">, next: SharedNext<"session.stop">): SharedResult<"session.stop"> {
+  // After Stop the engine refuses $.command.run until the person types again: wait for that.
+  mod.vetoed = true
+  cancelPending()
+  return next(e)
+}
 
-  on("session.stop", ($, e, next) => {
-    // After Stop the engine refuses $.command.run until the person types again: wait for that.
-    mod.vetoed = true
-    cancelPending()
-    return next(e)
-  })
+export function harnessPromptSubmit($: EngineInterface, e: SharedEvent<"prompt.submit">, next: SharedNext<"prompt.submit">): SharedResult<"prompt.submit"> {
+  // Observe only. Any prompt starts a turn; only the person lifts the Stop veto.
+  cancelPending()
+  if (e.origin?.kind === "composer" || e.origin?.kind === "bridge") mod.vetoed = false
+  return next(e)
+}
 
-  on("prompt.submit", ($, e, next) => {
-    // Observe only. Any prompt starts a turn; only the person lifts the Stop veto.
-    cancelPending()
-    if (e.origin?.kind === "composer" || e.origin?.kind === "bridge") mod.vetoed = false
-    return next(e)
-  }).catch(($, e, next) => next(e))
-
+/** The two tools. No other janitor mod handles them, so hooks/janitor-mods.ts registers them as they are. */
+export const registerHarnessTools: Register = on => {
   // RegExp literals: the string form of a matcher takes only built-in tool names. mcp__<plugin>__<tool>.
   on("tool.call", { tool: /^mcp__ai-maestro-janitor__run$/ }, async ($, e) => {
-    const sw = await switches($, await janitorEnv($))
-    if (sw.killSwitch) return { deny: "the janitor kill switch is set, so harness-command runs nothing" }
-    if (sw.modOff) return { deny: "harness-command is switched off (harness-command-off.flag in the janitor control dir)" }
+    const off = await offReason($)
+    if (off !== null) return { deny: off }
     const request = requestOf(e as unknown as Record<string, unknown>, await $.command.list())
     if (typeof request === "string") return { deny: request }
     // From a timer, not from this hook: the engine rejects a command run from a hook the turn waits on.
@@ -257,7 +275,18 @@ export const register: Register = on => {
   }).catch(async ($, e, next) => failClosed(RUN_TOOL, next.error))
 
   on("tool.call", { tool: /^mcp__ai-maestro-janitor__list_commands$/ }, async ($, e) => {
+    // Refused like run: a list from a switched-off mod reads as an offer to run one of its commands.
+    const off = await offReason($)
+    if (off !== null) return { deny: off }
     const query = (e as unknown as Record<string, unknown>).query
     return { result: listText(await $.command.list(), typeof query === "string" ? query : "") }
   }).catch(async ($, e, next) => failClosed(LIST_TOOL, next.error))
+}
+
+export const register: Register = (on, options) => {
+  on("session.start", harnessSessionStart)
+  on("session.state", harnessSessionState)
+  on("session.stop", harnessSessionStop)
+  on("prompt.submit", harnessPromptSubmit).catch(($, e, next) => next(e))
+  registerHarnessTools(on, options)
 }

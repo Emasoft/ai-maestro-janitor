@@ -1,4 +1,4 @@
-import type { EngineInterface, Register } from "claude-code"
+import type { EngineInterface, EventName, EventResult, Hook, Register } from "claude-code"
 
 import {
   afterError,
@@ -266,67 +266,82 @@ async function onTick($: EngineInterface): Promise<void> {
   await check($)
 }
 
-export const register: Register = on => {
-  on("session.start", async ($, e, next) => {
-    const result = await next(e)
-    // Only a session a person sits at is nudged: a -p run whose mod submits at each idle never
-    // exits (mods api chapter), and an SDK host has no person to speak for. No timer there either.
-    mod.interactive = e.isInteractive === true
-    if (!mod.interactive) return result
-    if (mod.tick === null) mod.tick = $.clock.every(TICK_MS, () => {
-      onTick($).catch(() => undefined)
-    })
-    // A session, and each load of this plugin, starts idle, and that is not raised as
-    // session.state; a load while busy raises busy again, which cancels this wait.
+// The four handlers are exported because hooks/janitor-mods.ts chains them with the ones of
+// hooks/harness-command: hooks.json loads one module, and a second `on` for the same event and
+// matcher stops a module from loading. They are function declarations because the engine follows `$`
+// past an import into nothing else: a const bound to an arrow stops the module from loading too.
+// `next` is typed as the bare call, since that is all the chain passes on: a handler that reads
+// next.signal or next.budget does not type-check.
+type SharedEvent<N extends EventName> = Parameters<Hook<N>>[1]
+type SharedResult<N extends EventName> = Promise<EventResult<N>>
+type SharedNext<N extends EventName> = (e: SharedEvent<N>) => SharedResult<N>
+
+export async function nudgeSessionStart($: EngineInterface, e: SharedEvent<"session.start">, next: SharedNext<"session.start">): SharedResult<"session.start"> {
+  const result = await next(e)
+  // Only a session a person sits at is nudged: a -p run whose mod submits at each idle never
+  // exits (mods api chapter), and an SDK host has no person to speak for. No timer there either.
+  mod.interactive = e.isInteractive === true
+  if (!mod.interactive) return result
+  if (mod.tick === null) mod.tick = $.clock.every(TICK_MS, () => {
+    onTick($).catch(() => undefined)
+  })
+  // A session, and each load of this plugin, starts idle, and that is not raised as
+  // session.state; a load while busy raises busy again, which cancels this wait.
+  const now = await $.clock.now()
+  mod.status = "idle"
+  mod.idleSince = now
+  scheduleAt($, now + GRACE_MS, now)
+  return result
+}
+
+export async function nudgeSessionState($: EngineInterface, e: SharedEvent<"session.state">, next: SharedNext<"session.state">): SharedResult<"session.state"> {
+  // Noted before any await, so a busy that folds in behind cancels the wait at once.
+  if (mod.interactive) {
+    mod.status = e.status
+    if (e.status !== "idle") {
+      mod.idleSince = null
+      cancelPending()
+    }
+  }
+  const result = await next(e)
+  if (mod.interactive && e.status === "idle" && mod.status === "idle") {
     const now = await $.clock.now()
-    mod.status = "idle"
     mod.idleSince = now
     scheduleAt($, now + GRACE_MS, now)
-    return result
-  })
+  }
+  return result
+}
 
-  on("session.state", async ($, e, next) => {
-    // Noted before any await, so a busy that folds in behind cancels the wait at once.
-    if (mod.interactive) {
-      mod.status = e.status
-      if (e.status !== "idle") {
-        mod.idleSince = null
-        cancelPending()
+export function nudgeSessionStop($: EngineInterface, e: SharedEvent<"session.stop">, next: SharedNext<"session.stop">): SharedResult<"session.stop"> {
+  // Stop is the human veto: no nudge until the person sends a prompt of their own. Noted before
+  // any await, as the session.stop docs ask; the engine refuses queued input after a Stop too.
+  if (mod.interactive) {
+    mod.veto = { kind: "stop" }
+    cancelPending()
+    setStatus($, vetoStatus(mod.veto))
+  }
+  return next(e)
+}
+
+export function nudgePromptSubmit($: EngineInterface, e: SharedEvent<"prompt.submit">, next: SharedNext<"prompt.submit">): SharedResult<"prompt.submit"> {
+  // Observe only. A prompt starts a turn, so any pending wait goes; only the person (Enter at
+  // the prompt, or Remote Control) lifts the veto, never a peer, a task notification or a plugin.
+  if (mod.interactive) {
+    cancelPending()
+    if (isPersonOrigin(e.origin)) {
+      if (mod.veto !== null) {
+        mod.veto = null
+        setStatus($, null)
       }
+      mod.history = afterOwnerInput(mod.history)
     }
-    const result = await next(e)
-    if (mod.interactive && e.status === "idle" && mod.status === "idle") {
-      const now = await $.clock.now()
-      mod.idleSince = now
-      scheduleAt($, now + GRACE_MS, now)
-    }
-    return result
-  })
+  }
+  return next(e)
+}
 
-  on("session.stop", ($, e, next) => {
-    // Stop is the human veto: no nudge until the person sends a prompt of their own. Noted before
-    // any await, as the session.stop docs ask; the engine refuses queued input after a Stop too.
-    if (mod.interactive) {
-      mod.veto = { kind: "stop" }
-      cancelPending()
-      setStatus($, vetoStatus(mod.veto))
-    }
-    return next(e)
-  })
-
-  on("prompt.submit", ($, e, next) => {
-    // Observe only. A prompt starts a turn, so any pending wait goes; only the person (Enter at
-    // the prompt, or Remote Control) lifts the veto, never a peer, a task notification or a plugin.
-    if (mod.interactive) {
-      cancelPending()
-      if (isPersonOrigin(e.origin)) {
-        if (mod.veto !== null) {
-          mod.veto = null
-          setStatus($, null)
-        }
-        mod.history = afterOwnerInput(mod.history)
-      }
-    }
-    return next(e)
-  }).catch(($, e, next) => next(e))
+export const register: Register = on => {
+  on("session.start", nudgeSessionStart)
+  on("session.state", nudgeSessionState)
+  on("session.stop", nudgeSessionStop)
+  on("prompt.submit", nudgePromptSubmit).catch(($, e, next) => next(e))
 }
