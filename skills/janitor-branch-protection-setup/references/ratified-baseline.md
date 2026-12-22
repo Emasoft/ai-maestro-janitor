@@ -5,8 +5,9 @@ branch-protection baseline — the two branch rulesets plus a tag-protection
 ruleset (janitor
 [#14](https://github.com/Emasoft/ai-maestro-janitor/issues/14) /
 maintainer [#7](https://github.com/Emasoft/ai-maestro-maintainer-agent/issues/7)).
-Both plugins emit **byte-identical** ruleset JSON after key-sorted
-normalization. This document is the authoritative reference for the
+The maintainer plugin still emits an older shape (force-push block, no owner
+bypass on tags; TRDD-IVY1TBDT), so the two appliers can overwrite each other
+until it is aligned. This document is the authoritative reference for the
 payloads, the required-status-checks auto-detection, and the apply
 algorithm the skill and the Tier 2 guard path share.
 
@@ -143,7 +144,7 @@ so `publish.py` still cuts each `vX.Y.Z` with no bypass needed.
 The `~DEFAULT_BRANCH` magic ref resolves to whatever branch the repo
 declares as its default **at apply time** — so the same ruleset JSON is
 portable across repos that use `main`, `master`, or a custom default,
-and is byte-identical with the maintainer plugin. The janitor library
+and matches the ref the maintainer plugin uses. The janitor library
 accepts a `default_branch` argument only to fail loudly on an empty
 value and for signature symmetry; the emitted `include` is ALWAYS
 `["~DEFAULT_BRANCH"]`, never `["refs/heads/<name>"]`.

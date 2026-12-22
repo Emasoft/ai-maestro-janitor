@@ -648,7 +648,7 @@
     },
     "guard_min_severity": {
       "title": "Guarded Auto-Remediation Minimum Severity",
-      "description": "Severity threshold the underlying finding must reach before guard mode acts. Default: \"critical\". Valid: critical, high, medium, low. Branch-protection baseline is always critical (a default branch with no force-push block is a single-keystroke disaster), so this knob exists for future actions where the severity is variable.",
+      "description": "Severity threshold the underlying finding must reach before guard mode acts. Default: \"critical\". Valid: critical, high, medium, low. The branch-protection baseline is always critical (anyone with write access could delete an unprotected default branch or push to it without a pull request), so this knob exists for future actions where the severity is variable.",
       "type": "string",
       "default": "critical",
       "sensitive": false

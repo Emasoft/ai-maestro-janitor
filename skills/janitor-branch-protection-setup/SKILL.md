@@ -10,8 +10,7 @@ description: Applies the ratified branch-protection baseline to the default bran
 Applies the **ratified three-ruleset baseline** (janitor #14 /
 maintainer #7) on the GitHub repo. The two branch rulesets target the
 `~DEFAULT_BRANCH` magic ref (so the JSON is portable across
-main/master/custom defaults and byte-identical with the maintainer
-plugin), `target: branch`, `enforcement: active`:
+main/master/custom defaults), `target: branch`, `enforcement: active`:
 
 1. **`baseline-history-protect`** — `bypass_actors: [{actor_id: 5,
    actor_type: RepositoryRole, bypass_mode: always}]` (owner bypass)
