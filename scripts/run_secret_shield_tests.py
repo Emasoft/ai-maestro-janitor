@@ -200,7 +200,7 @@ def _run_in_own_session(cmd: list[str], cwd: Path, timeout: int) -> tuple[int, s
     return result.returncode, result.output
 
 
-def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path) -> list[str]:
+def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path, with_mod_tests: bool = False) -> list[str]:
     """Assemble the temp plugin dir for `claude plugin test` in `tmp`; return the expected test files (paths relative to `tmp`)."""
     # WHY a function: the load harness planned in TRDD-OD5Z90YL (D8) reuses it, so the harness and the
     # release gate assemble the plugin identically.
@@ -211,10 +211,11 @@ def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path) -> list[str]:
     if mod == _ENTRY_MOD:
         entry = f"./{mod}.ts"
         shutil.copy2(mod_dir / f"{mod}.ts", hooks / f"{mod}.ts")
+        skipped = (".DS_Store",) if with_mod_tests else (".DS_Store", "tests")
         for folder in _ENTRY_MODS:
-            shutil.copytree(mod_dir / folder, hooks / folder, ignore=shutil.ignore_patterns(".DS_Store", "tests"))
-        tests_dir = hooks / "tests"
-        shutil.copytree(mod_dir / "tests", tests_dir, ignore=shutil.ignore_patterns(".DS_Store"))
+            shutil.copytree(mod_dir / folder, hooks / folder, ignore=shutil.ignore_patterns(*skipped))
+        shutil.copytree(mod_dir / "tests", hooks / "tests", ignore=shutil.ignore_patterns(".DS_Store"))
+        tests_dir = hooks  # the whole folder, so the copied tests of the two mods are expected too
     else:
         entry = f"./{mod}/register.ts"
         shutil.copytree(mod_dir, hooks / mod, ignore=shutil.ignore_patterns(".DS_Store"))
@@ -231,11 +232,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--mod", choices=sorted(_MIN_PASSED), default=_DEFAULT_MOD, help=f"which hooks/<mod> to test (default {_DEFAULT_MOD})")
     parser.add_argument("--mod-dir", type=Path, default=None, help=f"directory assembled as hooks/<mod> (default: the repo's hooks/<mod>); for {_ENTRY_MOD}, a hooks folder that holds {_ENTRY_MOD}.ts")
     parser.add_argument("--timeout", type=int, default=_DEFAULT_TIMEOUT_SEC, help="seconds before the run's process group is killed (default 300)")
+    parser.add_argument("--with-mod-tests", action="store_true", help=f"with --mod {_ENTRY_MOD}: also run the tests of the mods it loads, through that entry (slow; not part of the release gate)")
     args = parser.parse_args(argv)
     mod: str = args.mod
     default_dir = _REPO / "hooks" if mod == _ENTRY_MOD else _REPO / "hooks" / mod
     mod_dir: Path = args.mod_dir if args.mod_dir is not None else default_dir
-    min_passed = _MIN_PASSED[mod]
+    if args.with_mod_tests and mod != _ENTRY_MOD:
+        parser.error(f"--with-mod-tests needs --mod {_ENTRY_MOD}")
+    # Every suite of that run counts, or a mod suite that was not collected would stay above the floor of the entry.
+    min_passed = _MIN_PASSED[mod] + (sum(_MIN_PASSED[name] for name in _ENTRY_MODS) if args.with_mod_tests else 0)
 
     # WHY fail closed on a missing binary: the tests cannot run without it, and "skipped" would let a
     # release ship an untested mod — exactly the gap this script closes.
@@ -249,7 +254,7 @@ def main(argv: list[str]) -> int:
 
     with tempfile.TemporaryDirectory(prefix=f"{mod}-tests-") as tmp_name:
         tmp = Path(tmp_name)
-        expected = assemble_plugin_dir(tmp, mod, mod_dir)
+        expected = assemble_plugin_dir(tmp, mod, mod_dir, with_mod_tests=args.with_mod_tests)
         try:
             code, output = _run_in_own_session([claude, "plugin", "test", str(tmp)], tmp, args.timeout)
         except subprocess.TimeoutExpired:
