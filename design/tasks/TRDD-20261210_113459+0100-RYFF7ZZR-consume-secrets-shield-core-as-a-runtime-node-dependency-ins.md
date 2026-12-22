@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-22T13:01:00+0100
+updated: 2026-12-22T13:30:15+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -29,6 +29,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 - 2026-12-18T16:35:35+0100 — library session report, not verified here: optional passes for op jsonl is commit 42e6839 on its unpushed branch v050, in no release; with passes, the cards and email passes read string values only, so a card number written as a JSON number stays visible.
 - 2026-12-18 — release cautions: (1) keep the three live-secret cards in stash@{0} until it is checked that restoring them cannot auto-commit or publish a secret (design/proposals/ is tracked and pushed); (2) the issue 430 comment must include the stricter published-parent rule correction (card QKPDLJCD) and the issue stays open until PA4MNRQR; (3) open question to the owner: publish despite the 70% CPU limit; the limit holds unless the owner answers yes.
 2026-12-22 the library session asked for the v0.4.0 adoption status and the J1 to J7 shapes. Answered: not adopted, planned and held; J1 to J7 blocked because the guard refused the fixture read twice earlier (not retried today), and the library session takes those questions to the owner. v0.4.0 final was released 2026-12-19 per gh release list; only v0.4.0-rc1 went through part of the consumer checks. Next agent-side step, needing no owner decision: run the Acceptance criterion shapes against the v0.4.0 bridge.
+2026-12-22 correction of the issue 17 open owner question above: I read the issue 17 thread. The library session says there that the owner's later choice covered five named differences and that the general more-than-50-percent rule was not part of it, and it withdrew its claim of a recorded decision as its own reading. So no owner ruling conflicts with the 2026-12-18 order that partial secrets count as already redacted. That order stands for tokens more than half masked; the bracketed marker stays hidden.
 
 ## Owner order
 
