@@ -28,7 +28,7 @@ its settings anyway).
 | Finding | Fix |
 |---|---|
 | `LINEAR_HISTORY` (blocks merges) | Removes the `required_linear_history` rule. If it lives in the janitor's own `baseline-history-protect` (the usual case — an older janitor added it), re-applying the corrected baseline drops it. If it lives in a **user-authored** ruleset, the ruleset is PUT back with ONLY that rule removed — every other rule, condition and bypass actor preserved. |
-| `UNPROTECTED` | Applies the ratified baseline pair (block force-push + deletion, require a PR with 1 approval). |
+| `UNPROTECTED` | Applies the ratified baseline (block deletion of the default branch; require a pull request, with 0 required approvals). The repo-admin role bypasses it, so the owner can still push and rewrite history. |
 | `NO_PR_REVIEW` / `NO_REQUIRED_CHECKS` | The `baseline-pr-and-checks` ruleset (PR review + strict required status checks; CI contexts auto-detected). |
 | `NO_TAG_PROTECT` | The `baseline-tag-protect` ruleset (published `vX.Y.Z` tags become immutable). |
 | workflow / CI **content** (a vulnerable action, a secret leak) | NOT fixed here — routed to `/janitor-github-workflow-doctor` and `/janitor-security-agent`. |

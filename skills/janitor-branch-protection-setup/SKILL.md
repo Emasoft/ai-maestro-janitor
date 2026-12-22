@@ -7,8 +7,8 @@ description: Applies the ratified branch-protection baseline to the default bran
 
 ## Overview
 
-Applies the **ratified two-ruleset baseline** (janitor #14 /
-maintainer #7) on the GitHub default branch. Both rulesets target the
+Applies the **ratified three-ruleset baseline** (janitor #14 /
+maintainer #7) on the GitHub repo. The two branch rulesets target the
 `~DEFAULT_BRANCH` magic ref (so the JSON is portable across
 main/master/custom defaults and byte-identical with the maintainer
 plugin), `target: branch`, `enforcement: active`:
@@ -41,20 +41,21 @@ plugin), `target: branch`, `enforcement: active`:
    * `required_status_checks` with
      `strict_required_status_checks_policy: true` and a
      `required_status_checks` list of `{context: <job>}` entries that is
-     **auto-detected** from the repo's live CI check-runs at apply time
-     (empty list when CI has not run yet — never hard-coded)
+     **auto-detected** from the job names in `.github/workflows/` at apply
+     time (never hard-coded; the whole rule is left out when there are none,
+     because GitHub rejects an empty list with a 422)
 
 This is the same baseline the Tier 2 guarded auto path
 (`scripts/guard/branch_protection_apply.py`) applies — single source of
 truth in `scripts/lib/branch_protection_lib.py::baseline_ruleset_payloads()`.
 The Tier 1 surface (this skill) is for users who want a one-shot
-interactive setup; Tier 2 is for users who flip `guard_mode_enabled` on
-and forget.
+interactive setup; Tier 2 runs on its own while `guard_mode_enabled` is on,
+which is the default.
 
-Both surfaces are idempotent-by-name: each ratified ruleset is PATCHed if
+Both surfaces are idempotent-by-name: each ratified ruleset is PUT if
 one with the same name already exists, else POSTed — so re-running this
-skill is safe and produces no double-apply. After both land, any orphaned
-pre-migration `janitor-baseline` ruleset is **deleted** (only once both
+skill is safe and produces no double-apply. After all three land, any orphaned
+pre-migration `janitor-baseline` ruleset is **deleted** (only once all three
 ratified rulesets are confirmed in place — a failed apply never strips
 the legacy protection).
 
@@ -122,12 +123,12 @@ Its table of contents:
    "
    ```
 
-   Render BOTH JSON payloads (and the auto-detected check list) to the
+   Render ALL THREE JSON payloads (and the auto-detected check list) to the
    user verbatim and ask "apply this?" before running step 3. This is
    the explicit human-in-the-loop step that keeps Tier 1 RULE-1
    compliant.
 
-3. On user confirmation, apply both rulesets (idempotent-by-name) and
+3. On user confirmation, apply all three rulesets (idempotent-by-name) and
    clean up the legacy orphan:
 
    ```bash
@@ -170,15 +171,15 @@ Its table of contents:
    "
    ```
 
-   `apply_baseline_rulesets` PATCHes each ratified ruleset that already
+   `apply_baseline_rulesets` PUTs each ratified ruleset that already
    exists (by name) and POSTs the rest, then DELETEs the orphaned
-   `janitor-baseline` ruleset — but only once both ratified rulesets are
+   `janitor-baseline` ruleset — but only once all three ratified rulesets are
    confirmed in place.
 
 4. Report one line per ruleset — `OK`/`FAIL <reason>` — or `NOOP` if
-   both were already present, and stop. Do NOT chain into other actions;
-   if the user wants the auto path on, they'll flip `guard_mode_enabled`
-   separately.
+   all three were already current, and stop. Do NOT chain into other
+   actions; the auto path is controlled by `guard_mode_enabled`, which is on
+   by default.
 
 ## Output
 
@@ -193,9 +194,9 @@ On failure: `Branch-protection baseline NOT fully applied: <ruleset>: <reason>.`
 * Viewer not admin → abort with `viewer is not admin on <slug>`.
 * `gh api repos/<slug>` fails (network / 404) → abort with the trimmed
   stderr.
-* Ruleset list lookup fails → abort BEFORE applying (can't tell PATCH
+* Ruleset list lookup fails → abort BEFORE applying (can't tell PUT
   from POST → would risk a duplicate).
-* A ruleset POST/PATCH fails (422 schema mismatch, 403 token scope, …) →
+* A ruleset POST/PUT fails (422 schema mismatch, 403 token scope, …) →
   report the trimmed `gh` stderr; the other ratified ruleset is applied
   independently, but the legacy `janitor-baseline` orphan is KEPT (a
   failed apply must never strip the existing protection).
@@ -211,18 +212,18 @@ User: add a baseline ruleset to GitHub
 
 ## Scope
 
-This skill ONLY applies the ratified two-ruleset baseline (and removes
+This skill ONLY applies the ratified three-ruleset baseline (and removes
 the legacy `janitor-baseline` orphan). It does NOT enable the Tier 2
 auto path (`guard_mode_enabled`), does NOT change CODEOWNERS, does NOT
 touch workflow YAMLs, does NOT modify the .github/ directory in any way.
-The Tier 2 path is a separate opt-in via plugin.json.
+The Tier 2 path is a separate setting in plugin.json, on by default.
 
 ## Resources
 
 * `scripts/lib/branch_protection_lib.py` —
-  `baseline_ruleset_payloads()` (the two ratified payloads),
+  `baseline_ruleset_payloads()` (the three ratified payloads),
   `detect_required_status_checks()` (CI auto-detection),
-  `apply_baseline_rulesets()` (idempotent POST/PATCH + legacy cleanup),
+  `apply_baseline_rulesets()` (idempotent POST/PUT + legacy cleanup),
   and every `gh` call used by both Tier 1 (this skill) and Tier 2
   (`scripts/guard/branch_protection_apply.py`).
 * `scripts/guard/branch_protection_apply.py` — the Tier 2 auto path
@@ -249,7 +250,7 @@ Copy this checklist and track your progress:
 * [ ] Resolve the default branch via `gh api repos/<slug>` `.default_branch`
 * [ ] Auto-detect required checks (`detect_required_status_checks(project_root)`
       — parses `.github/workflows/*`)
-* [ ] Render BOTH baseline payload JSONs (with the resolved checks) for
+* [ ] Render ALL THREE baseline payload JSONs (with the resolved checks) for
       user review
 * [ ] Confirm the user wants to apply (DO NOT skip this step — Tier 1
       is human-in-the-loop by definition)
@@ -260,5 +261,5 @@ Copy this checklist and track your progress:
       name-only check calls a ruleset with `rules: []` converged and never
       repairs it (janitor#294 defect 2)
 * [ ] Apply via `bpl.apply_baseline_rulesets(slug, default_branch, project_root)`
-      (PATCH-or-POST both + delete legacy orphan)
+      (create or update all three + delete legacy orphan)
 * [ ] Report one `OK`/`FAIL` line per ruleset (or `NOOP`)

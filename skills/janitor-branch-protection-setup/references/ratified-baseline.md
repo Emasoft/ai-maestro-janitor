@@ -100,9 +100,9 @@ TRDD-I0GZS7XT); the owner may still push and rewrite history directly.
 }
 ```
 
-`required_status_checks` is `[]` when the repo has no CI check-runs yet
-(see auto-detection below). The rule is still present — strict policy on
-— it just gates on no specific contexts until CI surfaces some.
+The `required_status_checks` rule is LEFT OUT when no workflow job is found
+(see auto-detection below): GitHub rejects an empty list with a 422, which
+would fail the whole ruleset, the `pull_request` rule included.
 
 ### 3. `baseline-tag-protect`
 
@@ -220,14 +220,14 @@ the job id (the same value GitHub derives the check context from). The
 result is a **sorted, de-duplicated** list of `{"context": "<name>"}`
 dicts. A single malformed/unreadable workflow is skipped (never fatal);
 a project with no workflows (or all unparseable) yields an empty list —
-the ruleset is still created, gating on no specific contexts.
+the ruleset is still created, without its `required_status_checks` rule.
 
 > Why the workflow CONFIG and not the runtime check-runs API
 > (`repos/{slug}/commits/{branch}/check-runs`): runtime check-runs are
 > EMPTY on a fresh repo whose CI has never run, so the very first PR
 > would be ungated; and check-run *names* do not always equal the
 > *context* GitHub uses for branch-protection matching — feeding the
-> wrong contexts gets the whole rulesets POST/PATCH rejected with
+> wrong contexts gets the whole rulesets POST/PUT rejected with
 > **HTTP 422 Validation Failed**, failing the entire apply. The
 > configured workflow job ids/names are the source of truth GitHub
 > itself derives the contexts from. This is the cross-plugin-agreed
@@ -238,13 +238,13 @@ the ruleset is still created, gating on no specific contexts.
 `branch_protection_lib.apply_baseline_rulesets(slug, default_branch, project_root)`:
 
 1. Fetch the repo's ruleset list ONCE. If the lookup fails, abort the
-   whole apply (we can't tell PATCH from POST → would risk a duplicate).
+   whole apply (we can't tell PUT from POST → would risk a duplicate).
 2. Build a `{name: id}` map from the existing rulesets.
 3. Auto-detect required status checks by parsing `project_root`'s
    `.github/workflows/*`; build the three ratified payloads (only
    baseline-pr-and-checks embeds the checks; the tag ruleset is static).
 4. For each ratified payload, in order:
-   - if a ruleset with the same name already exists → `PATCH
+   - if a ruleset with the same name already exists → `PUT
      repos/{slug}/rulesets/{id}` (reports `updated`),
    - else → `POST repos/{slug}/rulesets` (reports `created`).
 5. **Only if all three ratified rulesets succeeded**, delete the orphaned

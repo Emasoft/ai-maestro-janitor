@@ -634,9 +634,9 @@
     },
     "guard_mode_enabled": {
       "title": "Guarded Auto-Remediation Mode Enabled",
-      "description": "Opt-in master switch for the Tier 2 guarded auto-apply path (default: false). When true, the heartbeat applies the baseline branch ruleset to the default branch automatically \u2014 force-push block, deletion block, pull-request requirement (1 approval, dismiss stale reviews, thread resolution). The baseline deliberately does NOT require linear history (it jams the many-agent merge workflow). Every other janitor remediation stays in user-invoked skills. Even with this on, the apply path no-ops unless every safety gate passes: /janitor-autofix-off NOT set, the authenticated gh viewer is repo admin, and the baseline ruleset is not already present. The Tier 1 user-invoked surface (/janitor-branch-protection-setup) works regardless of this knob.",
+      "description": "Master switch for the Tier 2 guarded auto-apply path (default: true; set to false to opt out). When true, the heartbeat applies the three ratified baseline rulesets automatically: baseline-history-protect (blocks deletion of the default branch; force-push and history rewrite stay allowed), baseline-pr-and-checks (a pull request is required, with 0 approvals, dismiss stale reviews, thread resolution, and the checks found in the workflow files) and baseline-tag-protect (release tags cannot be moved or deleted). The repo-admin role bypasses all three, so the owner can still push directly. The baseline deliberately does NOT require linear history (it jams the many-agent merge workflow). Even with this on, the apply path no-ops unless every safety gate passes: /janitor-autofix-off NOT set, the authenticated gh viewer is repo admin, and the baseline rulesets are not already present and current. The Tier 1 user-invoked surface (/janitor-branch-protection-setup) works regardless of this knob.",
       "type": "boolean",
-      "default": false,
+      "default": true,
       "sensitive": false
     },
     "guard_actions": {

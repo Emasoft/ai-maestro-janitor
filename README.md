@@ -380,22 +380,22 @@ with `CLAUDE_PLUGIN_OPTION_SECURITY_AGENT_HINT=false`.
 - `/janitor-autofix-on` — flip autofix back to the default. Removes the
   sentinel (or overwrites with `on`). Idempotent; no-op when already on.
 - `/janitor-branch-protection-setup` — one-shot interactive setup of the
-  ratified two-ruleset branch-protection baseline (janitor #14 /
-  maintainer #7) on the project's default branch:
-  `baseline-history-protect` (force-push block + deletion block +
-  linear-history, no bypass) and `baseline-pr-and-checks` (1-approval PR
-  review with dismiss-stale + thread-resolution + strict
-  required-status-checks, with the repo-admin role granted an
-  always-bypass so a solo admin is not self-locked). Both target the
-  `~DEFAULT_BRANCH` magic ref (byte-identical with the maintainer
-  plugin). The required status checks are **auto-detected** from the
-  repo's live CI check-runs at apply time (empty when CI has not run yet
-  — never hard-coded). Tier 1 user-invoked surface for TRDD-631fa3de
-  Option B: the skill shows BOTH EXACT JSON payloads (with the resolved
+  ratified branch-protection baseline of three rulesets (janitor #14 /
+  maintainer #7): `baseline-history-protect` (deletion block only; history
+  rewrite and force-push stay allowed, and there is no linear-history rule),
+  `baseline-pr-and-checks` (a pull request is mandatory, with 0 required
+  approvals, dismiss-stale, thread-resolution and strict
+  required-status-checks) and `baseline-tag-protect` (release tags cannot be
+  moved or deleted). The repo-admin role has an always-bypass on all three, so
+  the owner can still push directly and rewrite history. The two branch
+  rulesets target the `~DEFAULT_BRANCH` magic ref. The required status checks
+  are **auto-detected** from the job names in `.github/workflows/` (the rule is
+  left out when there are none). Tier 1 user-invoked surface for TRDD-631fa3de
+  Option B: the skill shows the EXACT JSON payloads (with the resolved
   checks) before applying and waits for confirmation. Idempotent-by-name
-  — each ratified ruleset is PATCHed if present else POSTed, so
+  — each ratified ruleset is updated in place if present, else created, so
   re-running never duplicates; an orphaned pre-migration
-  `janitor-baseline` ruleset is deleted once both ratified rulesets are
+  `janitor-baseline` ruleset is deleted once the ratified rulesets are
   confirmed in place. Refuses when `gh` is missing, the viewer is not
   admin on the repo, or no `repository` URL is declared. The silent
   auto path (no human in the loop) is **ON by default** since 2026-08-12:
