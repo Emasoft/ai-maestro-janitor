@@ -1,0 +1,28 @@
+---
+trdd-id: 349VGS19
+title: Secret shield leaves a secret visible in a JSON line whose key ends in a name and an equals sign
+column: todo
+status: tasked
+created: 2026-12-22T20:26:43+0100
+updated: 2026-12-22T20:26:43+0100
+current-owner: main-agent@ai-maestro-janitor
+created-by: main-agent@ai-maestro-janitor
+task-type: bugfix
+min-approval-requirement: none
+scope: project
+project-id: ai-maestro-janitor
+assignee: main-agent@ai-maestro-janitor
+mandate: true
+mandated-by: none
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-22T20:26:43+0100
+---
+
+# Secret shield leaves a secret visible in a JSON line whose key ends in a name and an equals sign
+
+Found 2026-12-22 with made-up values, reading hooks/secret-shield/patterns.ts. A JSON line with a key such as "password=" (or ending in = and a blank, or a colon) and a secret-like value makes redactJsonLine throw 'redaction broke the JSON of a line'. Six of eight names tried fail; the same names after 'export ' do not. EFFECTS: (1) redactText and redactDeep catch the error in readJsonLines and keep the line as the plain rules left it, so a token or password behind an escaped newline in ANOTHER member of that line stays visible, although it is hidden when the key is absent; the value of the key itself stays visible too. (2) The bridge op jsonl ends with an error, so a whole transcript is refused (fail closed; no script calls that function today). (3) scripts/shield_scan counts the line as json-unredactable and skips redacting the file, so the finding is reported and the file keeps its secrets. The comment in readJsonLines says no known input reaches the catch; this input does. DO: hide each string of the line on its own when the whole-line walk fails, so one bad key cannot switch off the rest; keep the JSON valid; add these shapes as tests. The library session of secrets-shield-core has the shapes and may fix it in 0.5.0 (TRDD-RYFF7ZZR). DONE WHEN: every made-up line of this card comes back as valid JSON with its secrets hidden, and no pattern is loosened.
+
+## Approval log
+
+- 2026-12-22T20:26:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
