@@ -1,5 +1,5 @@
 {
-  "modules": ["./nudge/register.ts"],
+  "modules": ["./janitor-mods.ts"],
   "hooks": {
     "SessionStart": [
       {

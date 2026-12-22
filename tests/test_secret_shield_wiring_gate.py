@@ -6,14 +6,12 @@ trdd-drift releases it only when each blocker's column is terminal AND done. Thi
 the expected edit (a "modules" key in hooks/hooks.json, the only hooks file the plugin loads while
 plugin.json declares none) until each blocker has shipped; it cannot stop someone editing this test.
 
-Two modules entries load no shield code and do not wait for the blockers: ./nudge/register.ts, the
-nudge mod alone (TRDD-GOLIQHY3), and ./janitor-mods.ts, which loads hooks/nudge and
-hooks/harness-command together because "modules" takes one path (TRDD-O6ZCSAK6). A modules entry loads
-its file and everything that file imports, so the tests at the end of this file pin both closures: the
-nudge mod imports nothing outside hooks/nudge, and the combined entry nothing outside itself and its two
-folders, so neither reaches hooks/secret-shield, hooks/liveness or hooks/janitor-agent. While the blockers
-are open this gate lets exactly ["./nudge/register.ts"] or ["./janitor-mods.ts"] through; every other
-modules value still waits for them.
+One modules entry loads no shield code and does not wait for the blockers: ./janitor-mods.ts, which
+loads hooks/nudge and hooks/harness-command together because "modules" takes one path (TRDD-O6ZCSAK6,
+TRDD-GOLIQHY3). A modules entry loads its file and everything that file imports, so the tests at the end
+of this file pin its closure: nothing outside itself and its two folders, so it never reaches
+hooks/secret-shield, hooks/liveness or hooks/janitor-agent. While the blockers are open this gate lets
+exactly ["./janitor-mods.ts"] through; every other modules value still waits for them.
 """
 
 from __future__ import annotations
@@ -48,11 +46,8 @@ HARNESS_COMMAND_DIR = _REPO / "hooks" / "harness-command"
 MODS_ENTRY = _REPO / "hooks" / "janitor-mods.ts"
 MODS_ENTRY_ROOTS = (MODS_ENTRY, NUDGE_DIR, HARNESS_COMMAND_DIR)
 
-# The two modules values allowed while the blockers are open: the idle-nudge mod alone (what hooks.json
-# held before the combined entry; it goes once hooks.json names that one), and the combined entry alone.
-# Exact list equality, so an added entry, a reordered list, a string, or another spelling of the path all
-# fall back to the blocker gate.
-NUDGE_ONLY_MODULES = ["./nudge/register.ts"]
+# The one modules value allowed while the blockers are open: the combined entry alone. Exact list
+# equality, so an added entry, a string, or another spelling of the path all fall back to the blocker gate.
 COMBINED_MODULES = ["./janitor-mods.ts"]
 
 # Columns a blocker can sit in without having shipped: each one must keep the mod unwired.
@@ -75,10 +70,9 @@ def wiring_refusal(hooks: dict[str, Any], columns: dict[str, str], blockers: Ite
     """Why `hooks` may not load the secret-shield mod yet, or None when it may."""
     if "modules" not in hooks:
         return None
-    # TRDD-GOLIQHY3, TRDD-O6ZCSAK6: either of these two entries, alone in the list, loads no shield code (their
-    # import closures are pinned by test_nudge_import_closure_stays_inside_hooks_nudge and
+    # TRDD-O6ZCSAK6: this entry, alone in the list, loads no shield code (its import closure is pinned by
     # test_combined_entry_import_closure_reaches_only_its_two_mods), so it does not wait for the blockers.
-    if hooks["modules"] in (NUDGE_ONLY_MODULES, COMBINED_MODULES):
+    if hooks["modules"] == COMBINED_MODULES:
         return None
     # A blocker id absent from the board reads as column "": never assume a card shipped.
     pending = [f"TRDD-{uid} (column {columns.get(uid, '')!r})" for uid in blockers if not _releases(columns.get(uid, ""))]
@@ -184,12 +178,6 @@ def test_gate_ignores_hooks_json_without_modules() -> None:
 
 
 @pytest.mark.parametrize("column", _NEVER_SHIPPED)
-def test_gate_allows_exactly_the_nudge_entry_while_blockers_are_open(column: str) -> None:
-    """TRDD-GOLIQHY3: the nudge-only entry loads no shield code, so open blockers do not hold it."""
-    assert wiring_refusal({"hooks": {}, "modules": ["./nudge/register.ts"]}, dict.fromkeys(BLOCKERS, column), BLOCKERS) is None
-
-
-@pytest.mark.parametrize("column", _NEVER_SHIPPED)
 def test_gate_allows_exactly_the_combined_entry_while_blockers_are_open(column: str) -> None:
     """TRDD-O6ZCSAK6: the combined entry loads no shield code either, so open blockers do not hold it."""
     assert wiring_refusal({"hooks": {}, "modules": ["./janitor-mods.ts"]}, dict.fromkeys(BLOCKERS, column), BLOCKERS) is None
@@ -217,15 +205,16 @@ def test_gate_allows_exactly_the_combined_entry_while_blockers_are_open(column: 
         ["./nudge/register.ts", "./harness-command/register.ts"],
         ["./liveness/register.ts"],
         ["./janitor-agent/register.ts"],
+        ["./nudge/register.ts"],
     ],
     ids=[
         "nudge-plus-shield", "shield-plus-nudge", "shield", "string", "no-dot-slash", "dotdot", "index", "empty",
         "entry-plus-shield", "entry-plus-nudge", "nudge-plus-entry", "entry-string", "entry-no-dot-slash", "entry-no-suffix", "entry-dotdot",
-        "harness-command-alone", "nudge-plus-harness-command", "liveness", "janitor-agent",
+        "harness-command-alone", "nudge-plus-harness-command", "liveness", "janitor-agent", "nudge-alone",
     ],
 )
 def test_gate_refuses_any_other_modules_value(modules: object) -> None:
-    """Anything but one of the two exact lists still waits for the blockers."""
+    """Anything but the exact combined-entry list still waits for the blockers."""
     assert wiring_refusal({"hooks": {}, "modules": modules}, dict.fromkeys(BLOCKERS, "design"), BLOCKERS) is not None
 
 

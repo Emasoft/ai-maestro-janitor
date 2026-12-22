@@ -41,7 +41,7 @@ exact-matches `[janitor-resume]`).
 |---|---|
 | `[janitor-quiet]` | NO action — reply `janitor heartbeat`; surface drift |
 | `[janitor-renew]` | run `/janitor-arm` — renew the cron before its 7-day expiry |
-| `[janitor-reload]` | run `/janitor-reload-plugins` (types `/reload-plugins --force`) |
+| `[janitor-reload]` | run `/janitor-reload-plugins` (runs `/reload-plugins --force`) |
 | `[janitor-reload-skills]` | run `/janitor-reload-skills` — non-plugin skills (NOT /reload-plugins) |
 | `[janitor-self-disarm]` | run `/janitor-disarm` — machine-wide stop active; DELETE this cron |
 | `[janitor-resume]` | resume the prior/pending task — the PAYLOAD lines carry the directive (task; background agents to resume via SendMessage) |
