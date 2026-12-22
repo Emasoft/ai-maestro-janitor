@@ -4,7 +4,7 @@ title: After the janitor updates itself, a mod injects /reload-plugins --force i
 column: todo
 status: tasked
 created: 2026-12-20T11:29:50+0100
-updated: 2026-12-22T16:43:53+0100
+updated: 2026-12-22T17:15:44+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -33,3 +33,4 @@ Owner order 2026-12-20 (verbatim): be sure that you have added the functionality
 2026-12-22 stage A built and reviewed by me, NOT wired: hooks/janitor-mods.ts loads nudge and harness-command, one handler per shared event, a throw in one mod contained. By the agent's report: entry 28, harness-command 26, nudge 33, wiring gate 85 passed; 23 of 23 mutations caught; the module loads in an isolated session and the kill switch denies both tools. Open before hooks.json is switched: both suites through the entry (run_secret_shield_tests.py --mod janitor-mods --with-mod-tests; an earlier run had 7 of 33 nudge tests hit the 5 s limit, cause not measured). Then: wire, drop NUDGE_ONLY_MODULES, live proof of the reload after an update in a separate HOME, rule text for the janitor-reload marker, publish. Report: reports/mods-expert-developer-agent/20261222_153508+0100-janitor-mods-entry.md
 2026-12-22: WIRED on release/janitor-next, not published. Both mods' suites passed through the entry twice (87 of 87) at 46 to 60 percent busy before each run, next to two clean nudge-only runs (33 of 33) at 50 to 70 percent; one earlier combined run at 52 percent had 28 timeouts, so load is the likely cause, not proven. The gate allows only ./janitor-mods.ts (79 passed). Open before publish: live proof that an update triggers exactly one reload, in a throwaway HOME.
 2026-12-22 correction: the two passing combined runs started at 60 and 54 percent busy, not 46 to 60.
+2026-12-22 stage B stopped, by the agent's report: a fresh HOME shows the login screen on 2.1.354 and no mod loads before login, so the reload after an update is neither proven nor disproven live. Decision by the main agent under the standing order to publish: release with the feature on. Reasons: the run tool and the module load were shown live in isolated sessions, the reload is marked before it runs so it cannot loop, harness-command-off.flag turns it off, and the heartbeat marker stays as fallback. PROOF OWED: at the first update after this release, check in a running session that exactly one reload ran. The card stays open until then. Also: with a temp HOME claude still tried to read the login keychain (blocked by the sandbox), so later probes need that block.
