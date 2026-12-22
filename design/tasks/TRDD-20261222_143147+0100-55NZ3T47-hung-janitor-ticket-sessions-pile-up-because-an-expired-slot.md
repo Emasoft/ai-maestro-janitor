@@ -4,7 +4,7 @@ title: Hung janitor ticket sessions pile up because an expired slot never stops 
 column: todo
 status: tasked
 created: 2026-12-22T14:31:47+0100
-updated: 2026-12-22T14:31:59+0100
+updated: 2026-12-22T15:24:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -27,3 +27,4 @@ Found 2026-12-22. claude agents --json listed nine live janitor-T sessions, the 
 
 - 2026-12-22T14:31:47+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-22 finding: eight of the nine transcripts hold no assistant entry and the ninth (T-1G72VITX) holds one, while the seven ticket sessions launched on 2026-12-20 that were compared hold 7 to 23. So the ticket queue has done no work since the first hang, launched 2026-12-21 at about 11:37. The end of the one transcript read (T-N595EMRS) shows only session records and notices that a ui.render hook of two plugins ran past its 30 s budget. Lead, not proven: startup hooks or mods on an overloaded host. Useful signal for the launcher: a session with no assistant entry has done no model work.
+2026-12-22T15:23 correction: at this recount T-S53TDZRE holds 2 assistant entries (0 at about 14:31) and its transcript grew and was written at 15:22, so it is progressing about a day after launch. The other eight transcripts have the same size as at about 14:30; T-1G72VITX still holds 1 entry and the other seven hold 0. Their file times moved by about an hour with no growth, so a file time is not a progress signal; size or entry count is. Hung at startup is therefore not proven: extremely slow startup on an overloaded host fits too. The launcher must not treat age alone as a hang.
