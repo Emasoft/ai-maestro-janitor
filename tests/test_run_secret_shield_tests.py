@@ -195,16 +195,37 @@ def test_the_release_bound_leaves_room_for_the_timing_reruns() -> None:
     assert shield_runner._DEFAULT_TIMEOUT_SEC < shield_runner._TIMING_DEADLINE_SEC < publish._MOD_TESTS_TIMEOUT_SEC
 
 
+def _assembled_with_only(dest: Path, mod: Path, rel: str) -> Path:
+    """Assemble the mod in `dest` with the single test file `rel`."""
+    dest.mkdir()
+    for other in shield_runner.assemble_plugin_dir(dest, "secret-shield", mod):
+        if other != rel:
+            (dest / other).unlink()
+    return dest
+
+
 @needs_claude
-def test_a_timing_test_that_fails_alone_too_still_fails_the_script(tmp_path: Path) -> None:
-    """A timing test that always fails is run alone and then blocks: the second chance never turns it green (TRDD-Z41A13XV)."""
+@pytest.mark.parametrize("failing", [False, True])
+def test_a_file_run_alone_passes_only_when_all_its_tests_pass(tmp_path: Path, failing: bool, capfd: pytest.CaptureFixture[str]) -> None:
+    """A file whose timing test always fails is refused after two attempts, and the same file without it passes (TRDD-Z41A13XV)."""
+    # WHY one small file and not the whole script: the whole suite also runs the real timing tests, so host load would decide this test.
     mod = _copy_mod(tmp_path / "secret-shield")
-    with (mod / "tests" / "known-misses.test.ts").open("a", encoding="utf-8") as handle:
-        handle.write("\ntest('an injected scan takes under 1000 ms', () => {\n  expect(1).toBe(2)\n})\n")
-    result = _run("--mod-dir", str(mod))
-    assert result.returncode == 1
-    assert "`claude plugin test` exited 1" in result.stderr
-    assert "attempt 2 alone: exit 1" in result.stderr
+    rel = f"{_SHIELD_TESTS}/over-bound-json.test.ts"
+    claude = shutil.which("claude")
+    assert claude is not None
+    code, output = shield_runner._run_in_own_session([claude, "plugin", "test", str(_assembled_with_only(tmp_path / "count", mod, rel))], tmp_path, 120)
+    assert code == 0, output
+    count = shield_runner._results_by_file(output)[rel][0]
+    assert count > 0
+    if failing:
+        with (mod / "tests" / "over-bound-json.test.ts").open("a", encoding="utf-8") as handle:
+            handle.write("\ntest('an injected scan takes under 1000 ms', () => {\n  expect(1).toBe(2)\n})\n")
+        count += 1
+    assert shield_runner._passes_alone(claude, "secret-shield", mod, rel, count, time.monotonic() + 240) is not failing
+    assert ("attempt 2 alone: exit 1" in capfd.readouterr().err) is failing
+    if not failing:
+        # One test fewer than the first run saw: the rerun proves nothing about the missing one.
+        assert shield_runner._passes_alone(claude, "secret-shield", mod, rel, count + 1, time.monotonic() + 240) is False
 
 
 def test_the_output_summary_gives_bytes_newlines_and_the_last_twenty_lines_of_a_cut_off_run() -> None:
