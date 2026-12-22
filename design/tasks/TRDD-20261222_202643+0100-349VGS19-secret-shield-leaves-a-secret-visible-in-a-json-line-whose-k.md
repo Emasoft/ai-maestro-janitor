@@ -4,7 +4,7 @@ title: Secret shield leaves a secret visible in a JSON line whose key ends in a 
 column: todo
 status: tasked
 created: 2026-12-22T20:26:43+0100
-updated: 2026-12-22T20:39:34+0100
+updated: 2026-12-22T21:48:28+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -31,9 +31,11 @@ Found 2026-12-22 with made-up values, reading hooks/secret-shield/patterns.ts. A
 ## Notes
 
 2026-12-22 corrections: the trigger is the key AND a value the rules match (secret-like, a lone quote, a NAME=value pair, or text with a comma and brackets); a plain or empty value does not fail. More failing key endings: = with an opening single or double quote, and a colon with a blank and a single quote. Fourth effect: bridge op both (redact_texts) uses redactText, so it returns the text with the secret still visible instead of refusing it; it has no caller today. The scanner effect comes from reading the code; no scan was run. The library session reports a fix in its commit 7b27330 (its report, not checked here).
+2026-12-22 second gap, same cause (the JSON walk reads a line only when the WHOLE line is JSON): with any text before the JSON on the line (a time, [INFO], a line number and a tab), a password=, a token: or a GitHub token behind an escaped newline stays visible through redactText. The same lines without the prefix are hidden. Tested with made-up values, 9 of 9 prefixed cases visible, 0 of 3 without a prefix. The library session says it finds each object or array on a line in its next candidate, but leaves password= and token: visible there until after 0.5.0.
 
 ## Acceptance checklist
 
 - [ ] every failing shape of this card comes back as valid JSON with its secrets hidden, through redactJsonLine, redactText and the bridge ops jsonl and both
 - [ ] the shapes are permanent tests, seen failing on the old code
 - [ ] no pattern is loosened: the existing shield suite passes
+- [ ] JSON with text before or after it on the line is read as JSON too, for password=, token: and provider keys behind an escape
