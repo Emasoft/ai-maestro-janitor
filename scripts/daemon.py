@@ -81,6 +81,7 @@ import gh_notify_inbox  # noqa: E402  # the fleet-wide GH notification inbox (TR
 import github_config_audit as gca  # noqa: E402  # fleet GitHub-config audit (TRDD-157OH2D7)
 import global_state as gs  # noqa: E402
 import harness_backend  # noqa: E402  # server chore-ownership probe (TRDD-PZLVT2RN B2)
+import herdr_recovery  # noqa: E402  # frees usage-limit waits in Herdr terminals (TRDD-F6LC853D)
 import host_pressure  # noqa: E402  # the runnable-count pressure bar (TRDD-C8SALZOO)
 import launchd_keepalive as ka  # noqa: E402  # L0 OS keepalive install/uninstall (TRDD-71ABD7V7)
 import memory_guard as mg  # noqa: E402  # Tier-1 OOM guard (TRDD-7100178d Pillar 4)
@@ -298,6 +299,10 @@ _INTERVAL_OAUTH_RECOVERY = _env_interval(
 # beat would only re-read the same table; DRY-RUN until CLAUDE_PLUGIN_OPTION_PROCESS_REAPER_MODE=on.
 _INTERVAL_PROCESS_REAPER = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_PROCESS_REAPER_INTERVAL", 600
+)
+# 60 s — a frozen session costs hours, and one pass is a few `hc` reads (TRDD-F6LC853D).
+_INTERVAL_HERDR_RECOVERY = _env_interval(
+    "CLAUDE_PLUGIN_OPTION_DAEMON_HERDR_RECOVERY_INTERVAL", 60
 )
 # How long to let the hook's own detached child finish before the daemon does the work
 # itself. Long enough that the healthy path is not duplicated, short enough that a dead
@@ -1436,6 +1441,16 @@ def task_process_reaper() -> None:
     the machine-wide kill switch forces it off. Never raises (run_once logs any fault).
     """
     process_reaper.run_once()
+
+
+def task_herdr_recovery() -> None:
+    """Free Claude Code sessions frozen on a usage-limit wait in Herdr terminals (TRDD-F6LC853D).
+
+    All decisions and guards live in lib/herdr_recovery.py. REPORT-only by default: it logs what it would
+    do until CLAUDE_PLUGIN_OPTION_HERDR_RECOVERY_MODE=on; the machine-wide kill switch forces it off.
+    Never raises (run_once logs any fault).
+    """
+    herdr_recovery.run_once()
 
 
 def _plugins_cache_root() -> Path:
@@ -3878,6 +3893,10 @@ def _build_tasks() -> list[Task]:
         # one ps, one lsof and one `claude agents --json`; at most ~20 s of sleeps when it acts.
         # Gated by the pressure rule like any cleanup: it is not the pressure-relief path.
         Task("process-reaper", _INTERVAL_PROCESS_REAPER, task_process_reaper),
+        # Frees Herdr sessions stuck on a usage-limit wait after an account switch (TRDD-F6LC853D). background:
+        # one pass calls `hc` per Claude terminal and `hc send` may hold 60 s for a person's draft.
+        Task("herdr-recovery", _INTERVAL_HERDR_RECOVERY, task_herdr_recovery,
+             background=True),
         Task("rules-cleanup", _INTERVAL_RULES_CLEANUP, task_rules_cleanup),
         Task("github-config-audit", _INTERVAL_GITHUB_CONFIG_AUDIT, task_github_config_audit,
              background=True),
