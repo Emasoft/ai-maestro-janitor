@@ -176,6 +176,12 @@ def test_gate_allows_exactly_the_nudge_entry_while_blockers_are_open(column: str
     assert wiring_refusal({"hooks": {}, "modules": ["./nudge/register.ts"]}, dict.fromkeys(BLOCKERS, column), BLOCKERS) is None
 
 
+@pytest.mark.parametrize("column", _NEVER_SHIPPED)
+def test_gate_allows_exactly_the_combined_entry_while_blockers_are_open(column: str) -> None:
+    """TRDD-O6ZCSAK6: the combined entry loads no shield code either, so open blockers do not hold it."""
+    assert wiring_refusal({"hooks": {}, "modules": ["./janitor-mods.ts"]}, dict.fromkeys(BLOCKERS, column), BLOCKERS) is None
+
+
 @pytest.mark.parametrize(
     "modules",
     [
@@ -187,11 +193,26 @@ def test_gate_allows_exactly_the_nudge_entry_while_blockers_are_open(column: str
         ["./nudge/../secret-shield/register.ts"],
         ["./index.ts"],
         [],
+        ["./janitor-mods.ts", "./secret-shield/register.ts"],
+        ["./janitor-mods.ts", "./nudge/register.ts"],
+        ["./nudge/register.ts", "./janitor-mods.ts"],
+        "./janitor-mods.ts",
+        ["janitor-mods.ts"],
+        ["./janitor-mods"],
+        ["./nudge/../janitor-mods.ts"],
+        ["./harness-command/register.ts"],
+        ["./nudge/register.ts", "./harness-command/register.ts"],
+        ["./liveness/register.ts"],
+        ["./janitor-agent/register.ts"],
     ],
-    ids=["nudge-plus-shield", "shield-plus-nudge", "shield", "string", "no-dot-slash", "dotdot", "index", "empty"],
+    ids=[
+        "nudge-plus-shield", "shield-plus-nudge", "shield", "string", "no-dot-slash", "dotdot", "index", "empty",
+        "entry-plus-shield", "entry-plus-nudge", "nudge-plus-entry", "entry-string", "entry-no-dot-slash", "entry-no-suffix", "entry-dotdot",
+        "harness-command-alone", "nudge-plus-harness-command", "liveness", "janitor-agent",
+    ],
 )
 def test_gate_refuses_any_other_modules_value(modules: object) -> None:
-    """Anything but the exact nudge-only list still waits for the blockers."""
+    """Anything but one of the two exact lists still waits for the blockers."""
     assert wiring_refusal({"hooks": {}, "modules": modules}, dict.fromkeys(BLOCKERS, "design"), BLOCKERS) is not None
 
 
@@ -217,13 +238,17 @@ def test_plugin_json_declares_no_other_hooks_file() -> None:
     assert "hooks" not in manifest, "plugin.json now declares its own hooks, which could load the mod from a file this gate does not read; extend the gate to that file"
 
 
-# ---------- The nudge mod import closure (TRDD-GOLIQHY3) ----------
+# ---------- The import closure of a modules entry (TRDD-GOLIQHY3, TRDD-O6ZCSAK6) ----------
 
 # Every way a TS/JS module names another: `from "x"` (import and export), `import "x"`,
-# `import("x")`, `require("x")`. A look-alike in a comment or a string counts too: a false hit
-# fails a test loudly, a missed import would let shield code load through the nudge entry.
-_SPECIFIER_RE = re.compile(r"(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*[\"\x27]([^\"\x27\n]+)[\"\x27]")
-# Bare specifiers the nudge mod may name: the mods API types and its test kit, nothing else.
+# `import("x")`, `require("x")`, the last two also with a template string. A look-alike in a comment or
+# a string counts too: a false hit fails a test loudly, a missed import would let shield code load
+# through an allowed entry.
+_SPECIFIER_RE = re.compile(r"(?:\bfrom|\bimport|\bimport\s*\(|\brequire\s*\()\s*[\"\x27\x60]([^\"\x27\x60\n]+)[\"\x27\x60]")
+# An import() or require() whose argument is not one whole literal: the file it loads is only known at
+# run time ("./logic" + tail), so no closure can vouch for it.
+_COMPUTED_IMPORT_RE = re.compile(r"\b(?:import|require)\s*\((?!\s*[\"\x27\x60][^\"\x27\x60\n]+[\"\x27\x60]\s*\))[^\n]{0,60}")
+# Bare specifiers an allowed entry may name: the mods API types and its test kit, nothing else.
 _ALLOWED_BARE = frozenset({"claude-code", "claude-code/testing"})
 _MODULE_SUFFIXES = (".ts", ".tsx", ".mts", ".js", ".mjs")
 
