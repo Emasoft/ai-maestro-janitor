@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-22T23:46:45+0100
+updated: 2026-12-23T00:25:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,4 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 ## Approval log
 
 - 2026-12-22T23:46:45+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-23 correction: issue 443 does not loosen the secret scan. It reports a miss (a secret passed as a call argument), so its fix tightens the scan and needs no owner decision. Only 402 and 410 wait for the owner.

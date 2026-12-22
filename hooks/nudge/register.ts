@@ -94,14 +94,17 @@ function setStatus($: EngineInterface, text: string | null | undefined): void {
   $.ui.status(text === null ? undefined : text)
 }
 
-// The two ends of a turn. A move the events missed is timed from when a check saw it, so a turn can
-// only read shorter than it was: a missed start never makes a short reply look like work.
+// The two ends of a turn. A start the events missed is timed from when a check saw it, so the turn reads
+// shorter than it was. An end the events missed has no known time: that turn counts as length 0, or a check
+// that came late would make a short reply look like work.
 function noteBusy(now: number): void {
   if (mod.busySince === null) mod.busySince = now
 }
 
-function noteIdle(now: number): void {
-  mod.lastTurnMs = mod.busySince === null ? 0 : Math.max(now - mod.busySince, 0)
+function noteIdle(now: number, endSeen: boolean): void {
+  // Already idle: a second note of the same idle must not wipe the length of the turn that led to it.
+  if (mod.busySince === null && mod.idleSince !== null) return
+  mod.lastTurnMs = !endSeen || mod.busySince === null ? 0 : Math.max(now - mod.busySince, 0)
   mod.busySince = null
   mod.idleSince = now
 }
@@ -156,7 +159,7 @@ async function readGate($: EngineInterface, now: number): Promise<Gate> {
   if (status !== "idle") {
     mod.idleSince = null
     noteBusy(now)
-  } else if (mod.idleSince === null) noteIdle(now)
+  } else if (mod.idleSince === null) noteIdle(now, false)
   mod.status = status
   const box = await $.prompt.read()
   return { interactive: mod.interactive, killSwitch: await killSwitchSet($), veto: mod.veto, status, idleSince: mod.idleSince, lastTurnMs: mod.lastTurnMs, draft: box.text }
@@ -331,7 +334,7 @@ export async function nudgeSessionState($: EngineInterface, e: SharedEvent<"sess
   if (e.status !== "idle") {
     if (mod.status !== "idle") noteBusy(now)
   } else if (mod.status === "idle") {
-    noteIdle(now)
+    noteIdle(now, true)
     scheduleAt($, now + GRACE_MS, now)
   }
   return result
