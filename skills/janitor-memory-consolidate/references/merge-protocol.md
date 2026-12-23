@@ -346,23 +346,25 @@ wikimem `[[wikilink]]` graph. The harness `MEMORY.md` at the scope root is a SEP
 its own `- [Title](<page-slug>.md) — hook` lines, and a merge that deletes the retired page leaves
 its line pointing at a file that no longer exists. A future session follows it, finds nothing, and
 reads the note as **missing** rather than **merged** — the one outcome consolidation exists to
-prevent. Check it, and stage it whenever it points at a retired slug:
+prevent. Check it, and redirect it whenever it points at a retired slug:
 
 ```bash
 grep -n "](${B_SLUG}.md)" "$MEMDIR/MEMORY.md"   # and $A_SLUG if A is the one retiring
 ```
 
-If it matches, redirect it in its OWN `--op repair` transaction — same as any
-other holder (step 6), never inside the merge transaction — and **redirect the
-target only**: `](retired.md)` → `](survivor.md)`, leaving the title and hook
-text byte-for-byte. This is a POINTER REPAIR, not curation: you are fixing a
-link your own deletion broke. It does not license editing, reordering, or
-pruning any other line in that file, which remains the harness's.
-`memory_edit_verify.redirect_memory_md_links()` performs exactly this rewrite, and
-`no_dangling_memory_md_refs()` is the matching check. (MEMORY.md is the harness's
-file, NOT a wikimem page — the memgrep-verbs-only rule does not forbid fixing a
-pointer here; it is the one sanctioned non-verb edit, and only in this redirect
-shape.)
+If it matches, redirect it with the helper CLI — never with `memgrep update-mem-topic`, which
+refuses `MEMORY.md` (janitor#386), and never inside the merge verb. It rewrites **the target
+only**: `](retired.md)` → `](survivor.md)`, leaving the title and hook text byte-for-byte.
+This is a POINTER REPAIR, not curation: you are fixing a link your own deletion broke. It does
+not license editing, reordering, or pruning any other line in that file, which remains the
+harness's. (`MEMORY.md` is NOT a wikimem page, so the memgrep-verbs-only rule does not forbid
+this; it is the one sanctioned non-verb edit, and only through this command.) It refuses when
+`<survivor>.md` does not exist; `--retired` repeats for several pages.
+
+```bash
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_md_redirect_cli.py" \
+  --root "$MEMDIR" --retired "$B_SLUG" --survivor "$A_SLUG"
+```
 
 ## No-third-page check (pre-merge)
 

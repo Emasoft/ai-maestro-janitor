@@ -143,6 +143,13 @@ BEFORE the merge — never inside it (why: Resources § Why backlink redirect is
 **Two indexes hold links; `MEMORY.md`'s pointer lines are the one `memgrep links` cannot
 see** — miss it and the merged note reads as MISSING (janitor#182).
 
+Redirect it with this CLI (`update-mem-topic` refuses `MEMORY.md`, janitor#386):
+
+```bash
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_md_redirect_cli.py" \
+  --root "$MEMDIR" --retired <B-slug> --survivor <A-slug>
+```
+
 Full procedure (the `memgrep links --from` invocations, holder-first ordering,
 prose-mention surfacing, `MEMORY.md` pointer repair) — read before executing:
 [merge-protocol § Step 5](references/merge-protocol.md).
@@ -201,12 +208,15 @@ Boundary vs. write/update/split/conflict:
 ## Close the claim (MANDATORY — a pass that returns without this leaves an orphaned claim)
 
 `set-report` runs in the SAME Bash call that just wrote `$REPORT_FILE`; `complete` runs right
-after (details, incl. the exit-2 retry: [close-claim.md](references/close-claim.md)):
+after (details: [close-claim.md](references/close-claim.md)):
 
 ```bash
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete --state-dir "$STATE_DIR"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" --claim-id "<CLAIM_ID>" "$REPORT_FILE"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR"
 ```
+
+Put the id from your claim step's `CLAIM_ID=<id>` line in both (`<CLAIM_ID>`): each refuses
+without it. Exit 2 = check that id; never close a claim you did not make.
 
 ## Resources
 
