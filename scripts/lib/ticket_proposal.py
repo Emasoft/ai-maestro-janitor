@@ -35,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import findings_ledger  # noqa: E402
 import state  # noqa: E402
 import tickets  # noqa: E402
 import trdd_common  # noqa: E402
@@ -511,7 +512,7 @@ def pending(project_dir: str | None = None) -> list[Pending]:
     return out
 
 
-def retract(dedupe_key: str, project_dir: str | None = None, now: int | None = None) -> str | None:
+def retract(dedupe_key: str, project_dir: str | None = None, now: int | None = None, only: Path | None = None, reason: str = "") -> str | None:
     """The finding CLEARED before anyone approved it — withdraw its proposal. Returns the id, or None.
 
     Every `propose()` needs this counterpart, or the janitor litters. A PROJECT proposal is a file in
@@ -531,12 +532,17 @@ def retract(dedupe_key: str, project_dir: str | None = None, now: int | None = N
     (janitor#329). An APPROVED finding is never retracted here either. Once the ticket exists the
     queue owns it, and only the agent working it may close it — a detector deciding a ticket is moot
     mid-repair would race the agent doing the repair.
+
+    `only` limits it to one card. `reason` is set by `withdraw()`: the card then says it was withdrawn on request and
+    why, because "the finding is GONE" would be false there.
     """
     key = _dedupe_key(dedupe_key)
     if not key:
         return None
     found = None
     for _scope, path in trdd_common.trdd_files("proposals", project_dir):
+        if only is not None and path != only:
+            continue
         try:
             text = path.read_text(encoding="utf-8")
         except OSError:
@@ -563,12 +569,61 @@ def retract(dedupe_key: str, project_dir: str | None = None, now: int | None = N
     # made it silent.
     out = re.sub(r"(?m)^column: .*$", "column: refused", text, count=1)
     out = re.sub(r"(?m)^updated: .*$", f"updated: {iso}", out)
-    out = out.replace(
-        "**PROPOSED BY THE JANITOR — awaiting approval. NOT authorized to execute.**",
-        f"**{_WITHDRAWN_MARKER} — the finding is GONE. No human declined this.**\n\n"
-        f"The condition this proposal described is no longer detectable as of {time.strftime('%Y-%m-%d', time.localtime(ts))} "
-        "(fixed by hand, or it was transient). It is kept in place as a record, never deleted or moved. "
-        "If the same condition reappears, the janitor proposes it again with a NEW id — this one is closed.",
-    )
+    day = time.strftime("%Y-%m-%d", time.localtime(ts))
+    if reason:
+        note = (
+            f"**{_WITHDRAWN_MARKER} — withdrawn on request, before approval.**\n\n"
+            f"Withdraw reason: {reason}\n\n"
+            f"Withdrawn on {day}. The condition may still be present. It is kept in place as a record, never deleted or "
+            "moved. If a detector reports the condition again, the janitor proposes it with a NEW id — this one is closed."
+        )
+    else:
+        note = (
+            f"**{_WITHDRAWN_MARKER} — the finding is GONE. No human declined this.**\n\n"
+            f"The condition this proposal described is no longer detectable as of {day} "
+            "(fixed by hand, or it was transient). It is kept in place as a record, never deleted or moved. "
+            "If the same condition reappears, the janitor proposes it again with a NEW id — this one is closed."
+        )
+    out = out.replace("**PROPOSED BY THE JANITOR — awaiting approval. NOT authorized to execute.**", note)
+    if reason and note not in out:
+        out = f"{out.rstrip()}\n\n{note}\n"  # the banner was edited away; the reason must not be lost
     state.atomic_write(path, out)
     return uid or None
+
+
+def withdraw(trdd_id: str, reason: str, project_dir: str | None = None, now: int | None = None) -> tuple[bool, str]:
+    """Withdraw ONE unapproved proposal by id, recording why (janitor#372). Returns (ok, message).
+
+    A proposal that cannot be worked (blocked elsewhere) had no verb to leave the board; only a detector could retract
+    it. A ledger card is refused while the ledger holds rows newer than the card: the condition is still recurring,
+    and withdrawing it would claim otherwise.
+    """
+    uid = parse_trdd_ref(trdd_id)
+    if uid is None:
+        return False, "not a TRDD id"
+    why = " ".join(tickets._clean(reason, 200).split())
+    if not why:
+        return False, "REFUSED: withdraw needs a reason"
+    found = find_proposal(uid, project_dir)
+    if found is None:
+        return False, f"no such proposal: TRDD-{uid}"
+    path = found[1]
+    fm = _frontmatter(path.read_text(encoding="utf-8"))
+    if fm.get("column", "") == "refused":
+        return False, f"REFUSED: TRDD-{uid} is already `refused`"
+    key = fm.get("ticket-dedupe-key", "")
+    if not key:
+        return False, f"REFUSED: TRDD-{uid} has no ticket-dedupe-key, so it is not a janitor proposal"
+    if key.startswith("LEDGER:") and key.count(":") >= 2:
+        _, code, src = key.split(":", 2)
+        try:
+            updated = int(datetime.strptime(fm.get("updated", ""), "%Y-%m-%dT%H:%M:%S%z").timestamp())
+        except ValueError:
+            updated = 0  # unreadable stamp: any row counts as newer
+        for e in findings_ledger.entries(project_dir):
+            ts = e.get("ts")
+            if e.get("code") == code and e.get("src") == src and isinstance(ts, (int, float)) and ts > updated:
+                return False, f"REFUSED: the ledger has a `{code}` row newer than TRDD-{uid}, the finding is still recurring"
+    if retract(key, project_dir=project_dir, now=now, only=path, reason=why) is None:
+        return False, f"could not withdraw TRDD-{uid}"
+    return True, f"TRDD-{uid} withdrawn"

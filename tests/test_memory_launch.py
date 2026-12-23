@@ -207,6 +207,17 @@ def test_the_oldest_record_of_all_projects_goes_first(env: Env) -> None:
     assert f"memory-repair-{oldest}" in " ".join(run["argv"])
 
 
+@pytest.mark.parametrize(("claimed_ago", "launches"), [(60, 0), (400 * 86400, 1)])
+def test_a_held_claim_blocks_by_its_claim_time_not_its_dispatch_time(env: Env, claimed_ago: int, launches: int) -> None:
+    """janitor#385: a dispatch more than a year old, claimed a minute ago, is in an agent's hands."""
+    root = env.project("p")
+    held = env.record(root, name=f"{env.now - 400 * 86400}-0000000a", stamped_at=env.now - 400 * 86400, claimed_at=env.now - claimed_ago)
+    _pending(root, held).rename(_sdir(root) / f"{mdc.CLAIMED_PREFIX}{held}.json")
+    env.record(root)
+    env.beat(root)
+    assert len(env.launches()) == launches
+
+
 def test_a_disarmed_project_is_left_alone(env: Env) -> None:
     root = env.project("p")
     env.record(root)

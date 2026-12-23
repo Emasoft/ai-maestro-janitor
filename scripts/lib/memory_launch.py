@@ -79,7 +79,7 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
             continue
         # The same work may be in another agent's hands already.
         if any(
-            omm.pending_age_s(held, now=now) < claim.claim_threshold_s(state_dir, held_id, held, now=now)
+            claim.claim_age_s(held, now=now) < claim.claim_threshold_s(state_dir, held_id, held, now=now)
             for held_id, held in claim.claims_blocking_marker(state_dir, chore, str(record["scope"]), str(record["root"]))
         ):
             continue

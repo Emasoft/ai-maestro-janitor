@@ -32,7 +32,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CLI = ROOT / "scripts" / "ticket_cli.py"
 sys.path.insert(0, str(ROOT / "scripts" / "lib"))
 
+import findings_ledger  # noqa: E402
 import state  # noqa: E402
+import ticket_proposal  # noqa: E402
 import tickets  # noqa: E402
 
 NOW = 1_784_000_000
@@ -376,3 +378,75 @@ def test_retry_lifts_the_refusal_a_disproof_created(project: Path) -> None:
 
     assert rc == 0 and "refusal lifted" in out
     assert tickets.refusal_for("k", ["e"]) == ""
+
+
+# --------------------------------------------------------------------------- #
+# A PROPOSAL CAN BE WITHDRAWN (janitor#372) — blocked work had no verb for it
+# --------------------------------------------------------------------------- #
+
+_LEDGER_KEY = "LEDGER:DEMO-001:demo-src"
+
+
+def _proposal(project: Path) -> tuple[str, Path]:
+    """One on-disk proposal card for a ledger finding, filed at NOW."""
+    (project / "design" / "proposals").mkdir(parents=True, exist_ok=True)
+    res = ticket_proposal.propose(
+        kind="ledger-finding-project",
+        title="a demo finding keeps recurring",
+        detail="seen several times",
+        dedupe_key=_LEDGER_KEY,
+        now=NOW,
+    )
+    assert res is not None
+    found = ticket_proposal.find_proposal(res[0])
+    assert found is not None
+    return res[0], found[1]
+
+
+def _ledger_row(ts: int) -> None:
+    findings_ledger.record(sev="HIGH", code="DEMO-001", src="demo-src", msg=f"demo row {ts}", now=ts)
+
+
+def test_withdraw_refuses_the_card_and_records_the_reason(project: Path) -> None:
+    uid, card = _proposal(project)
+    _ledger_row(NOW - 100)  # older than the card: already what it was filed for
+
+    rc, out = _cli(project, "withdraw", f"TRDD-{uid}", "--reason", "blocked on an upstream release")
+
+    assert rc == 0, out
+    text = card.read_text(encoding="utf-8")
+    assert "column: refused" in text
+    assert "blocked on an upstream release" in text
+    assert "the finding is GONE" not in text  # nobody checked that on a manual withdraw
+    assert "No human declined" not in text
+
+
+def test_withdraw_REFUSES_a_card_that_is_already_refused(project: Path) -> None:
+    uid, card = _proposal(project)
+    assert ticket_proposal.retract(_LEDGER_KEY, now=NOW) == uid
+    before = card.read_text(encoding="utf-8")
+
+    rc, _out = _cli(project, "withdraw", uid, "--reason", "again")
+
+    assert rc == 1
+    assert card.read_text(encoding="utf-8") == before
+
+
+def test_withdraw_REFUSES_when_the_ledger_has_a_newer_row(project: Path) -> None:
+    uid, card = _proposal(project)
+    _ledger_row(NOW + 100)
+    before = card.read_text(encoding="utf-8")
+
+    rc, _out = _cli(project, "withdraw", uid, "--reason", "looks quiet")
+
+    assert rc == 1
+    assert card.read_text(encoding="utf-8") == before
+
+
+def test_withdraw_REQUIRES_a_reason(project: Path) -> None:
+    uid, card = _proposal(project)
+    before = card.read_text(encoding="utf-8")
+
+    assert _cli(project, "withdraw", uid)[0] == 2
+    assert _cli(project, "withdraw", uid, "--reason", "   ")[0] == 1
+    assert card.read_text(encoding="utf-8") == before
