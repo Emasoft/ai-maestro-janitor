@@ -132,3 +132,11 @@ export async function* guardsTurnStep(_$: EngineInterface, e: Event<"turn.step">
   }
   return result
 }
+
+/** The guards as a mod of their own, for the test kit and the probe; in the janitor hooks/janitor-mods.ts makes these four calls. */
+export const register: Register = (on, options) => {
+  on("classic.PreToolUse", ($, e, next) => guardsPreToolUse($, e, next, options))
+  on("classic.PostToolUse", { tool_name: /^(?:Edit|Write|MultiEdit|NotebookEdit|Bash|mcp__.*)$/ }, ($, e, next) => guardsPostToolUse($, e, next, options))
+  on("turn.start", guardsTurnStart)
+  on("turn.step", guardsTurnStep)
+}
