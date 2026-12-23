@@ -33,6 +33,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import git_utils
 import state
 from exe_path import exe  # noqa: E402
 
@@ -410,7 +411,7 @@ def resolve_project_dir() -> Path | None:
         )
         return None
 
-    git_hits = _bounded_downward_dirs_with(start, lambda d: (d / ".git").exists())
+    git_hits = _bounded_downward_dirs_with(start, git_utils.is_repo_dir)
     if len(git_hits) == 1:
         return git_hits[0] / ".claude" / "project" / "memory"
     if len(git_hits) > 1:

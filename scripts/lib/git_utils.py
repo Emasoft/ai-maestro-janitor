@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import functools
 import os
+import stat
 import subprocess
 import sys
 import time
@@ -371,6 +372,30 @@ def _resolve_git_dir(repo_root: Path) -> Path:
     except OSError:
         pass
     return dot_git
+
+
+def is_repo_dir(directory: str | os.PathLike[str]) -> bool:
+    """True when `directory` itself is a git repository: its own `.git`, not one found further up.
+
+    WHY not just "a `.git` exists": git ignores an empty or half-made `.git` folder and answers for the
+    repository above it, so counting those reports repositories that are not there (janitor#387: 880 of
+    890 `.git` entries under one test folder). The rule is git's own: a `.git` FILE that points elsewhere
+    (submodule, linked worktree), or a folder with HEAD, objects/ and refs/.
+
+    A `.git` that cannot be read counts as a repository: the callers warn about or list repositories, and
+    a permission problem must not make a real one disappear.
+    """
+    dot_git = os.path.join(directory, ".git")
+    try:
+        if stat.S_ISREG(os.stat(dot_git).st_mode):
+            with open(dot_git, "rb") as handle:
+                return handle.read(7) == b"gitdir:"
+        os.lstat(os.path.join(dot_git, "HEAD"))  # lstat: HEAD may be a symlink to a branch with no commit yet
+        return all(stat.S_ISDIR(os.stat(os.path.join(dot_git, name)).st_mode) for name in ("objects", "refs"))
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
 
 
 def _gather_ps_snapshot() -> Optional[str]:

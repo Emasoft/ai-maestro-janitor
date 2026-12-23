@@ -32,6 +32,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 
+import git_utils  # noqa: E402  -- needs the sys.path line above
 import hibernation  # noqa: E402  -- needs the sys.path line above
 import state  # noqa: E402  -- needs the sys.path line above
 import trdd_common  # noqa: E402  -- needs the sys.path line above
@@ -242,7 +243,8 @@ def _nested_repos(root: str, *, max_depth: int = 3, limit: int = 8) -> list[tupl
         # FILE holding a `gitdir:` pointer, not a directory. `isdir` silently skipped every
         # one of them — which is why `~/ai-maestro` reported "no nested repositories" while
         # holding `plugins/amp-messaging` as a submodule.
-        if dirpath != root_abs and os.path.exists(os.path.join(dirpath, ".git")):
+        # `is_repo_dir` keeps that and drops an empty `.git` folder, which git does not treat as a repository (janitor#387).
+        if dirpath != root_abs and git_utils.is_repo_dir(dirpath):
             rel = os.path.relpath(dirpath, root_abs)
             found.append((rel, _remotes(dirpath).get("origin", "—")))
             dirnames[:] = []  # do not descend INTO a repo looking for more

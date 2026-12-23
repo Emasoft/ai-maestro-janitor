@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 import dedupe  # noqa: E402
+import git_utils  # noqa: E402
 import state  # noqa: E402
 from exe_path import exe  # noqa: E402
 
@@ -69,7 +70,8 @@ def _walk_for_nested_git(root: Path) -> list[Path]:
             if name in _PRUNE_NAMES:
                 # Found a prune candidate. Emit it as a hit only if it's
                 # actually `.git` AND we're at min depth or deeper.
-                if name == ".git" and depth >= _MIN_DEPTH:
+                # An empty or half-made `.git` is no hazard: git adds the files beside it as its own (janitor#387).
+                if name == ".git" and depth >= _MIN_DEPTH and git_utils.is_repo_dir(current):
                     found.append(entry)
                 continue  # never descend into pruned subtrees
             if entry.is_dir():

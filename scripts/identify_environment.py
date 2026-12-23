@@ -45,6 +45,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
 
 import env_detect  # noqa: E402
+import git_utils  # noqa: E402
 import state  # noqa: E402
 
 
@@ -572,7 +573,7 @@ def _gather_repo_topology(top: str) -> dict:
               "_corpus_dev", ".trashcan", "reports", "reports_dev"}
     try:
         for dp, dirs, _ in os.walk(root):
-            if ".git" in dirs and os.path.abspath(dp) != os.path.abspath(root):
+            if ".git" in dirs and os.path.abspath(dp) != os.path.abspath(root) and git_utils.is_repo_dir(dp):
                 nested += 1
             dirs[:] = [d for d in dirs if d not in _prune]
     except OSError:
@@ -592,8 +593,10 @@ def _gather_repo_topology(top: str) -> dict:
     repo_symlinks: list[str] = []
     try:
         for entry in os.scandir(root):
-            if entry.is_symlink() and os.path.isdir(os.path.join(os.path.realpath(entry.path), ".git")):
-                repo_symlinks.append(entry.name)
+            if entry.is_symlink():
+                target = os.path.realpath(entry.path)
+                if os.path.isdir(os.path.join(target, ".git")) and git_utils.is_repo_dir(target):
+                    repo_symlinks.append(entry.name)
     except OSError:
         pass
     return env_detect.classify_repo_topology(
