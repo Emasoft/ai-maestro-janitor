@@ -16,8 +16,8 @@ the human's decision.
 
 Limits, stated in every finding: an overwritten file can survive in snapshots and backups; a value that was
 already printed into a conversation has already been sent; a secret that was transformed (compressed, split,
-encrypted) is not found; a listing of the agent folders over env_secrets.LISTING_BUDGET_S is cut (no agent-folder
-file is read, the covered range stays, a coverage line is printed once a day); the sweep reads the changes since the
+encrypted) is not found; a listing of the agent folders over env_secrets.LISTING_BUDGET_S is cut (only what was
+listed before the cut is read, newest first, from another starting folder each time; the covered range stays, a coverage line is printed once a day); the sweep reads the changes since the
 last pass first, then the older files newest first, a few at a time, so a file moved in with an old modification time INSIDE the
 range already read is not seen until the state file is deleted (one below the range is read in its turn; the timestamp batches
 of .trashcan are the exception: env_secrets.sweep_trash reads them by batch name
@@ -142,7 +142,7 @@ def _fingerprints(value: object) -> list[str]:
 
 
 def _read_cursor(file: Path) -> dict:
-    fresh: dict = {"covered": None, "retries": {}, "flagged": {}, "trash": {"positions": {}, "done": []}}
+    fresh: dict = {"covered": None, "retries": {}, "flagged": {}, "trash": {"positions": {}, "done": []}, "cut_passes": 0}
     if not file.exists():
         return fresh
     try:
@@ -154,6 +154,7 @@ def _read_cursor(file: Path) -> dict:
         covered = data.get("covered")
         data["covered"] = None if covered is None else ((float(covered[0][0]), str(covered[0][1])), (float(covered[1][0]), str(covered[1][1])))
         data.pop("cursor", None)
+        data["cut_passes"] = int(data.get("cut_passes", 0))
         data["retries"] = {str(k): int(v) for k, v in data["retries"].items()}
         # TRDD-ZFD3KBM3: "flagged" is an object path -> sorted fingerprints. The OLD shape is a list of bare paths, which cannot name the secret behind a finding:
         # each loads as [_UNKNOWN_FINGERPRINT]. The sentinel is a normal list element that is never in a live fingerprint set (a fingerprint is 12 hex characters, so
@@ -243,10 +244,17 @@ def _pass(sdir: Path) -> int:
     untracked, git_exit = _untracked_files(project)
     git_retries = saved["retries"].get(_GIT_RETRY_KEY, 0)
     hold_for_git = git_exit is not None and git_retries < env_secrets.MAX_FAIL_RETRIES  # bounded: git failing for good must not stall the sweep for good
-    roots = env_secrets.agent_writable_roots(project, os.getuid()) + untracked
+    # janitor#354: after a cut listing the next pass starts at another folder, or the folders behind one huge root would never be searched.
+    # The untracked files are named one by one, with no walk, so they go first.
+    folders = env_secrets.agent_writable_roots(project, os.getuid())
+    cut_passes = saved["cut_passes"]
+    shift = cut_passes % len(folders) if folders else 0
+    roots = untracked + folders[shift:] + folders[:shift]
     # TRDD-ZANQ1QW0 increment 5: each sweep gets its own hard read bound (75 s main, 25 s trash), so a huge file cannot run the pass past the 120 s detector
     # timeout, and a killed pass (which writes no state) cannot repeat the same reads on the next heartbeat.
-    report = env_secrets.sweep(roots, matcher, salt, covered=saved["covered"], give_up=give_up, hard_deadline_s=env_secrets.MAIN_HARD_DEADLINE_S)
+    report = env_secrets.sweep(
+        roots, matcher, salt, covered=saved["covered"], give_up=give_up, hard_deadline_s=env_secrets.MAIN_HARD_DEADLINE_S, rotate=cut_passes,
+    )
     hi = report.covered[1]
     trash_root = str(project / ".trashcan")
     trash_positions: dict[str, env_secrets.TrashPos] = saved["trash"]["positions"]
@@ -259,9 +267,12 @@ def _pass(sdir: Path) -> int:
     holds: list[env_secrets.Key] = list(report.failed)
     trash_holds: dict[str, list[env_secrets.TrashPos]] = {batch: list(failed) for batch, failed in trash.failed_by_batch.items()}  # held per batch, not by (mtime, path)
     cut = report.listing_cut_after_s is not None  # an incomplete listing: a file not listed yet may lie anywhere outside the covered range
-    # A cut pass read nothing, so it proves nothing about the files that failed before: the saved retry counts are kept, or a
-    # persistently cut listing would reset every count and a failing file would never reach MAX_FAIL_RETRIES.
-    retries = dict(saved["retries"]) if cut else {key[1]: saved["retries"].get(key[1], 0) + 1 for key in report.failed}
+    retries = {key[1]: saved["retries"].get(key[1], 0) + 1 for key in report.failed}
+    if cut:
+        # A cut pass proves nothing about the files it did not list: their saved retry counts are kept, or a persistently cut listing
+        # would reset every count and a failing file would never reach MAX_FAIL_RETRIES. A file it read in full has recovered.
+        recovered = set(report.read)
+        retries = {path: n for path, n in saved["retries"].items() if path not in recovered} | retries
     for batch, failed in trash.failed_by_batch.items():
         for position in failed:
             failed_path = env_secrets.trash_path(trash_root, batch, position)
@@ -311,6 +322,7 @@ def _pass(sdir: Path) -> int:
             found=f"{', '.join(names)} at line {first.line} (form {first.form}, fingerprint {first.fingerprint}); the file is {status}"
                   + ("; inside a synced folder" if synced else ""),
             evidence=[f"file:{_portable(project, path)}:{first.line}"],
+            design_scope="local",  # janitor#389: a leaked-secret card must not land in the git-tracked design/
         )
         if r.first_seen and r.line:
             print(r.line)
@@ -341,6 +353,7 @@ def _pass(sdir: Path) -> int:
             path=shown_folder,
             found=f"{name}: the value is written in a file name in this folder; the file was not read",
             evidence=[f"folder:{_portable(project, folder)}"],
+            design_scope="local",  # janitor#389: a leaked-secret card must not land in the git-tracked design/
         )
         if r.first_seen and r.line:
             print(r.line)
@@ -411,7 +424,7 @@ def _pass(sdir: Path) -> int:
         # least once a day, while a same-day repeat stays silent (emit_once prints a key only the first time it is seen).
         out = dedupe.emit_once(
             seen, f"listing-cut:{time.strftime('%Y-%m-%d')}",
-            f"[{_NAME}] the listing of the agent folders took over {int(report.listing_cut_after_s)} s and was cut: no agent-folder file was read this pass and the covered range did not move "
+            f"[{_NAME}] the listing of the agent folders took over {int(report.listing_cut_after_s)} s and was cut: of the part listed before the cut {report.scanned} file(s) were read, newest first, and the covered range did not move "
             "(TRDD-ZANQ1QW0). A tree this large needs a bigger LISTING_BUDGET_S or fewer files under the agent folders.",
         )
         if out is not None:
@@ -456,6 +469,7 @@ def _pass(sdir: Path) -> int:
     # would be erased by the next write of this dict (and the covered range by the next write of the trash key).
     state.atomic_write(cursor_file, json.dumps({
         "covered": None if new_covered is None else [list(new_covered[0]), list(new_covered[1])], "retries": retries, "flagged": flagged,
+        "cut_passes": cut_passes + 1 if cut else 0,
         "trash": {"positions": {batch: list(position) for batch, position in new_positions.items()}, "done": sorted(new_done)},
     }))
     state.log_line(

@@ -286,12 +286,39 @@ def _three_files_and_a_subfolder(folder: Path) -> None:
     (folder / "sub").mkdir()
 
 
-def test_a_listing_over_its_budget_is_cut_and_reads_nothing(tmp_path: Path) -> None:
-    """A listing that overruns listing_budget_s reports the seconds it ran and reads nothing, so no cursor key exists to advance."""
+def test_a_listing_cut_before_any_file_of_a_later_folder_reads_what_it_listed(tmp_path: Path) -> None:
+    """A listing that overruns listing_budget_s reports the seconds it ran, and the files listed before the cut are still read (janitor#354)."""
     _three_files_and_a_subfolder(tmp_path)
     report = env_secrets.sweep([str(tmp_path)], None, SALT, clock=_stepping_clock(10.0), listing_budget_s=15.0)
     assert report.listing_cut_after_s == 20.0  # clock reads: start 0, first folder 10 (inside), second folder 20 (over)
-    assert report.scanned == 0 and report.processed == [] and report.failed == []
+    assert report.scanned == 3 and report.failed == []
+
+
+def test_a_cut_listing_reads_the_newest_listed_file_first(tmp_path: Path) -> None:
+    """janitor#354: on a tree that never lists in time a fresh leak is what matters, so it is read before the older files."""
+    for name, mtime in (("p300.txt", 300.0), ("p250.txt", 250.0), ("p50.txt", 50.0)):
+        (tmp_path / name).write_text("x" * 10)
+        os.utime(tmp_path / name, (mtime, mtime))
+    (tmp_path / "sub").mkdir()
+    report = env_secrets.sweep(
+        [str(tmp_path)], None, SALT, covered=((100.0, ""), (200.0, "")), byte_budget=15, wall=lambda: 1000.0, clock=_stepping_clock(1.0), listing_budget_s=1.5,
+    )
+    assert report.listing_cut_after_s == 2.0
+    assert report.processed == [(300.0, str(tmp_path / "p300.txt"))] and report.left_for_next_pass == 2
+
+
+def test_rotate_moves_the_place_where_a_listing_is_cut(tmp_path: Path) -> None:
+    """janitor#354: each of three passes has time for one subfolder; together they read all three."""
+    for name in ("a", "b", "c"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "f.txt").write_text(name)
+    seen: set[str] = set()
+    for rotate in (1, 2, 3):
+        # clock reads: start 0, the root 1, one subfolder 2, the next one 3 (over)
+        report = env_secrets.sweep([str(tmp_path)], None, SALT, clock=_stepping_clock(1.0), listing_budget_s=2.5, rotate=rotate)
+        assert report.listing_cut_after_s == 3.0 and report.scanned == 1
+        seen |= {path for _, path in report.processed}
+    assert seen == {str(tmp_path / name / "f.txt") for name in ("a", "b", "c")}
 
 
 def test_the_time_budget_includes_the_listing(tmp_path: Path) -> None:
@@ -321,7 +348,7 @@ def test_one_flat_folder_is_cut_inside_the_folder(tmp_path: Path, monkeypatch: p
         (tmp_path / f"{index}.txt").write_text("x")
     report = env_secrets.sweep([str(tmp_path)], None, SALT, clock=_stepping_clock(10.0), listing_budget_s=15.0)
     assert report.listing_cut_after_s == 20.0  # clock reads: start 0, the folder 10 (inside), the second file 20 (over)
-    assert report.scanned == 0
+    assert report.scanned == 1
 
 
 
@@ -391,7 +418,7 @@ def test_each_phase_of_a_pass_reports_its_seconds(tmp_path: Path) -> None:
     assert (report.listing_s, report.fresh_s, report.backlog_s) == (2.0, 1.0, 1.0)
 
 
-def test_a_cut_listing_stores_its_seconds_once_and_reads_nothing(tmp_path: Path) -> None:
+def test_a_listing_cut_before_the_first_file_stores_its_seconds_once(tmp_path: Path) -> None:
     """A cut listing keeps its elapsed in listing_cut_after_s and leaves listing_s, fresh_s and backlog_s at 0.0, so the seconds are stored once (TRDD-ZANQ1QW0)."""
     _file_at(tmp_path, "p300.txt", 300.0)
     report = env_secrets.sweep([str(tmp_path)], None, SALT, covered=((100.0, ""), (200.0, "")), wall=lambda: 1000.0, clock=_stepping_clock(1.0), listing_budget_s=0)

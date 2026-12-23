@@ -291,11 +291,12 @@ class SweepReport:
     # succeeded). `processed`/`failed` cannot say this: `processed` also holds a file over MAX_FILE_BYTES and a file given up on,
     # neither of which was read. Only a path in `read` may withdraw its CRED-002 finding.
     read: list[str] = field(default_factory=list)
-    # Seconds the listing had run when LISTING_BUDGET_S stopped it; None = the listing completed. A cut pass read nothing.
+    # Seconds the listing had run when LISTING_BUDGET_S stopped it; None = the listing completed. A cut pass reads what was listed
+    # before the cut, newest first, and its keys may move no edge of the covered range.
     listing_cut_after_s: float | None = None
     # TRDD-ZANQ1QW0: seconds each phase of this pass took, for the detector pass line, so a slow pass can be split into listing,
     # fresh reads and backlog reads (the trash tier has its own TrashReport.elapsed_s). Measured with the injected clock; reporting only.
-    # listing_s is set only after a COMPLETE listing: a cut listing keeps its elapsed in listing_cut_after_s alone, and all three stay 0.0 (stored once).
+    # listing_s is set only after a COMPLETE listing: a cut listing keeps its elapsed in listing_cut_after_s alone (stored once), and its reads count as fresh_s.
     listing_s: float = 0.0
     fresh_s: float = 0.0
     backlog_s: float = 0.0
@@ -414,6 +415,7 @@ def sweep(
     wall: Callable[[], float] = time.time,
     listing_budget_s: float = LISTING_BUDGET_S,
     hard_deadline_s: float | None = None,
+    rotate: int = 0,
 ) -> SweepReport:
     """One bounded pass: the changes above the covered range first, oldest of them first, then the backlog below it,
     newest first. Everything it did NOT read is counted in the report.
@@ -421,7 +423,9 @@ def sweep(
     tree is backlog and the newest file is read first.
     A root may be a file (the untracked files of a project are passed one by one) or a folder.
     The clock starts before the listing, so time_budget_s covers listing and reads; a listing over listing_budget_s
-    is cut (listing_cut_after_s) and nothing is read.
+    is cut (listing_cut_after_s): what was listed before the cut is read, newest first, and the caller must not move the covered range.
+    rotate (the number of cut passes in a row) starts the walk at another subfolder of every folder, so a tree that is always cut is not
+    cut at the same place each time.
     hard_deadline_s (None = off) is a HARD bound, in seconds from the start of this sweep, checked before EVERY read (the guarded first file of each
     tier included) and between the chunks of one read: a read cut by it is reported in `cut`, held like a failed read, and ends the sweep reading.
     The soft budgets above only decide whether to START the next file, and each tier reads at least one file whatever they say."""
@@ -442,46 +446,59 @@ def sweep(
 
     def listing_cut() -> bool:
         # The covered range may move only over a COMPLETE listing: a file not yet listed may lie anywhere outside it,
-        # so moving an edge after a cut listing would skip that file for good. Cut means read nothing.
+        # so moving an edge after a cut listing would skip that file for good. Reading without moving an edge skips nothing.
         elapsed = clock() - started
         if elapsed <= listing_budget_s:
             return False
         report.listing_cut_after_s = elapsed
         return True
-    for root in roots:
-        # os.walk skips a folder it cannot list without a word: onerror counts it, so silence is not a pass.
-        walker = (
-            [(os.path.dirname(root), [], [os.path.basename(root)])]
-            if os.path.isfile(root)
-            else os.walk(root, onerror=lambda error: _note_unreadable_folder(report, matcher, str(error.filename)))
-        )
-        for folder, dirs, files in walker:
-            if listing_cut():
-                return report
-            dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
-            for name in files:
-                listed += 1
-                if listed % LISTING_CLOCK_EVERY_FILES == 0 and listing_cut():
-                    return report
-                path = os.path.join(folder, name)
-                if matcher is not None and (leaked := matcher.name_in(path)) is not None:  # decided before any stat: every list below holds paths
-                    _note_secret_named(report, matcher, path, leaked)
-                    continue
-                try:
-                    info = os.stat(path)  # follows a link: an agent output file is a link to its transcript
-                except OSError:
-                    report.unreadable.append(path)
-                    continue
-                if not stat.S_ISREG(info.st_mode):  # a link to a file passes (stat follows it); a FIFO or a device does not
-                    report.not_regular.append(path)
-                    continue
-                key = (info.st_mtime, path)
-                if key > hi or key < lo:
-                    changed[path] = (info.st_mtime, info.st_size)
+
+    def list_roots() -> None:
+        nonlocal listed
+        for root in roots:
+            # os.walk skips a folder it cannot list without a word: onerror counts it, so silence is not a pass.
+            walker = (
+                [(os.path.dirname(root), [], [os.path.basename(root)])]
+                if os.path.isfile(root)
+                else os.walk(root, onerror=lambda error: _note_unreadable_folder(report, matcher, str(error.filename)))
+            )
+            for folder, dirs, files in walker:
+                if listing_cut():
+                    return
+                dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
+                if rotate and dirs:
+                    dirs.sort()
+                    shift = rotate % len(dirs)
+                    dirs[:] = dirs[shift:] + dirs[:shift]
+                for name in files:
+                    listed += 1
+                    if listed % LISTING_CLOCK_EVERY_FILES == 0 and listing_cut():
+                        return
+                    path = os.path.join(folder, name)
+                    if matcher is not None and (leaked := matcher.name_in(path)) is not None:  # decided before any stat: every list below holds paths
+                        _note_secret_named(report, matcher, path, leaked)
+                        continue
+                    try:
+                        info = os.stat(path)  # follows a link: an agent output file is a link to its transcript
+                    except OSError:
+                        report.unreadable.append(path)
+                        continue
+                    if not stat.S_ISREG(info.st_mode):  # a link to a file passes (stat follows it); a FIFO or a device does not
+                        report.not_regular.append(path)
+                        continue
+                    key = (info.st_mtime, path)
+                    if key > hi or key < lo:
+                        changed[path] = (info.st_mtime, info.st_size)
+
+    list_roots()
+    was_cut = report.listing_cut_after_s is not None
+    if was_cut and not changed:
+        return report
     fresh = sorted((mtime, path, size) for path, (mtime, size) in changed.items() if (mtime, path) > hi)
     backlog = sorted(((mtime, path, size) for path, (mtime, size) in changed.items() if (mtime, path) < lo), reverse=True)
     reads_started = clock()
-    report.listing_s = reads_started - started  # TRDD-ZANQ1QW0: only a complete listing gets here; a cut one returned with listing_cut_after_s set
+    if not was_cut:
+        report.listing_s = reads_started - started
     left_s = max(0.0, time_budget_s - (reads_started - started))
     # Two tiers, each with its own share of the budgets: a flood of new files must not starve the backlog, nor the backlog
     # delay a file that has just changed. The fresh tier gets FRESH_SHARE of the bytes and of the time left after the listing.
@@ -514,6 +531,13 @@ def sweep(
                 return True
         return False
 
+    if was_cut:
+        # janitor#354: a cut pass used to read nothing, so a tree that never lists in time was never searched (three weeks on the development
+        # host). One tier, newest first: a fresh leak matters most, and no edge moves, so the order can skip nothing.
+        newest = sorted(((mtime, path, size) for path, (mtime, size) in changed.items()), reverse=True)
+        read_tier(newest, lambda size, bytes0: report.bytes_read + size > byte_budget or clock() - started > time_budget_s)
+        report.fresh_s = clock() - reads_started
+        return report
     fresh_stopped = read_tier(fresh, lambda size, bytes0: report.bytes_read - bytes0 + size > fresh_byte_cap or clock() > fresh_deadline)
     fresh_ended = clock()
     report.fresh_s = fresh_ended - reads_started  # TRDD-ZANQ1QW0: per-phase seconds for the pass line only; nothing branches on them

@@ -88,8 +88,19 @@ def test_a_cleaned_file_withdraws_its_finding(tmp_path: Path) -> None:
     target.write_text("cleaned\n")
     _run(tmp_path, project, value)
     assert json.loads(cursor.read_text())["flagged"] == {}
-    proposal = next((project / "design" / "proposals").glob("*"))
+    proposal = next((project / ".claude" / "local" / "design" / "proposals").glob("*"))
     assert "column: refused" in proposal.read_text()
+
+
+def test_the_card_is_filed_in_the_local_design_root_not_the_tracked_one(tmp_path: Path) -> None:
+    """janitor#389: the card names a local secret leak, so it must never land in the git-tracked design/ folder."""
+    value = secrets.token_urlsafe(36)
+    project = _project(tmp_path)
+    (project / "reports_dev" / "dump.txt").write_text(f"leak {value}\n")
+    (project / f"{value}.txt").write_text("x\n")  # second call site: the value in a file NAME
+    assert "[env-secret-on-disk] URGENT" in _run(tmp_path, project, value).stdout
+    assert list((project / "design" / "proposals").glob("*")) == []
+    assert len(list((project / ".claude" / "local" / "design" / "proposals").glob("TRDD-*.md"))) == 2
 
 
 def test_a_file_the_sweep_cannot_read_is_counted_and_holds_the_covered_range(tmp_path: Path) -> None:
@@ -237,7 +248,7 @@ def test_a_file_named_after_the_value_is_reported_by_folder_and_the_value_is_sto
 
 
 def test_a_cut_listing_keeps_the_covered_range_retries_and_findings_and_says_so_once_a_day(tmp_path: Path) -> None:
-    """With the listing forced over its budget the pass reads nothing, keeps both edges of the covered range, retries and findings, and says so once."""
+    """With the listing cut before its first file the pass has nothing to read, keeps both edges of the covered range, retries and findings, and says so once."""
     runner = (
         "import runpy, sys\n"
         "sys.path.insert(0, sys.argv[2])\n"
@@ -282,6 +293,43 @@ def test_a_cut_listing_keeps_the_covered_range_retries_and_findings_and_says_so_
         assert "the listing of the agent folders took over" not in second.stdout
     assert _cursor(project)["covered"] == [[5.0, "x"], [9.0, "y"]]
 
+
+
+def test_a_cut_listing_still_finds_a_leak_in_the_part_it_listed(tmp_path: Path) -> None:
+    """janitor#354: the leak is reported, the covered range stays, and the count that moves the next starting folder grows until a listing completes."""
+    runner = (
+        "import itertools, runpy, sys\n"
+        "sys.path.insert(0, sys.argv[2])\n"
+        "import env_secrets\n"
+        "original = env_secrets.sweep\n"
+        "ticks = itertools.count()\n"
+        # start 0, the first two folders or files 1 and 2 (inside), the third 3 (over): .janitor/state exists, so there is always a third.
+        "env_secrets.sweep = lambda *a, **k: original(*a, **{**k, \"listing_budget_s\": 2.5, \"clock\": lambda: float(next(ticks))})\n"
+        "detector = sys.argv[1]\n"
+        "sys.argv = [detector, \"--one-shot\"]\n"
+        "runpy.run_path(detector, run_name=\"__main__\")\n"
+    )
+    value = secrets.token_urlsafe(36)
+    project = _project(tmp_path)
+    (project / "reports_dev" / "dump.txt").write_text(f"leak {value}\n")
+    state_dir = project / ".janitor" / "state"
+    state_dir.mkdir(parents=True)
+    (state_dir / "env-secret-on-disk.cursor.json").write_text(json.dumps({
+        "covered": [[5.0, "x"], [9.0, "y"]], "retries": {}, "flagged": {}, "trash": {"positions": {}, "done": []},
+    }))
+    (tmp_path / "home").mkdir(exist_ok=True)
+    env = {
+        "PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path / "home"), "CLAUDE_PROJECT_DIR": str(project),
+        "JANITOR_GLOBAL_STATE_DIR": str(tmp_path / "gstate"), _NAME: value,
+    }
+    argv = [sys.executable, "-c", runner, str(_DETECTOR), str(_DETECTOR.parent.parent / "lib")]
+    cut = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=120, check=False)
+    assert cut.returncode == 0, cut.stderr
+    assert "was cut" in cut.stdout and "URGENT" in cut.stdout and "dump.txt" in cut.stdout and value not in cut.stdout
+    state = _cursor(project)
+    assert state["covered"] == [[5.0, "x"], [9.0, "y"]] and state["cut_passes"] == 1
+    _run(tmp_path, project, value)
+    assert _cursor(project)["cut_passes"] == 0
 
 
 def test_an_old_state_file_keeps_flagged_and_drops_the_cursor(tmp_path: Path) -> None:
@@ -585,7 +633,7 @@ def _force_reread(project: Path, target: Path, flagged: object = None) -> None:
 
 def _issue_refused(project: Path) -> bool:
     """Whether the one CRED-002 proposal of the project was withdrawn (clear_issue marks it column: refused)."""
-    proposals = list((project / "design" / "proposals").glob("*"))
+    proposals = list((project / ".claude" / "local" / "design" / "proposals").glob("*"))  # janitor#389
     assert len(proposals) == 1
     return "column: refused" in proposals[0].read_text()
 
