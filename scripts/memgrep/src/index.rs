@@ -302,7 +302,8 @@ pub fn validate_existing(root: &Path) -> Result<bool> {
         NONE   no index here yet — not an error, nothing has been built\n  \
         STALE  behind this binary's schema — also NOT a failure: the next open/reindex\n         \
         migrates it, and recall meanwhile falls back to a correct filesystem walk\n  \
-        FAIL   genuine damage; carries a [MEMGREP-NNN] code. ONLY this sets exit 1\n\n\
+        FAIL   genuine damage; carries a [MEMGREP-NNN] code. Sets exit 1\n  \
+        MISSING  the path does not exist. Sets exit 1\n\n\
         Use `memgrep reindex` to rebuild, `memgrep lint` to check PAGE content. This verb\n\
         only inspects the SQLite sidecar, and it never writes."
 )]
@@ -321,7 +322,7 @@ struct ValidateArgs {
 /// FAIL  /path/to/memory [MEMGREP-001] FTS integrity check failed for notes_fts: …
 /// ```
 ///
-/// Exits non-zero iff any root FAILed. It repairs NOTHING — see [`validate_existing`].
+/// Exits non-zero iff any root FAILed or does not exist. It repairs NOTHING — see [`validate_existing`].
 ///
 /// `STALE` is deliberately NOT a failure. An index that is merely BEHIND this binary's schema is not
 /// damaged: no migration failed, none has run here yet, and the very next `open`/`reindex` runs the
@@ -346,6 +347,12 @@ pub fn cmd_validate_cli(args: &[String]) -> Result<()> {
     };
     let mut failed = 0usize;
     for root in &roots {
+        // #407: a path that does not exist is a wrong argument, not an unindexed root.
+        if !root.exists() {
+            failed += 1;
+            println!("MISSING {}", root.display());
+            continue;
+        }
         match validate_existing(root) {
             Ok(true) => println!("OK    {}", root.display()),
             Ok(false) => println!("NONE  {}", root.display()),
@@ -1705,7 +1712,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("memgrep_idx_{}_{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        d
+        crate::test_tmp::remove_after_test(d)
     }
 
     fn write(dir: &Path, name: &str, body: &str) {

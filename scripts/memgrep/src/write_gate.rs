@@ -366,7 +366,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::test_tmp::remove_after_test(dir)
     }
 
     // ── lock_path_for parity with the Python formula ────────────────────────────────────────

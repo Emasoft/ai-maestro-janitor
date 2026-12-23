@@ -348,8 +348,16 @@ let retired = from_atoms.iter().any(|a| a.status == "superseded" && atom_id_matc
     let from_name = fm_from.get("name").cloned().unwrap_or_else(|| from_name_fallback.to_string());
     let into_name = fm_into.get("name").cloned().unwrap_or_else(|| into_name_fallback.to_string());
     let tomb_ocd = fm_from.get("ocd").cloned().unwrap_or_else(|| today.to_string());
+    // #414 / #386: the tombstone must lint clean (4 description phrases at least) and stay a curated
+    // page (node_type, plus the source's tier and type), or the next pass "repairs" it.
+    let kept: String = ["type", "tier"]
+        .iter()
+        .filter_map(|k| fm_from.get(*k).map(|v| format!("  {k}: {v}\n")))
+        .collect();
     let tombstone_text = format!(
-        "---\nname: {from_name}\ndescription: \"Merged into {into_name}\"\nocd: {tomb_ocd}\nlmd: {today}\n---\n\n\
+        "---\nname: {from_name}\ndescription: \"Merged into {into_name} / where did {from_name} go / \
+         {from_name} was folded into {into_name} / {from_name} redirect tombstone\"\nocd: {tomb_ocd}\n\
+         lmd: {today}\nmetadata:\n  node_type: memory\n{kept}---\n\n\
          # {from_name}\n\nMerged into [[{into_name}]] on {today}.\n\n## Notes and lessons learned\n"
     );
     // THE LINK LAW (TRDD-XI10BA5D step 6): the tombstone's `Merged into [[{into_name}]]` is an
@@ -400,6 +408,9 @@ pub fn cmd_merge_topic_cli(args: &[String]) -> Result<()> {
             rel(&a.into),
             rel(&a.from)
         );
+        // #386: the preview is both page texts the write would produce, not only a count.
+        println!("--- {}\n{}", rel(&a.into), r.dest_text);
+        println!("--- {}\n{}", rel(&a.from), r.tombstone_text);
         return Ok(());
     }
 
@@ -410,7 +421,8 @@ pub fn cmd_merge_topic_cli(args: &[String]) -> Result<()> {
     // crash between the two writes duplicates, never loses).
     crate::pre_write::prepare_batch_gated(
         &[(&a.into, r.dest_text.as_str()), (&a.from, r.tombstone_text.as_str())],
-        &crate::pre_write::GatePolicy::default(),
+        // #358: the source is retired whole, so its link sections retire with it.
+        &crate::pre_write::GatePolicy { retired_pages: vec![a.from.clone()], ..Default::default() },
     )?;
     atomic_write_page(&a.into, &r.dest_text)?;
     crate::pre_write::post_commit_disclosure(&a.into, &r.dest_text)?;
@@ -616,6 +628,8 @@ pub fn cmd_merge_atom_cli(args: &[String]) -> Result<()> {
 
     if a.dry_run {
         println!("[dry-run] would merge atom {} into {} on {}", a.atom, a.into, rel(&a.page));
+        // #386: the preview is the page text the write would produce, not only a count.
+        println!("{}", r.new_text);
         return Ok(());
     }
 
@@ -629,6 +643,7 @@ pub fn cmd_merge_atom_cli(args: &[String]) -> Result<()> {
         &crate::pre_write::GatePolicy {
             retired_ids: r.retired_id.into_iter().collect(),
             allow_body_rewrite: true,
+            ..Default::default()
         },
     )?;
     reindex_owning_scope(&a.page, a.hidden)?;
@@ -650,7 +665,7 @@ mod tests {
         let dir = std::env::temp_dir()
             .join(format!("memgrep-mem-merge-test-{label}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::test_tmp::remove_after_test(dir)
     }
 
     #[test]
@@ -833,6 +848,54 @@ mod tests {
         );
     }
 
+    /// #414 / #386: merging two lint-clean pages leaves a tombstone that lints clean and keeps the
+    /// source's tier and type. The source's own link section must not make the gate (#358) refuse.
+    #[test]
+    fn merge_topic_tombstone_lints_clean_and_keeps_tier_and_type() {
+        let memory_dir = crate::test_tmp::temp_dir("merge-414");
+        let state_dir = crate::test_tmp::temp_dir("merge-414-state");
+        let page = |name: &str, atom: &str, tail: &str| {
+            format!(
+                "---\nname: {name}\ndescription: \"{name} one / {name} two / {name} three / {name} four\"\n\
+                 ocd: 2026-01-01\nlmd: 2026-01-01\nmetadata:\n  node_type: memory\n  type: feedback\n  \
+                 tier: component\n---\n\n^{atom} [keywords: k414, ocd: 2026-01-01, lmd: 2026-01-01]\n\n\
+                 fact\n\n{tail}## Notes and lessons learned\n"
+            )
+        };
+        let from = memory_dir.join("from-page.md");
+        let into = memory_dir.join("into-page.md");
+        std::fs::write(&from, page("from-page", "ATOM-0414-AAAA", "## See also\n- [[third]]\n\n")).unwrap();
+        std::fs::write(&into, page("into-page", "ATOM-0414-BBBB", "")).unwrap();
+        std::fs::write(memory_dir.join("third.md"), "---\nname: third\n---\n## See also\n- [[from-page]]\n")
+            .unwrap();
+        unsafe {
+            crate::scoped_env::set_var("JANITOR_GLOBAL_STATE_DIR", &state_dir);
+        }
+        let res = cmd_merge_topic_cli(&[
+            "--from".to_string(),
+            from.display().to_string(),
+            "--into".to_string(),
+            into.display().to_string(),
+        ]);
+        unsafe {
+            crate::scoped_env::remove_var("JANITOR_GLOBAL_STATE_DIR");
+        }
+        res.expect("merge-mem-topic succeeds");
+
+        let tombstone = std::fs::read_to_string(&from).unwrap();
+        let fm = md::parse_frontmatter(&tombstone);
+        assert_eq!(fm.get("node_type").map(String::as_str), Some("memory"), "{tombstone}");
+        assert_eq!(fm.get("tier").map(String::as_str), Some("component"), "{tombstone}");
+        assert_eq!(fm.get("type").map(String::as_str), Some("feedback"), "{tombstone}");
+        let findings = crate::memory::lint_page_text(&from, &tombstone, false);
+        assert!(
+            !findings
+                .iter()
+                .any(|f| f.code == "page-description-too-few-phrases" || f.sev.label() == "ERROR"),
+            "{tombstone}"
+        );
+    }
+
     #[test]
     fn merge_atom_unions_keywords_and_concatenates_bodies_keeping_dest_id() {
         let text = "---\nname: p\ndescription: \"p\"\nocd: 2026-01-01\nlmd: 2026-01-01\n---\n\n\
@@ -860,7 +923,7 @@ mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static C: AtomicU64 = AtomicU64::new(0);
         let n = C.fetch_add(1, Ordering::SeqCst);
-        std::env::temp_dir().join(format!("memgrep-{tag}-{}-{n}", std::process::id()))
+        crate::test_tmp::remove_after_test(std::env::temp_dir().join(format!("memgrep-{tag}-{}-{n}", std::process::id())))
     }
 
     fn scoped_page(dir: &Path, name: &str) -> PathBuf {

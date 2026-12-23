@@ -7001,3 +7001,114 @@ fn update_atom_body_replace_ignores_the_next_atoms_lesson_citation() {
     let (lint_out, _) = run_with_code(&["lint", "--no-fix", page.to_str().unwrap()]);
     assert!(!lint_out.contains("lesson-uncited"), "no lesson became uncited: {lint_out}");
 }
+
+/// #386: a merge dry run shows the pages it would write, not only a count line.
+#[test]
+fn merge_dry_run_prints_the_resulting_pages() {
+    let page = |atoms: &str| {
+        format!(
+            "---\nname: p386\ndescription: \"d\"\nocd: 2026-01-01\nlmd: 2026-01-01\n---\n\
+             {atoms}\n## Notes and lessons learned\n"
+        )
+    };
+    let from = TempFixture::new(
+        "from-386.md",
+        &page("^ATOM-0386-AAAA [keywords: moved]\nthe moved fact\n"),
+    );
+    let into_text = page(
+        "^ATOM-0386-BBBB [keywords: kept]\nthe kept fact\n\n^ATOM-0386-CCCC [keywords: other]\nthe other fact\n",
+    );
+    let into = TempFixture::new("into-386.md", &into_text);
+
+    let topic = run(&["merge-mem-topic", "--from", from.as_str(), "--into", into.as_str(), "--dry-run"]);
+    let atom = run(&[
+        "merge-mem-atom", "--page", into.as_str(), "--atom", "ATOM-0386-BBBB", "--into",
+        "ATOM-0386-CCCC", "--dry-run",
+    ]);
+
+    assert!(topic.contains("^ATOM-0386-AAAA") && topic.contains("the moved fact"), "{topic}");
+    assert!(topic.contains("Merged into [["), "the tombstone is shown too: {topic}");
+    assert!(atom.contains("the other fact") && atom.contains("the kept fact"), "{atom}");
+    assert_eq!(std::fs::read_to_string(into.as_str()).unwrap(), into_text, "a dry run writes nothing");
+}
+
+/// #407: with no project dir in the environment, no LOCAL page is created from a memory folder or
+/// from outside a project. HOME is a temp folder, so a regression cannot reach a real memory.
+#[test]
+fn new_mem_topic_refuses_a_local_root_derived_from_a_non_project_cwd() {
+    let home = TempDir::new("local-root-407");
+    let outside = home.join("plain");
+    let memory = home.join(".claude/projects/slug/memory");
+    for cwd in [&outside, &memory] {
+        std::fs::create_dir_all(cwd).unwrap();
+
+        let out = memgrep_cmd(env!("CARGO_BIN_EXE_memgrep"))
+            .args([
+                "new-mem-topic", "--tier", "component", "--name", "probe-407", "--type", "feedback",
+                "--description", FIXTURE_PAGE_DESC,
+            ])
+            .current_dir(cwd)
+            .env("HOME", home.as_str())
+            .env("MEMGREP_USER_MEM_ROOT", home.join("user"))
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove("MEMGREP_PROJECT_DIR")
+            .env_remove("WIKIMEM_LOCAL_SCOPE_PATH")
+            .output()
+            .expect("failed to run memgrep");
+
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{}: {err}", cwd.display());
+        assert!(err.contains("CLAUDE_PROJECT_DIR"), "{err}");
+    }
+}
+
+/// #407: a path that does not exist is not a healthy unindexed root.
+#[test]
+fn validate_exits_non_zero_on_a_missing_path() {
+    let d = TempDir::new("validate-missing-407");
+    let gone = d.join("no-such-page.md");
+
+    let (out, code) = run_with_code(&["validate", gone.to_str().unwrap()]);
+
+    assert_ne!(code, 0, "{out}");
+    assert!(out.starts_with("MISSING"), "{out}");
+}
+
+/// #388: the help states the description floor a caller would otherwise meet only by failing.
+#[test]
+fn new_mem_topic_help_states_the_description_floor() {
+    let help = run(&["new-mem-topic", "--help"]);
+
+    for needle in ["15", "` / `", "MEMGREP_MIN_PAGE_PHRASES"] {
+        assert!(help.contains(needle), "help must name {needle}: {help}");
+    }
+}
+
+/// #363: an atom written with the harvest provenance flags is found by `find-claude-mem-ref`, and
+/// `update-mem-atom` replaces the hash instead of adding a second one.
+#[test]
+fn atom_provenance_flags_are_found_by_find_claude_mem_ref() {
+    let d = TempDir::new("provenance-363");
+    d.write("p.md", "---\nname: p\n---\nbody\n\n## Notes and lessons learned\n");
+    let page = d.join("p.md");
+    let page = page.to_str().unwrap();
+    let (out, err, code) = run_stdin_full(
+        &[
+            "new-mem-atom", "--page", page, "--keywords", FIXTURE_KEYWORDS, "--desc", FIXTURE_DESC,
+            "--claude-mem-ref", "feedback_x.md", "--claude-mem-hash", "abc123",
+        ],
+        "A mirrored fact.",
+    );
+    assert_eq!(code, 0, "{err}");
+    let id = out.split_whitespace().next().unwrap().to_string();
+
+    let (_, err, code) = run_stdin_full(
+        &["update-mem-atom", "--page", page, "--atom", &id, "--claude-mem-hash", "def456"],
+        "",
+    );
+    assert_eq!(code, 0, "{err}");
+    let found = run(&["find-claude-mem-ref", "feedback_x.md", d.as_str()]);
+
+    assert!(found.contains(&id) && found.contains("def456"), "{found}");
+    assert!(!std::fs::read_to_string(page).unwrap().contains("abc123"));
+}

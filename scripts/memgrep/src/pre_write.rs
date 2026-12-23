@@ -40,6 +40,18 @@ use std::path::{Path, PathBuf};
 /// Refusal happens BEFORE any commit step, so a refused write leaves the page byte-identical on
 /// disk and runs no normalization, symlink or reindex side effect.
 pub(crate) fn prepare(dest: &Path, proposed: &str) -> Result<()> {
+    // #445: an opening `---` with no closing line turns the whole page into frontmatter, and
+    // every page parser then sees no body. The lint catalog below does not notice it.
+    let mut fm = proposed.lines();
+    if fm.next().is_some_and(|l| l.trim_end() == "---")
+        && !fm.any(|l| matches!(l.trim_end(), "---" | "..."))
+    {
+        anyhow::bail!(
+            "write gate refused {}: the frontmatter opens with `---` and is never closed — \
+             nothing was written",
+            dest.display()
+        );
+    }
     let blocked: Vec<_> = lint_page_text(dest, proposed, false)
         .into_iter()
         .filter(write_gate_blocks)
@@ -88,6 +100,9 @@ pub(crate) struct GatePolicy {
     /// `update-mem-topic` (TRDD-JFIOO9XO CURE 2 — the sanctioned --replace-all control-byte
     /// repair may land inside an atom body).
     pub allow_body_rewrite: bool,
+    /// Pages whose OLD link structure this write retires whole (#358): only `merge-mem-topic`'s
+    /// source, which the verb replaces with a tombstone.
+    pub retired_pages: Vec<PathBuf>,
 }
 
 /// One id's content identity: the whitespace-collapsed body with `[^N]` anchors AND `See also:`
@@ -250,6 +265,181 @@ fn refuse_cross_page_duplicate_ids(
     anyhow::bail!(msg)
 }
 
+/// #380: an id this write MINTS (on no batch page before it) must not already live on another page
+/// of the batch's scope. The batch-internal rule above never looks outside the batch, so a second
+/// page could reuse an id and leave every citation of it ambiguous. A move inside one batch mints
+/// nothing, and an id already duplicated on disk stays editable.
+fn refuse_reused_corpus_ids(
+    roots: &[PathBuf],
+    old: &[BTreeMap<String, String>],
+    writes: &[(&Path, &str)],
+    proposed_inv: &[BTreeMap<String, String>],
+) -> Result<()> {
+    let minted: BTreeSet<&str> = proposed_inv
+        .iter()
+        .flat_map(|inv| inv.keys())
+        .map(String::as_str)
+        .filter(|id| !old.iter().any(|inv| inv.contains_key(*id)))
+        .collect();
+    if minted.is_empty() {
+        return Ok(());
+    }
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let batch: BTreeSet<PathBuf> = writes.iter().map(|(p, _)| canon(p)).collect();
+    let mut refusals: Vec<String> = Vec::new();
+    for page in crate::memory::collect_md(roots, false) {
+        if batch.contains(&canon(&page)) {
+            continue;
+        }
+        // An unreadable neighbour cannot be judged, and must not freeze every new atom.
+        let Ok(text) = std::fs::read_to_string(&page) else { continue };
+        let named: Vec<&str> = minted.iter().copied().filter(|id| text.contains(id)).collect();
+        if named.is_empty() {
+            continue;
+        }
+        // A mention is not a definition: only an id the page itself defines collides.
+        let defined = id_inventory(&text);
+        for id in named.into_iter().filter(|id| defined.contains_key(*id)) {
+            refusals.push(format!(
+                "duplicate-id rule: `{id}` already belongs to `{}` — use a new id, or move the \
+                 memory with `memgrep migrate`",
+                page.display()
+            ));
+        }
+    }
+    if refusals.is_empty() {
+        return Ok(());
+    }
+    refusals.sort();
+    anyhow::bail!(
+        "write gate refused (duplicate-id rule; nothing was written; {} violation(s)):\n{}",
+        refusals.len(),
+        refusals.iter().map(|r| format!("  - {r}")).collect::<Vec<_>>().join("\n")
+    )
+}
+
+/// The link targets named inside the atoms and lessons this write retires — their links leave with
+/// them, so they are not losses.
+fn retired_link_urls(text: &str, retired_ids: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut urls = BTreeSet::new();
+    if retired_ids.is_empty() {
+        return urls;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let mut bodies: Vec<String> = resolve_atoms_from_text(text)
+        .into_iter()
+        .filter(|a| retired_ids.contains(&a.id))
+        .map(|a| a.body)
+        .collect();
+    for (_label, raw) in raw_footnote_defs(&lines) {
+        let (meta, rest) = split_note_metadata(&raw);
+        let Some(meta) = meta else { continue };
+        if parse_block_props(&meta).get("id").and_then(|v| v.first()).is_some_and(|id| retired_ids.contains(id)) {
+            bodies.push(rest);
+        }
+    }
+    for body in bodies {
+        let ctx = crate::md::build_context(&body, body.lines().count());
+        urls.extend(ctx.links.into_iter().map(|l| l.url.to_ascii_lowercase()));
+    }
+    urls
+}
+
+/// A page `merge-mem-topic` retired: repointing a link away from it is the intended cleanup.
+fn is_merge_tombstone(page: &Path) -> bool {
+    std::fs::read_to_string(page).is_ok_and(|t| {
+        t.lines().any(|l| l.starts_with("Merged into [[")) && resolve_atoms_from_text(&t).is_empty()
+    })
+}
+
+/// #358: a write may not strip a page's link structure — the cheapest way to silence an
+/// `atom-after-footer` finding was to delete the three link headings. Judged over the batch UNION,
+/// so a move between the batch's own pages is not a loss. Refuses (a) a link-section heading that
+/// no proposed page carries and (b) a page linked from a link section on disk that no proposed
+/// page links any more. Removal stays legal where it is the repair: a broken, downward,
+/// self or tombstone target, and a link that leaves with a retired atom or lesson.
+fn refuse_lost_link_structure(
+    roots: &[PathBuf],
+    writes: &[(&Path, &str)],
+    policy: &GatePolicy,
+) -> Result<()> {
+    use crate::memory::scope_layer;
+    use crate::page_layout::link_sections;
+
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut new_kinds = Vec::new();
+    let mut new_links: Vec<(&Path, String)> = Vec::new();
+    for (dest, text) in writes {
+        new_kinds.extend(link_sections(text).iter().map(|s| s.kind));
+        let ctx = crate::md::build_context(text, text.lines().count());
+        new_links.extend(ctx.links.into_iter().map(|l| (*dest, l.url)));
+    }
+    let new_urls: BTreeSet<String> = new_links.iter().map(|(_, u)| u.to_ascii_lowercase()).collect();
+
+    let mut refusals: BTreeSet<String> = BTreeSet::new();
+    for (dest, _) in writes {
+        if policy.retired_pages.iter().any(|p| p == dest) {
+            continue;
+        }
+        let old = read_for_inventory(dest)?;
+        let sections = link_sections(&old);
+        if sections.is_empty() {
+            continue;
+        }
+        for s in sections.iter().filter(|s| !new_kinds.contains(&s.kind)) {
+            refusals.insert(format!(
+                "link-structure rule: the `## {}` heading of `{}` is gone",
+                s.kind.heading(),
+                dest.display()
+            ));
+        }
+        let retired = retired_link_urls(&old, &policy.retired_ids);
+        for l in crate::md::build_context(&old, old.lines().count()).links {
+            let at = l.line.saturating_sub(1);
+            let url = l.url.to_ascii_lowercase();
+            if !sections.iter().any(|s| at > s.heading && at < s.end)
+                || new_urls.contains(&url)
+                || retired.contains(&url)
+            {
+                continue;
+            }
+            let Some((target, _)) = resolve_in_graph(&l.url, dest, roots, &[]) else {
+                continue; // broken: removing it is the repair
+            };
+            let target = canon(&target);
+            if target == canon(dest) || is_merge_tombstone(&target) {
+                continue;
+            }
+            if let (Some(from), Some(to)) = (scope_layer(&canon(dest)), scope_layer(&target))
+                && from.rank > to.rank
+            {
+                continue; // a downward link must stay removable
+            }
+            // The same page under another spelling (name slug, file stem) is not a loss.
+            if new_links.iter().any(|(from, u)| {
+                resolve_in_graph(u, from, roots, writes).is_some_and(|(t, _)| canon(&t) == target)
+            }) {
+                continue;
+            }
+            refusals.insert(format!(
+                "link-structure rule: `{}` no longer links to `{}`",
+                dest.display(),
+                target.display()
+            ));
+        }
+    }
+    if refusals.is_empty() {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "write gate refused (link-structure rule; nothing was written; {} violation(s)):\n{}\n\
+         Keep every link-section heading and one bare `- [[target]]` bullet per link; to move an \
+         atom out of a link section, put it above the first link heading and leave the bullet.",
+        refusals.len(),
+        refusals.iter().map(|r| format!("  - {r}")).collect::<Vec<_>>().join("\n")
+    )
+}
+
 /// The batch half of the gate (TRDD-XI10BA5D A2 step 5 wave 2): prepare EVERY page's proposed
 /// bytes (lint floor per page, `prepare`), refuse a batch-INTERNAL duplicate id (TRDD-GD24IL7O:
 /// an id on two different proposed pages is invisible to the union compare — see
@@ -271,9 +461,11 @@ pub(crate) fn prepare_batch_gated(writes: &[(&Path, &str)], policy: &GatePolicy)
         writes.iter().map(|(_, t)| id_inventory(t)).collect();
     refuse_cross_page_duplicate_ids(&old, writes, &proposed_inv)?;
     let roots = batch_roots_for(writes);
+    refuse_reused_corpus_ids(&roots, &old, writes, &proposed_inv)?;
     refuse_introduced_downward_links(&roots, writes)?;
     refuse_introduced_one_sided_links(&roots, writes)?;
-    enforce_id_rules(&old, &proposed_inv, policy)
+    enforce_id_rules(&old, &proposed_inv, policy)?;
+    refuse_lost_link_structure(&roots, writes, policy)
 }
 
 /// The scope roots the batch's cross-page checks (duplicate ids, link law) judge the batch over:
@@ -304,6 +496,9 @@ fn refuse_introduced_downward_links(roots: &[PathBuf], writes: &[(&Path, &str)])
     // to USER by symlink. One shared predicate, so gate and lint cannot disagree.
     let published = user_published_pages();
     let downward_edge = |edge: Edge| {
+        if edge.atom {
+            return None; // #371: a block reference is outside the link law
+        }
         let from = canonical_link_path(&edge.from);
         let to = canonical_link_path(&edge.target?);
         let (from_s, to_s) = (scope_layer(&from)?, scope_layer(&to)?);
@@ -433,7 +628,9 @@ fn refuse_introduced_one_sided_links(
     let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let mut disk_edges: BTreeSet<(PathBuf, PathBuf)> = BTreeSet::new();
     for e in &g.edges {
-        if let Some(target) = &e.target {
+        if let Some(target) = &e.target
+            && !e.atom
+        {
             disk_edges.insert((canon(&e.from), canon(target)));
         }
     }
@@ -1308,6 +1505,7 @@ mod tests {
             std::process::id(),
             std::thread::current().id()
         ));
+        crate::test_tmp::remove_after_test(&root);
         let local = root.join("local");
         let project = root.join("project");
         let user = root.join("user");
@@ -1512,4 +1710,68 @@ mod tests {
         assert!(landed.contains("rewritten body"), "{landed}");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// #445: a replacement that drops the closing `---` must be refused, the page left as it was.
+    #[test]
+    fn gate_refuses_a_frontmatter_that_is_never_closed() {
+        let dir = crate::test_tmp::temp_dir("gate-445");
+        let page = dir.join("p.md");
+        let before = "---\nname: p\ndescription: d\n---\nbody\n";
+        std::fs::write(&page, before).unwrap();
+
+        let err = write_gated(&page, "---\nname: p\ndescription: d\nbody\n")
+            .expect_err("an unclosed frontmatter must refuse")
+            .to_string();
+
+        assert!(err.contains("never closed"), "{err}");
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), before);
+    }
+
+    /// #380: a new id that another page of the scope already defines is refused; a move is not.
+    #[test]
+    fn gate_refuses_an_id_that_already_lives_on_another_page() {
+        let dir = crate::test_tmp::temp_dir("gate-380");
+        let a = dir.join("a.md");
+        let b = dir.join("b.md");
+        let atom = "^ATOM-DUPL-0380 [ocd: 2026-01-01, keywords: k380]\nfact\n";
+        std::fs::write(&a, format!("---\nname: a\n---\n{atom}")).unwrap();
+        let before = "---\nname: b\n---\nplain\n";
+        std::fs::write(&b, before).unwrap();
+        let taken = format!("---\nname: b\n---\n{atom}");
+
+        let err = write_gated(&b, &taken).expect_err("a reused id must refuse").to_string();
+
+        assert!(err.contains("ATOM-DUPL-0380") && err.contains("a.md"), "{err}");
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), before);
+        prepare_batch_gated(
+            &[(&b, &taken), (&a, "---\nname: a\n---\nplain\n")],
+            &GatePolicy::default(),
+        )
+        .expect("a move inside one batch mints nothing");
+    }
+
+    /// #358: deleting the link headings, or a live link from them, is refused; a broken link
+    /// stays removable.
+    #[test]
+    fn gate_refuses_a_write_that_strips_link_sections() {
+        let dir = crate::test_tmp::temp_dir("gate-358");
+        let page = dir.join("hub.md");
+        std::fs::write(dir.join("spoke.md"), "---\nname: spoke\n---\n## Governed by\n- [[hub]]\n")
+            .unwrap();
+        let before = "---\nname: hub\n---\n## Applies to\n- [[spoke]]\n\n## See also\n- [[gone]]\n\n## Governed by\n- (none yet)\n";
+        std::fs::write(&page, before).unwrap();
+
+        let headless = "---\nname: hub\n---\n- [[spoke]]\n\n- [[gone]]\n";
+        let err = write_gated(&page, headless).expect_err("lost headings must refuse").to_string();
+        assert!(err.contains("`## Applies to` heading"), "{err}");
+
+        let unlinked = before.replace("- [[spoke]]", "- (none yet)");
+        let err = write_gated(&page, &unlinked).expect_err("a lost link must refuse").to_string();
+        assert!(err.contains("no longer links to"), "{err}");
+        assert_eq!(std::fs::read_to_string(&page).unwrap(), before);
+
+        write_gated(&page, &before.replace("- [[gone]]", "- (none yet)"))
+            .expect("removing a broken link is a repair");
+    }
+
 }

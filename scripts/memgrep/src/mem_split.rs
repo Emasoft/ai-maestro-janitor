@@ -180,7 +180,8 @@ struct SplitTopicArgs {
     /// The new page's `name:` (its `[[name]]` wikilink slug).
     #[arg(long = "name")]
     name: String,
-    /// The new page's `description:` — its recall surface.
+    /// The new page's `description:` — its recall surface. At least 15 distinct phrases separated by
+    /// ` / ` are required (`MEMGREP_MIN_PAGE_PHRASES`).
     #[arg(long = "description")]
     description: String,
     /// Also descend into hidden files/dirs when reindexing (default off).
@@ -968,6 +969,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("memgrep-split-test-{label}-{}-{n}", std::process::id()));
         let memory_dir = dir.join("memory");
         std::fs::create_dir_all(&memory_dir).unwrap();
+        crate::test_tmp::remove_after_test(&dir);
         memory_dir
     }
 
@@ -1410,7 +1412,7 @@ mod tests {
         use std::sync::atomic::{AtomicU64, Ordering};
         static C: AtomicU64 = AtomicU64::new(0);
         let n = C.fetch_add(1, Ordering::SeqCst);
-        std::env::temp_dir().join(format!("memgrep-{tag}-{}-{n}", std::process::id()))
+        crate::test_tmp::remove_after_test(std::env::temp_dir().join(format!("memgrep-{tag}-{}-{n}", std::process::id())))
     }
 
     fn cross_scope_split_args(src: &Path, into: &Path) -> Vec<String> {

@@ -160,6 +160,8 @@ pub(crate) struct Note {
     pub(crate) tags: Vec<String>,
     headings: Vec<(u8, String)>,
     links: Vec<md::LinkRef>,
+    /// Lowercased `ATOM-…` ids the page defines, so `[[ATOM-…]]` can resolve to it (#371).
+    atom_ids: Vec<String>,
     /// Original Creation Date (ISO-8601). Frontmatter `ocd` (alias `created`); else None — a
     /// cross-platform file btime is unreliable, so we do NOT invent an OCD from the filesystem.
     pub(crate) ocd: Option<String>,
@@ -535,6 +537,15 @@ fn note_from_text(path: &Path, text: &str) -> Note {
         tags,
         headings,
         links: ctx.links,
+        atom_ids: if text.contains("^ATOM-") {
+            resolve_atoms_from_text(text)
+                .into_iter()
+                .map(|a| a.id.trim_start_matches('^').to_ascii_lowercase())
+                .filter(|id| id.starts_with("atom-"))
+                .collect()
+        } else {
+            Vec::new()
+        },
         ocd,
         lmd,
     }
@@ -1073,6 +1084,8 @@ pub(crate) struct Edge {
     pub(crate) raw: String,
     pub(crate) target: Option<PathBuf>,
     pub(crate) external: bool,
+    /// The link names an atom id (#371): `target` is the page holding it, outside the link law.
+    pub(crate) atom: bool,
 }
 
 pub(crate) struct Graph {
@@ -1179,6 +1192,8 @@ fn graph_from_notes(
     let trdd_re = trdd_id8_re();
     let mut global_map: BTreeMap<String, PathBuf> = BTreeMap::new();
     let mut per_root_maps: Vec<BTreeMap<String, PathBuf>> = vec![BTreeMap::new(); roots.len()];
+    let mut global_atoms: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut per_root_atoms: Vec<BTreeMap<String, PathBuf>> = vec![BTreeMap::new(); roots.len()];
     // note path -> its home root index, computed once so the edge-resolution loop below doesn't
     // re-canonicalize the same source path once per link.
     let mut home_of: BTreeMap<PathBuf, Option<usize>> = BTreeMap::new();
@@ -1199,6 +1214,12 @@ fn graph_from_notes(
         let ridx = root_of(&canon);
         home_of.insert(n.path.clone(), ridx);
 
+        for id in &n.atom_ids {
+            global_atoms.entry(id.clone()).or_insert_with(|| n.path.clone());
+            if let Some(i) = ridx {
+                per_root_atoms[i].entry(id.clone()).or_insert_with(|| n.path.clone());
+            }
+        }
         let keys = note_link_keys(n, trdd_re);
         for key in keys {
             // First-wins (`or_insert`) is a DETERMINISTIC tie-break because the iteration order is
@@ -1224,9 +1245,23 @@ fn graph_from_notes(
     for n in &notes {
         let home = home_of.get(&n.path).copied().flatten();
         for l in &n.links {
-            let (target, external) =
+            let (mut target, external) =
                 resolve_pending(&l.url, &n.path, home, &per_root_maps, &global_map, pending);
-            if let Some(t) = &target
+            // #371: `[[ATOM-XXXX-XXXX]]` names a block, not a page. It resolves to the page that
+            // holds the atom, but it is no page link: no backlink, and no back link is owed.
+            let mut atom = false;
+            if target.is_none() && !external {
+                let key = l.url.split('#').next().unwrap_or_default().trim().to_ascii_lowercase();
+                if key.starts_with("atom-") {
+                    target = home
+                        .and_then(|i| per_root_atoms[i].get(&key))
+                        .or_else(|| global_atoms.get(&key))
+                        .cloned();
+                    atom = target.is_some();
+                }
+            }
+            if !atom
+                && let Some(t) = &target
                 && let Ok(tc) = t.canonicalize()
             {
                 backlinks.entry(tc).or_default().insert(n.path.clone());
@@ -1237,6 +1272,7 @@ fn graph_from_notes(
                 raw: l.url.clone(),
                 target,
                 external,
+                atom,
             });
         }
     }
@@ -2533,6 +2569,16 @@ pub(crate) fn build_atom_marker(
     format!("^{id} [{}]", render_block_props(&props))
 }
 
+/// A value stored bare inside `^id [ … ]`: a space, comma, quote or bracket would split the prop
+/// or break the marker.
+fn block_prop_token(raw: &str) -> Result<String, String> {
+    let v = raw.trim();
+    if v.is_empty() || v.chars().any(|c| c.is_whitespace() || ",\"[]".contains(c)) {
+        return Err("must be one token: no spaces, commas, quotes or brackets".to_string());
+    }
+    Ok(v.to_string())
+}
+
 /// Read a page for a READ-MODIFY-WRITE verb: strict UTF-8, real errors named.
 ///
 /// The write verbs must NOT go through `md::read_text` (TRDD-7YHT3FNK). That reader is built
@@ -2990,6 +3036,12 @@ struct AddAtomArgs {
     /// known-stale fact standing.
     #[arg(long = "trdd")]
     trdd: Option<String>,
+    /// The harness note this atom mirrors (`claude_mem_ref:`), for `find-claude-mem-ref` (#363).
+    #[arg(long = "claude-mem-ref", value_parser = block_prop_token)]
+    claude_mem_ref: Option<String>,
+    /// The hash of that note at harvest time (`claude_mem_hash:`).
+    #[arg(long = "claude-mem-hash", value_parser = block_prop_token)]
+    claude_mem_hash: Option<String>,
     /// Also descend into hidden files/dirs when checking id-uniqueness / reindexing (default off).
     #[arg(long = "hidden")]
     hidden: bool,
@@ -3070,6 +3122,13 @@ pub fn cmd_add_atom_cli(args: &[String]) -> Result<()> {
     let today = today_date();
     let marker =
         build_atom_marker(&id, &keywords, a.desc.as_deref(), a.atom_type.as_deref(), trdd.as_deref(), &today);
+    // #363: the harvest provenance, so `find-claude-mem-ref` can find the mirrored atom again.
+    let marker = [("claude_mem_ref", &a.claude_mem_ref), ("claude_mem_hash", &a.claude_mem_hash)]
+        .into_iter()
+        .fold(marker, |m, (key, value)| match value {
+            Some(v) => crate::mem_merge::set_marker_field(&m, key, v),
+            None => m,
+        });
 
     // `--supersedes`: relocate the target atom's CURRENT block below `## Superseded` FIRST, on the
     // text we already have — so the boundary computed just below (which now also excludes the
@@ -3264,6 +3323,7 @@ struct NewPageArgs {
     #[arg(long = "name")]
     name: String,
     /// The page's `description:` — its RECALL SURFACE (the symptom words a future search will carry).
+    /// At least 15 distinct phrases separated by ` / ` are required (`MEMGREP_MIN_PAGE_PHRASES`).
     /// SCAFFOLD MODE ONLY — content-create does not consult it.
     #[arg(long = "description")]
     description: Option<String>,
@@ -3420,7 +3480,7 @@ pub fn cmd_new_page_cli(args: &[String]) -> Result<()> {
         let root = match scope_str {
             Some("public-project") | Some("private-project") => resolve_project_mem_root(),
             Some("user") => resolve_user_mem_root(),
-            _ => resolve_local_mem_root(),
+            _ => local_mem_root_for_write()?,
         };
         root.join(format!("{name}.md"))
     };
@@ -3545,7 +3605,7 @@ fn cmd_new_page_content(a: NewPageArgs) -> Result<()> {
     let path: PathBuf = match scope_str {
         "public-project" | "private-project" => resolve_project_mem_root().join(format!("{name}.md")),
         "user" => resolve_user_mem_root().join(format!("{name}.md")),
-        "local" => resolve_local_mem_root().join(format!("{name}.md")),
+        "local" => local_mem_root_for_write()?.join(format!("{name}.md")),
         other => anyhow::bail!(
             "--scope must be one of local|private-project|public-project|user (got `{other}`).\n\
              This is PUBLICATION reach, not `--type` (the content class)."
@@ -3578,6 +3638,7 @@ fn cmd_new_page_content(a: NewPageArgs) -> Result<()> {
         &crate::pre_write::GatePolicy {
             retired_ids: BTreeSet::new(),
             allow_body_rewrite: true,
+            ..Default::default()
         },
     )?;
     reindex_owning_scope(&path, a.hidden)?;
@@ -3978,6 +4039,13 @@ struct UpdateAtomArgs {
     /// already carries; this verb never drops it.
     #[arg(long = "trdd")]
     trdd: Option<String>,
+    /// Set the harness note this atom mirrors (`claude_mem_ref:`, #363). Omit to keep the current
+    /// one. Not valid with `--lesson`.
+    #[arg(long = "claude-mem-ref", value_parser = block_prop_token, conflicts_with = "lesson")]
+    claude_mem_ref: Option<String>,
+    /// Set the hash of that note (`claude_mem_hash:`). Not valid with `--lesson`.
+    #[arg(long = "claude-mem-hash", value_parser = block_prop_token, conflicts_with = "lesson")]
+    claude_mem_hash: Option<String>,
     /// Compare-and-swap staleness guard — see `memgrep update-mem-topic --help`.
     #[arg(long = "base-sha256")]
     base_sha256: Option<String>,
@@ -4184,6 +4252,8 @@ pub fn cmd_update_atom_cli(args: &[String]) -> Result<()> {
         && new_keywords.is_none()
         && a.trdd.is_none()
         && a.status.is_none()
+        && a.claude_mem_ref.is_none()
+        && a.claude_mem_hash.is_none()
     {
         anyhow::bail!(
             "nothing to update on `{}`: no --body/--body-file/--desc/--keywords/--trdd/--status given. \
@@ -4330,10 +4400,18 @@ pub fn cmd_update_atom_cli(args: &[String]) -> Result<()> {
             continue;
         }
         // `--status` replaces the carried value (pushed once below) — never a duplicate key.
-        if k == "status" && a.status.is_some() {
+        if (k == "status" && a.status.is_some())
+            || (k == "claude_mem_ref" && a.claude_mem_ref.is_some())
+            || (k == "claude_mem_hash" && a.claude_mem_hash.is_some())
+        {
             continue;
         }
         out_props.push((k.clone(), v.join(" ")));
+    }
+    for (key, value) in [("claude_mem_ref", &a.claude_mem_ref), ("claude_mem_hash", &a.claude_mem_hash)] {
+        if let Some(v) = value {
+            out_props.push((key.to_string(), v.clone()));
+        }
     }
     if let Some(s) = a.status.as_deref() {
         out_props.push(("status".to_string(), s.to_string()));
@@ -7133,6 +7211,31 @@ fn resolve_local_mem_root() -> PathBuf {
         .unwrap_or_else(|| resolve_scope_pattern(DEFAULT_LOCAL_SCOPE_PATTERN, SCOPE_LOCAL))
 }
 
+/// The LOCAL root a verb may CREATE a page in (#407). With no project dir in the environment the
+/// slug comes from the cwd, so a write run inside a memory folder, or outside any project, landed
+/// the page in a wrong or brand-new slug folder that recall never reads. Refuse instead.
+fn local_mem_root_for_write() -> Result<PathBuf> {
+    let from_env = scope_root_override(SCOPE_LOCAL).is_some()
+        || crate::scoped_env::var("MEMGREP_PROJECT_DIR").is_ok_and(|v| !v.is_empty())
+        || std::env::var("CLAUDE_PROJECT_DIR").is_ok_and(|v| !v.is_empty());
+    if !from_env {
+        let cwd = std::env::current_dir()?;
+        let parts: Vec<_> = cwd.components().map(|c| c.as_os_str()).collect();
+        let in_memory_tree = parts
+            .windows(4)
+            .any(|w| w[0] == ".claude" && w[1] == "projects" && w[3] == "memory");
+        if in_memory_tree || !cwd.ancestors().any(|d| d.join(".git").exists()) {
+            anyhow::bail!(
+                "refusing to derive the LOCAL memory root from the current directory `{}` ({}) — \
+                 set CLAUDE_PROJECT_DIR to the project's root folder",
+                cwd.display(),
+                if in_memory_tree { "a memory folder" } else { "not inside a project: no .git" }
+            );
+        }
+    }
+    Ok(resolve_local_mem_root())
+}
+
 /// The PROJECT scope root — `<project>/.claude/project/memory`. Overridable by
 /// `WIKIMEM_PROJECT_SCOPE_PATH`. NOTE the SINGULAR `project`: the plural `.claude/projects/` is the
 /// machine-private LOCAL root, they differ by one character, and they mean opposite things about
@@ -7572,7 +7675,9 @@ fn lint_paths_pass(paths: &[PathBuf], hidden: bool, fix: bool, pass: FixPass) ->
     // so a canon↔raw mismatch there made a genuinely reciprocal pair look one-sided).
     let mut directed: BTreeSet<(PathBuf, PathBuf)> = BTreeSet::new();
     for e in &g.edges {
-        if let Some(target) = &e.target {
+        if let Some(target) = &e.target
+            && !e.atom
+        {
             directed.insert((canon(&e.from), canon(target)));
         }
     }
@@ -7581,6 +7686,9 @@ fn lint_paths_pass(paths: &[PathBuf], hidden: bool, fix: bool, pass: FixPass) ->
     // symlink. Computed once per run; the write gate shares `published_to_user_exemption`.
     let published = user_published_pages();
     for e in &g.edges {
+        if e.atom {
+            continue; // #371: a block reference demands no back link
+        }
         let Some(target) = &e.target else { continue }; // unresolved (broken/external/anchor)
         let from_c = canon(&e.from);
         let to_c = canon(target);
@@ -12012,7 +12120,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         let dir = std::env::temp_dir().join(format!("memgrep_lint_{}_{}", tag, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::test_tmp::remove_after_test(dir)
     }
 
     /// True iff some violation's message contains `needle` (substring) — keeps the assertions robust
@@ -12337,6 +12445,33 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
             has_violation(&v, "one-sided link"),
             "a→b with no b→a must be reported as a one-sided link; got: {v:?}"
         );
+    }
+
+    /// #371: a `[[ATOM-…]]` reference resolves to the page holding the atom, on the same page and
+    /// across pages, and owes no back link.
+    #[test]
+    fn an_atom_id_link_resolves_and_is_outside_the_link_law() {
+        let dir = lint_tmpdir("atom-link");
+        let page = |name: &str, body: &str| {
+            format!(
+                "---\nname: {name}\nocd: 2026-01-01\nlmd: 2026-01-02\ndescription: \"d\"\n---\n\
+                 {body}\n\n## Notes and lessons learned\n"
+            )
+        };
+        std::fs::write(
+            dir.join("a.md"),
+            page("a", "^ATOM-AAAA-0371 [keywords: k]\nsee [[ATOM-AAAA-0371]]"),
+        )
+        .unwrap();
+        std::fs::write(dir.join("b.md"), page("b", "see [[ATOM-AAAA-0371]]")).unwrap();
+
+        let g = build_graph(std::slice::from_ref(&dir), false);
+        let v = lint_paths(std::slice::from_ref(&dir), false);
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert_eq!(g.edges.len(), 2);
+        assert!(g.edges.iter().all(|e| e.atom && e.target.as_ref().is_some_and(|t| t.ends_with("a.md"))));
+        assert!(!has_violation(&v, "one-sided link"), "{v:?}");
     }
 
     /// janitor#262: the SAME defect, seen through the per-PAGE form the memory protocol mandates
@@ -14141,7 +14276,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
             std::process::id()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::test_tmp::remove_after_test(dir)
     }
 
     /// A fresh `<scope>/memory/p.md` page (so `write_gate::scope_root_for` finds the canonical
@@ -16168,6 +16303,7 @@ mod xi9_cli_tests {
         isolate_state("edits");
         let dir = std::env::temp_dir().join(format!("xi9-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
+        crate::test_tmp::remove_after_test(&dir);
         let page = dir.join("p.md");
         std::fs::write(&page, "## Notes and lessons learned\n[^28]: [id:ATOM-60ZD-6UGR, status:valid, desc:\"old\", keywords:\"k1,k2\", ocd: 2026-09-25, lmd: 2026-09-25] a lesson body inline\n[^29]: [id:ATOM-BBBB-2222, status:valid, desc:\"next\", keywords:\"k3,k4\", ocd: 2026-09-25, lmd: 2026-09-25] another lesson\n").expect("write");
         let args: Vec<String> = ["--page", page.to_str().unwrap(),
@@ -16195,6 +16331,7 @@ mod xi9_cli_tests {
         // Watched to FAIL on the pre-fix binary: it dropped the body with exit 0.
         let dir = std::env::temp_dir().join(format!("xi9-inline-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
+        crate::test_tmp::remove_after_test(&dir);
         let page = dir.join("p.md");
         std::fs::write(&page, "## Notes and lessons learned\n[^28]: [id:ATOM-60ZD-6UGR, status:valid, desc:\"old\", keywords:\"k1,k2\", ocd: 2026-09-25, lmd: 2026-09-25] DO NOT trust the rebuild, BECAUSE it once dropped this text. DO assert the body survives.\n[^29]: [id:ATOM-BBBB-2222, status:valid, desc:\"next\", keywords:\"k3,k4\", ocd: 2026-09-25, lmd: 2026-09-25] another lesson\n").expect("write");
         let args: Vec<String> = ["--page", page.to_str().unwrap(),
@@ -16230,6 +16367,7 @@ mod xi9_cli_tests {
         // REBUILT `[^28]` line's props, which a one-word body does not disturb.
         let dir = std::env::temp_dir().join(format!("xi9-bare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
+        crate::test_tmp::remove_after_test(&dir);
         let page = dir.join("p.md");
         std::fs::write(&page, "## Notes and lessons learned\n[^28]: [id:ATOM-60ZD-6UGR, status:valid, desc:\"old\", keywords:\"k1,k2\", ocd: 2026-09-25, lmd: 2026-09-25] body28\n[^29]: [id:ATOM-BBBB-2222, status:valid, desc:\"next\", keywords:\"k3,k4\", ocd: 2026-09-25, lmd: 2026-09-25] body29\n").expect("write");
         let args: Vec<String> = ["--page", page.to_str().unwrap(),
@@ -16252,6 +16390,7 @@ mod xi9_cli_tests {
     fn isolate_state(tag: &str) {
         let state = std::env::temp_dir().join(format!("xi9-state-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&state).expect("mkdir state");
+        crate::test_tmp::remove_after_test(&state);
         unsafe { crate::scoped_env::set_var("JANITOR_GLOBAL_STATE_DIR", &state) };
     }
 

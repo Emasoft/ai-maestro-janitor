@@ -540,7 +540,7 @@ mod tests {
                 .as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        crate::test_tmp::remove_after_test(dir)
     }
 
     fn write_page(dir: &Path, name: &str, body: &str) -> PathBuf {

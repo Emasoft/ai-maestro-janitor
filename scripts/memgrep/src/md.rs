@@ -428,6 +428,27 @@ pub fn build_context(text: &str, n_lines: usize) -> Context {
                 Act::None => {}
             }
         }
+        // #416: a `$…$` pair that opens in one span and closes in another is read as math and
+        // swallows the inline syntax between, wikilinks included. Links therefore come from a
+        // second parse without the math extensions; every math kind above is unchanged.
+        if text.contains('$') {
+            opts.extension.math_dollars = false;
+            opts.extension.math_code = false;
+            let plain_arena = Arena::new();
+            links = parse_document(&plain_arena, text, &opts)
+                .descendants()
+                .filter_map(|node| {
+                    let data = node.data.borrow();
+                    let url = match &data.value {
+                        NodeValue::Link(l) => l.url.clone(),
+                        NodeValue::WikiLink(l) => l.url.clone(),
+                        _ => return None,
+                    };
+                    Some(LinkRef { line: data.sourcepos.start.line, url })
+                })
+                .collect();
+            kind_spans.extend(links.iter().map(|l| (l.line, l.line, K_URL)));
+        }
         (
             code_spans,
             heads,
@@ -605,4 +626,20 @@ fn strip_heading(raw: &str) -> String {
         .trim_end_matches('#')
         .trim()
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #416: a `$` in an atom desc and a backticked `$` in its body must not hide a wikilink.
+    #[test]
+    fn a_dollar_pair_across_spans_does_not_hide_a_wikilink() {
+        let text = "---\nname: p\n---\n^ATOM-X [desc: \"with $TMPDIR here\", keywords: k]\n\
+                    with `$y` here. Related: [[target-page]].\n";
+
+        let ctx = build_context(text, text.lines().count());
+
+        assert!(ctx.links.iter().any(|l| l.url == "target-page"), "{:?}", ctx.links);
+    }
 }

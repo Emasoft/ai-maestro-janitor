@@ -184,7 +184,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("memgrep-lintcfg-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
-        d
+        crate::test_tmp::remove_after_test(d)
     }
     fn s(v: &[&str]) -> Vec<String> { v.iter().map(|x| x.to_string()).collect() }
 

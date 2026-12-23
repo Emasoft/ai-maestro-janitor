@@ -216,6 +216,7 @@ pub fn cmd_replace_topic_cli(args: &[String]) -> Result<()> {
         &crate::pre_write::GatePolicy {
             retired_ids: a.retire_atom.iter().cloned().collect::<BTreeSet<String>>(),
             allow_body_rewrite: true,
+            ..Default::default()
         },
     )?;
     reindex_owning_scope(&a.page, a.hidden)?;

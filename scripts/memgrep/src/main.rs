@@ -28,6 +28,8 @@ mod search;
 mod scoped_env;
 mod where_dsl;
 mod write_gate;
+#[cfg(test)]
+mod test_tmp;
 
 use anyhow::Result;
 use clap::Parser;
