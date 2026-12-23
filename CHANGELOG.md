@@ -2,6 +2,96 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.13.4] — 2026-12-23
+
+### Bug Fixes
+
+- **nudge:** Doubled or late idle events no longer change what counts as work (TRDD-F6LC853D) (9f8a7a9)
+- **wikimem-syntax:** Name the rules, not a parse failure (c2fd80f)
+- **redact:** Check bridge exit status before writer failure (266c50e)
+- **auto_commit:** Wait for subagents paused on their own shell (5b11096)
+- **env-secrets:** Read the listed part of a cut listing and rotate the c (bf3add2)
+- **memgrep:** Report missing paths and keep links in tombstones (9eac296)
+- **launch:** Take turns with memory chores; blocked sessions free slot (dff6a49)
+- **bg-launch:** Two waiting sessions in a row keep the slot until the age limit (TRDD-UUAS4BOM) (206a4cb)
+- **launch:** A beat that cannot see the projects says so (TRDD-UUAS4BOM) (1262a3d)
+- **launch:** Name project folders the beat cannot list (3d2ccff)
+- **commit-gate:** An unfinished secret scan says so instead of naming a finding (TRDD-WKBE4X3F) (2e1a377)
+- **secret-shield:** Hide a secret passed as a call argument (TRDD-WKBE4X3F) (a80359d)
+- **tickets:** Two long keys no longer collapse into one ticket, and a ticket can be withdrawn (TRDD-WKBE4X3F) (6600c6c)
+- **memory:** A memory job closes only its own claim, by id (TRDD-WKBE4X3F) (a188838)
+- An empty .git folder no longer counts as a repository (TRDD-WKBE4X3F) (fd0e631)
+- Read HEAD before calling a folder a repository, as git does (TRDD-WKBE4X3F) (f98817b)
+- **harness-command:** One reload is enough, whoever started it (TRDD-O6ZCSAK6) (c697dab)
+- **hooks:** Correct what memgrep validate actually checks in the lint ho (bef471d)
+- **hooks:** The single PreToolUse hook works offline again (TRDD-HZUV1NCX, janitor#419) (10ef802)
+- **memory:** The merge reference names the redirect command instead of a path that is never filled in (janitor#386) (b6c5ee6)
+- Reword four lines that the plugin validator reads as threats (b2c3779)
+- **hooks:** The hook dispatcher starts bash by its full path and suppresses a log error openly (TRDD-HZUV1NCX) (c0f58d8)
+
+### Documentation
+
+- **guard:** Drop the last claims that contradict the applied baseline (TRDD-IVY1TBDT) (411e4ab)
+- Add TRDD-349VGS19, one bad JSON key can leave another secret visible (1136dce)
+- Correct the trigger and add effects and a checklist to TRDD-349VGS19 (fa2738e)
+- Add the prefixed-JSON gap to TRDD-349VGS19 (7afad6f)
+- Record self-update times, block TRDD-A70YJLXN on the absent server, note the recovery build (TRDD-F6LC853D) (3729cb3)
+- Record the owner's 20 s nudge rule and the order to fix every open issue (TRDD-F6LC853D, TRDD-WKBE4X3F) (f9ecb54)
+- **trdd:** Record the triage of the 97 open issues and who fixes what (TRDD-WKBE4X3F) (1ce4684)
+- **trdd:** Complete the list of the 97 issues and record the paused Herdr checks (TRDD-WKBE4X3F, TRDD-F6LC853D) (3cc2d9d)
+- **trdd:** Record why the scanner's new-findings option cannot be used as it is (TRDD-WKBE4X3F) (3df24f7)
+- **janitor-memory-consolidate:** Document MEMORY.md redirect CLI and cl (7b53b27)
+- **trdd:** Record how often the secret sweep was cut, and the fix (TRDD-GX6HUNGB, TRDD-CN16DJ3V) (f2747aa)
+- **trdd:** Close K5F7US68 and S41TV0I7 on field evidence, open UUAS4BOM for the launch slot (3c5c993)
+- **trdd:** Record what is written, untested and waiting for the open issues (TRDD-WKBE4X3F, TRDD-UUAS4BOM) (0016565)
+- **trdd:** Record the 15 issues closed with evidence and what stays open (TRDD-WKBE4X3F) (0d3bd18)
+- Record four more closed issues and the repository rule for the worktree inventory (TRDD-WKBE4X3F, TRDD-MDAVP9AU) (399e515)
+- **trdd:** Reopen 387 with its fix, card the two-line secret hit, note the automatic update (TRDD-WKBE4X3F, TRDD-A70YJLXN) (57cba91)
+- **trdd:** Record what the first update to 3.13.3 showed (TRDD-O6ZCSAK6, TRDD-A70YJLXN) (2bc56aa)
+- **trdd:** Record the colour-code leak of the shield and the open hook question (TRDD-RYFF7ZZR, TRDD-WKBE4X3F) (a790098)
+- **trdd:** Record the colour-code leak of the shield and the open hook question (TRDD-RYFF7ZZR, TRDD-WKBE4X3F) (ebcc7c7)
+- **trdd:** Record how the nudge performs in real sessions (TRDD-GOLIQHY3) (fcacf83)
+- **trdd:** Record the measured hook cost and what changed for the guards (TRDD-HZUV1NCX, TRDD-XFU1ACK1) (307cf1c)
+- **trdd:** 393 closed, 419 done on this branch, 348 answered (TRDD-HZUV1NCX, TRDD-WKBE4X3F) (3558f1c)
+- **design:** Start the move of the janitor's hooks into its mod (TRDD-WUIN2IGF) (c2b3cf8)
+- **design:** One card per group of hooks that moves into the janitor mod (TRDD-WUIN2IGF) (01a919f)
+- **design:** The daemon runs the heartbeat, the mod reads the result (TRDD-OM29HYP7) (2a46c64)
+- **design:** Decide for each of the 64 skills whether it becomes a mod command (TRDD-V69O716G) (c8a6726)
+- **design:** Correct the janitor hook estimate, add open point (ed688fa)
+- **janitor:** Point redirect command to SKILL.md (8b281f0)
+- **design:** Shield library rc6 rejected, waiting for rc7 (TRDD-RYFF7ZZR) (74fbd64)
+- **design:** Session group of the mod is built; the mod must start the daemon once the heartbeat moves (TRDD-B5EPNXD9, TRDD-OM29HYP7) (44c29f7)
+
+### Features
+
+- **continuity:** Find Herdr sessions frozen on a usage limit, report-only by default (TRDD-F6LC853D) (f2f5c25)
+- **shield:** Configure UBS timeout by git config, scan shebang scripts (0d0f24a)
+- **tickets:** Add withdraw for blocked proposals (bdfd7c3)
+
+### Miscellaneous Tasks
+
+- Merge the released 3.13.3 branch into the next release (e42aec4)
+- **spelling:** Allow seven words used by the new fixes (TRDD-WKBE4X3F) (0525c06)
+
+### Performance
+
+- **hooks:** One process judges a tool call instead of eight (TRDD-HZUV1NCX) (f88a362)
+- **daemon:** Beat every 30 s during a job, not every 10 s (TRDD-HZUV1NCX) (2c2de38)
+
+### Refactor
+
+- **secret-shield:** Pass the shared regex to matchAll directly (9a739e5)
+
+### Testing
+
+- Skip the fleet-status check only when its own probes are too slow (TRDD-Z41A13XV) (2a2b115)
+- Three more checks that a full host could not finish (TRDD-Z41A13XV) (2d8f704)
+- A long ticket key ends in a hash, no longer in a plain cut (TRDD-WKBE4X3F) (528039e)
+- **shield:** Run the bun tests of the scanner in the release gate (TRDD-WKBE4X3F) (20be3ff)
+- **guard:** The documented baseline must equal the one the code applies (TRDD-WKBE4X3F) (b77372c)
+- **memgrep:** A git project may still create its first LOCAL page, a memory subfolder may not (janitor#407) (96fb402)
+- **daemon:** The background list knows Herdr recovery, and its kill switch test survives a module reload (TRDD-F6LC853D) (272e9e2)
+- Two tests start uv and bun by their full path (janitor#419, janitor#454) (5b993fd)
 ## [3.13.3] — 2026-12-23
 
 ### Bug Fixes
@@ -51,6 +141,10 @@ All notable changes to this project will be documented in this file.
 - Load nudge and harness-command hooks through one module (20f0346)
 - **mods:** Finish the shared entry for nudge and harness-command, still unwired (TRDD-O6ZCSAK6) (be3c443)
 - **mods:** Load nudge and harness-command through the shared entry (TRDD-O6ZCSAK6) (8165608)
+
+### Miscellaneous Tasks
+
+- Bump version to 3.13.3 (ef0c9a3)
 
 ### Refactor
 
