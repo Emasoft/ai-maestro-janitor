@@ -136,8 +136,9 @@ function together(now: Heard, was: Heard, all: Heard): Heard {
   return { decision: now.decision ?? all.decision, reason: join(now.reason, all.reason), context: join(all.context, now.context) }
 }
 
-/** The audit line holds the local time and its offset. The machine of a test has one zone; these are three, UTC among them. */
+/** The audit line holds the local time and its offset. The machine of a test has one zone; these are three, UTC among them. Only outside the engine, which freezes Date. */
 async function auditTimes(): Promise<string[]> {
+  if (Object.isFrozen(Date.prototype)) return []
   const differs: string[] = []
   const real = Date.prototype.getTimezoneOffset
   try {

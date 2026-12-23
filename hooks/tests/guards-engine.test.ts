@@ -59,6 +59,8 @@ const REFUSED: [string, any, string, Seed][] = [
   ["publish-lock", { tool: "Write", file_path: "/work/src/a.ts", content: "x" }, "release is running on this repo", { files: { "/work/.git": null, "/work/src/a.ts": "", "/work/.janitor/state/publish-in-progress.json": JSON.stringify({ pid: 7, started: T0 / 1000 - 5 }) } }],
   ["pkg-guard (command)", { tool: "Bash", command: "npm install --no-audit" }, "disables a safety check", {}],
   ["pkg-guard (file)", { tool: "Edit", file_path: "/work/.npmrc", old_string: "audit-level=high", new_string: "audit-level=none" }, "below 'moderate' (was high)", { files: { "/work/.npmrc": "audit-level=high\n" } }],
+  ["pkg-guard (bunfig.toml)", { tool: "Edit", file_path: "/work/bunfig.toml", old_string: "verify = true\n", new_string: "" }, "verify removed/false", { files: { "/work/bunfig.toml": "[install]\nverify = true\nregistry = \"https://registry.example.com\"\n" } }],
+  ["pkg-guard (pnpm-workspace.yaml)", { tool: "Edit", file_path: "/work/pnpm-workspace.yaml", old_string: "minimumReleaseAge: 10080\n", new_string: "" }, "minimumReleaseAge removed (was 10080", { files: { "/work/pnpm-workspace.yaml": "packages:\n  - apps/*\nminimumReleaseAge: 10080\n" } }],
 ]
 
 for (const [name, call, reason, seed] of REFUSED) {
