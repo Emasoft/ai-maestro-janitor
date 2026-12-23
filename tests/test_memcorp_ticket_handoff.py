@@ -120,7 +120,9 @@ def test_long_live_finding_key_stays_open_without_duplicate(project: Path) -> No
         kind="memory-corpus", title="long-key finding", dedupe_key=raw_key,
         origin="wikimem-syntax", now=NOW,
     )
-    assert first is not None and first.dedupe_key == raw_key[:200]
+    # Capped at 200, and the end is a hash of the whole key, so two long keys never share a ticket (janitor#397).
+    assert first is not None and len(first.dedupe_key) == 200
+    assert first.dedupe_key.startswith(raw_key[:183] + ":") and first.dedupe_key != raw_key[:200]
 
     live_keys = wsyntax._live_keys([finding], roots)
     assert live_keys == {first.dedupe_key}
