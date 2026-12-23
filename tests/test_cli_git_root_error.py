@@ -140,7 +140,7 @@ def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_wo
             scan_missed = proc.returncode == 0 and "running claude instance(s)" not in proc.stdout
             if not scan_missed:
                 break
-            slow_probe = _slow_probe(fake_pid) or slow_probe
+            slow_probe = _slow_probe(fake_pid)  # the last reading decides: one slow moment must not excuse a broken scan
     assert proc is not None
     if scan_missed and slow_probe:
         # Every scan missed and the probe it depends on is measurably too slow here: the check cannot start on this host now.
