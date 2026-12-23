@@ -1,8 +1,8 @@
 import type { EngineInterface, EventName, EventResult, Hook, PluginOptions, Register } from "claude-code"
 
 import {
-  agentsReason, allowedNewFiles, blockedReason, gitDirOf, parseStore, pausedReason, planCommit, settingsOf, shellNeedles,
-  skipLine, writersReason, writerTasks,
+  agentsReason, allowedNewFiles, blockedReason, committer, gitDirOf, parseStore, pausedReason, planCommit, REQUEST, requestText,
+  settingsOf, shellNeedles, skipLine, writersReason, writerTasks,
 } from "./auto-commit"
 import { INVITE, invitesRecall, isExcludedDir, isNotePath, projectSlug } from "./autorecall"
 import { AUTH_FAILED_NAME, AUTO_COMMIT, GATE, LEDGER, MACHINE_TYPED_DIR, METER, PENDING, RATE_LIMITED_FLAG, RATE_LIMITED_SINCE_FILE } from "./data"
@@ -457,7 +457,24 @@ async function firstBusyMarker($: EngineInterface, gitDir: string): Promise<stri
   return null
 }
 
-/** The outcome line of the turn-end commit gate, or null when the worker was started and writes its own. */
+/** Leaves the commit to the daemon, by a request file. False when it cannot be relied on: the worker must be started. */
+async function askDaemon($: EngineInterface, at: Place, root: string): Promise<boolean> {
+  // The daemon refuses a root without a real .janitor folder, and says so in its own log only.
+  if (!(await isRealFolder($, `${root}/.janitor`))) return false
+  const env = await stateEnv($)
+  const file = `${globalStateDir(env, at)}/${REQUEST.folder}/${(await sha256(root)).slice(0, 16)}`
+  const request = `${file}.json`
+  const answer = committer({
+    beat: await readText($, `${controlDir(env, at)}/${REQUEST.beat}`),
+    denied: await readText($, `${file}.denied`),
+    waiting: await readText($, request),
+  }, at.now)
+  if (answer.by === "daemon") await writeWhole($, request, requestText(root, at.session, answer.since))
+  else if (answer.dropRequest) await removeFile($, request)
+  return answer.by === "daemon"
+}
+
+/** The outcome line of the turn-end commit gate, or null when the commit is asked for: who makes it writes its own. */
 async function commitGate($: EngineInterface, at: Place, root: string, e: Event<"classic.Stop">): Promise<string | null> {
   const storeFile = `${(await $.env.get("JANITOR_AUTO_COMMIT_DIR")) || at.data}/${AUTO_COMMIT.store}`
   const store = parseStore((await exists($, storeFile)) ? ((await readText($, storeFile)) ?? "") : null)
@@ -489,7 +506,8 @@ async function commitGate($: EngineInterface, at: Place, root: string, e: Event<
     }, settings)
     if (plan.kind === "log") return plan.line
   }
-  // Also when git gave no answer in time: the worker looks again and logs what it found.
+  // Also when git gave no answer in time: whoever commits looks again and logs what it found.
+  if (await guarded(askDaemon($, at, root), false, err => report($, "commit request", err))) return null
   const uv = await findProgram($, "uv", at.home)
   if (uv === null) return skipLine("the worker could not start (uv not found)")
   const argv = [uv, "run", "--script", "--quiet", `${$.plugin.root}/scripts/auto_commit_cli.py`, "run", "--root", root, "--session", at.session]
