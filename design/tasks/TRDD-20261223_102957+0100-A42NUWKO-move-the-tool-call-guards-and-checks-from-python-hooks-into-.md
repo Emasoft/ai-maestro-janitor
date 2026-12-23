@@ -4,7 +4,7 @@ title: Move the tool-call guards and checks from Python hooks into the janitor m
 column: dev
 status: tasked
 created: 2026-12-23T10:29:57+0100
-updated: 2026-12-23T17:37:01+0100
+updated: 2026-12-23T20:02:25+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -66,3 +66,7 @@ Goal: a tool call starts no janitor process. Measured 2026-12-23 on this Mac ove
 The guard group is built on branch feat/mods-migration in hooks/guards/: 2,026 of 2,026 recorded calls match the Python hooks; it refuses in an interactive, a headless and a background session and in their subagents. It is not wired in. Report: reports/mods-forge-agent/20261223_173400+0100-guards-mod.md.
 Decision: the upload pattern of the Python guard for curl never matches a host without http:// or https://, so a secret file piped to `curl -d @- host` passes. The mod fixes this: refuse it, with a test. This is a stricter rule than Python, on purpose.
 Open, for a fresh builder: that curl rule; the few invalid bunfig.toml and pnpm-workspace.yaml texts where the mod stays silent and Python denies (fix each one where Python is right); a second full mutant run (22 of 218 survived the first); a type check of the final code.
+
+## Notes 2026-12-23
+
+- False positive of the Bash guards: they refuse a here-document that only writes a test file with a guarded text in it (package manager and environment rules). Two builders met it and wrote the files with Write or Edit instead. The files hold the text as test data only. Whether that way is allowed is a question to the owner. A fix in the guard would judge the text of a here-document only when it goes to an interpreter, not when it goes to a file.
