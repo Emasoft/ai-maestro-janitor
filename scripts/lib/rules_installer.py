@@ -224,12 +224,17 @@ def _data_dir() -> Path:
     return Path.home() / ".claude" / "plugins" / "data" / f"{PLUGIN_NAME}-ai-maestro-plugins"
 
 
-def _known_rules_dirs() -> list[Path]:
+def _project_dir(project: Path | str | None) -> str:
+    """The project a call works on. None: the session's `$CLAUDE_PROJECT_DIR`, as in a hook. "" means no project; the
+    daemon names each one, because its own environment is that of whatever session started it (TRDD-HYHUEHDK)."""
+    return (os.environ.get("CLAUDE_PROJECT_DIR", "") if project is None else str(project)).strip()
+
+
+def _known_rules_dirs(project: Path | str | None = None) -> list[Path]:
     """Every `.claude/rules/` dir the janitor could have installed into: the USER dir
-    always, plus the PROJECT dir when a `$CLAUDE_PROJECT_DIR` is in scope. The daemon
-    (no project context) sees only the user dir; a session sees both."""
+    always, plus the PROJECT dir when there is a project (see `_project_dir`)."""
     dirs = [Path.home() / ".claude" / "rules"]
-    project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
+    project_dir = _project_dir(project)
     if project_dir:
         dirs.append(Path(project_dir) / ".claude" / "rules")
     return dirs
@@ -263,32 +268,34 @@ def _remove_janitor_rules_in(rules_dir: Path) -> list[str]:
     return removed
 
 
-def _current_target_dirs() -> set[str]:
+def _current_target_dirs(project: Path | str | None = None) -> set[str]:
     """The set of `str(rules_dir)` the janitor SHOULD currently install into, mirroring
     `install_rules`'s scope logic (user-scope wins, dedup by path). Any KNOWN rules dir
     not in this set is one the janitor was uninstalled from → its janitor rules are
     orphans to remove."""
-    scopes = _detect_install_scopes()
+    scopes = _detect_install_scopes(project)
     if "user" in scopes:
         scopes = ["user"]
     keep: set[str] = set()
     for scope in scopes:
-        td = _target_rules_dir(scope)
+        td = _target_rules_dir(scope, project)
         if td is not None:
             keep.add(str(td))
     return keep
 
 
-def remove_orphaned_rules() -> list[str]:
+def remove_orphaned_rules(project: Path | str | None = None) -> list[str]:
     """Partial-uninstall self-heal: remove janitor-installed rules from every KNOWN rules
     dir that is NOT a current install target — e.g. the PROJECT scope after the janitor
     was uninstalled from it while still user-installed (also the "redundant project mirror
     of a user-scope rule" cleanup, issue #36). Marker-gated; never touches a user's own
     rule or any memory store. Returns removed paths."""
-    keep = _current_target_dirs()
+    # Compared by real path: a project given by its real path can be the home folder under another name, and its rules
+    # dir is then the user dir itself, which must not be emptied.
+    keep = {os.path.realpath(d) for d in _current_target_dirs(project)}
     removed: list[str] = []
-    for d in _known_rules_dirs():
-        if str(d) in keep:
+    for d in _known_rules_dirs(project):
+        if os.path.realpath(d) in keep:
             continue
         removed.extend(_remove_janitor_rules_in(d))
     return removed
@@ -319,7 +326,7 @@ def cleanup_user_orphans_if_uninstalled() -> list[str]:
     return _remove_janitor_rules_in(Path.home() / ".claude" / "rules")
 
 
-def _detect_install_scopes() -> list[str]:
+def _detect_install_scopes(project: Path | str | None = None) -> list[str]:
     """Return every scope where the plugin is referenced in settings.json.
 
     Order: user → local → project. A plugin can be installed in
@@ -340,7 +347,7 @@ def _detect_install_scopes() -> list[str]:
         except OSError:
             pass
 
-    project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
+    project_dir = _project_dir(project)
     if project_dir:
         for scope, rel in (
             ("local", ".claude/settings.local.json"),
@@ -356,7 +363,7 @@ def _detect_install_scopes() -> list[str]:
     return scopes
 
 
-def _target_rules_dir(scope: str) -> Path | None:
+def _target_rules_dir(scope: str, project: Path | str | None = None) -> Path | None:
     """Compute the .claude/rules/ directory for a given install scope.
 
     user-scope          → ~/.claude/rules/
@@ -368,7 +375,7 @@ def _target_rules_dir(scope: str) -> Path | None:
     """
     if scope == "user":
         return Path.home() / ".claude" / "rules"
-    project_dir = os.environ.get("CLAUDE_PROJECT_DIR", "").strip()
+    project_dir = _project_dir(project)
     if project_dir and scope in ("local", "project"):
         return Path(project_dir) / ".claude" / "rules"
     return None
@@ -421,7 +428,7 @@ def install_references(plugin_root: Path) -> list[str]:
     return written
 
 
-def install_rules(plugin_root: Path) -> list[str]:
+def install_rules(plugin_root: Path, project: Path | str | None = None) -> list[str]:
     """Copy <plugin_root>/rules/*.md to every active scope's rules dir.
 
     NOTE: `iterdir()` is deliberately NON-recursive — `rules/references/` holds the
@@ -441,7 +448,7 @@ def install_rules(plugin_root: Path) -> list[str]:
     if not rule_files:
         return []
 
-    scopes = _detect_install_scopes()
+    scopes = _detect_install_scopes(project)
     if not scopes:
         return []
 
@@ -462,7 +469,7 @@ def install_rules(plugin_root: Path) -> list[str]:
     # keeps a single entry per unique target.
     targets: dict[str, Path] = {}
     for scope in scopes:
-        td = _target_rules_dir(scope)
+        td = _target_rules_dir(scope, project)
         if td is None:
             continue
         targets[str(td)] = td

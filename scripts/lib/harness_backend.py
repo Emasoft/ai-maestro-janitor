@@ -142,6 +142,10 @@ GLOBAL_CHORES: dict[str, tuple[str, int]] = {
     # would hand the chore to something that does not run it, which is the ai-maestro#111
     # hole. If the server ever implements reactive recovery, absorb it THEN, not before.
     "oauth-recovery": ("CLAUDE_PLUGIN_OPTION_DAEMON_OAUTH_RECOVERY_INTERVAL", 120),
+    # TRDD-HYHUEHDK. Both UNABSORBED: the server neither commits a turn's changes nor installs the janitor's rules,
+    # so absorbing them would leave them undone on a server host.
+    "commit-requests": ("CLAUDE_PLUGIN_OPTION_DAEMON_COMMIT_REQUESTS_INTERVAL", 60),
+    "session-upkeep": ("CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_UPKEEP_INTERVAL", 600),
 }
 
 

@@ -215,9 +215,16 @@ def test_a_malformed_request_starts_nothing_and_is_removed(runner: cr.Runner, re
     assert len(lines) == 1 and "refused" in lines[0]
 
 
-@pytest.mark.parametrize("text", ["not json", "[]", '{"version": 1, "x": "' + "y" * 9000 + '"}'])
-def test_a_file_that_is_no_small_json_object_is_refused(runner: cr.Runner, repo: Path, text: str) -> None:
+@pytest.mark.parametrize("text", ["not json", "[]"])
+def test_a_file_that_is_no_json_object_is_refused(runner: cr.Runner, repo: Path, text: str) -> None:
     _request(repo).write_text(text)
+    runner.step()
+    assert runner.children == {} and list(cr.requests_dir().iterdir()) == []
+
+
+def test_a_request_over_the_size_limit_is_refused(runner: cr.Runner, repo: Path) -> None:
+    path = _request(repo)
+    path.write_text(path.read_text() + " " * cr.MAX_REQUEST_BYTES)
     runner.step()
     assert runner.children == {} and list(cr.requests_dir().iterdir()) == []
 
@@ -257,7 +264,7 @@ def test_the_folder_itself_may_not_be_a_link(runner: cr.Runner, repo: Path, home
 
 
 def test_a_root_that_is_no_janitor_repository_is_never_committed(runner: cr.Runner, home: Path, lines: list[str]) -> None:
-    """No .janitor folder, a linked .janitor, no git, a folder inside a repository, a linked root, a missing root."""
+    """No .janitor folder, a linked .janitor, no git, a folder inside a repository, a linked root, a root below a link, a missing root."""
     base = home.parent
     plain = _repo(base / "plain", janitor=False)
     linked = _repo(base / "linked", janitor=False)
@@ -267,18 +274,18 @@ def test_a_root_that_is_no_janitor_repository_is_never_committed(runner: cr.Runn
     good = _repo(base / "good")
     (good / "sub" / ".janitor").mkdir(parents=True)
     (base / "alias").symlink_to(good)
-    roots = [plain, linked, base / "nogit", good / "sub", base / "missing"]
+    (base / "alias-parent").symlink_to(base)
+    roots = [plain, linked, base / "nogit", good / "sub", base / "missing", base / "alias", base / "alias-parent" / "good"]
     heads = {root: _git(root, "rev-parse", "HEAD") for root in (plain, linked, good)}
     for root in (plain, linked, good):
         (root / "a.txt").write_text("changed\n")
     for root in roots:
         _request(root)
-    folder = cr.requests_dir()
-    alias = folder / f"{cr.request_key(good)}.json"
-    alias.write_text(json.dumps({"version": 1, "root": str(base / "alias"), "session": "", "requested_at": 1}))
     _settle(runner)
+    while runner.has_work():
+        _settle(runner)
     assert {root: _git(root, "rev-parse", "HEAD") for root in heads} == heads
-    assert list(folder.iterdir()) == [] and len(lines) == 6
+    assert list(cr.requests_dir().iterdir()) == [] and len(lines) == len(roots)
 
 
 def test_no_value_of_the_file_reaches_a_shell(runner: cr.Runner, home: Path) -> None:
@@ -320,7 +327,7 @@ def test_a_request_taken_by_a_daemon_that_died_is_served_by_the_next(runner: cr.
 
 def test_a_child_over_its_time_limit_is_ended(tree: Path, repo: Path, home: Path, lines: list[str]) -> None:
     hook = repo / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\nwhile :; do sleep 0.1; done\n")
+    hook.write_text("#!/bin/sh\nsleep 900\nexit 1\n")  # ends by itself, so a broken limit leaves nothing behind for good
     hook.chmod(0o755)
     before = _git(repo, "rev-parse", "HEAD")
     (repo / "a.txt").write_text("changed\n")
@@ -453,9 +460,12 @@ def test_main_starts_and_stops_the_thread(daemon: Any, monkeypatch: pytest.Monke
         monkeypatch.setattr(daemon, name, lambda: None)
     monkeypatch.setenv("JANITOR_LOG_DIR", str(daemon.gs.global_state_dir()))
     handlers = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    stop = threading.Timer(HANG_LIMIT_S, daemon.gs.set_kill_switch, ("the thread never ran",))
+    stop.start()
     try:
         assert daemon.main() == 0
     finally:
+        stop.cancel()
         for number, handler in handlers.items():
             signal.signal(number, handler)
     assert fake.stepped.is_set() and started == ["oauth-rotator-tick"]

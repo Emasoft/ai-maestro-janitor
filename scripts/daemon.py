@@ -61,6 +61,7 @@ sys.path.insert(0, str(_HERE / "lib"))
 sys.path.insert(0, str(_HERE / "oauth_rotator"))
 
 import cache_prune as cp  # noqa: E402  # plugin-cache prune (TRDD-a6d2fdaf, Fix A)
+import commit_requests  # noqa: E402  # turn-end commits the mod asks for (TRDD-HYHUEHDK)
 import cross_project_issue as cpi  # noqa: E402  # file a finding on the repo it belongs to (Rule 4)
 import daemon_path  # noqa: E402  # restore a usable tool PATH under launchd (TRDD-VQ4LX7ND)
 import dedupe  # noqa: E402  # emit_once — S6 refused-runaway alert dedupe (TRDD-1T53EKTN)
@@ -92,6 +93,7 @@ import process_reaper  # noqa: E402  # stale janitor processes + zombie report (
 import recovery_audit as ra  # noqa: E402  # F3 recovery audit log (TRDD-F3AUDLOG) — fail-open side-channel
 import rules_installer as ri  # noqa: E402  # post-uninstall orphaned-rule cleanup (TRDD-H9IBY95W)
 import session_liveness as sl  # noqa: E402  # diagnosis→recovery mapping (TRDD-324223a6)
+import session_upkeep  # noqa: E402  # rules, settings and mirror upkeep (TRDD-HYHUEHDK)
 import state  # noqa: E402
 import supervisor as oauth_supervisor  # noqa: E402  # scripts/oauth_rotator/supervisor.py
 import ticket_launch  # noqa: E402  # launches due support tickets as background agents (TRDD-JM1U649N); static import so keepalive_stage stages it
@@ -303,6 +305,15 @@ _INTERVAL_PROCESS_REAPER = _env_interval(
 # 60 s — a frozen session costs hours, and one pass is a few `hc` reads (TRDD-F6LC853D).
 _INTERVAL_HERDR_RECOVERY = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_HERDR_RECOVERY_INTERVAL", 60
+)
+# 60 s — the beat of the commit-request thread. A new request is served within about a second; the beat only proves to
+# the mod that this daemon serves requests, and commit_requests.py documents that the mod accepts 180 s (TRDD-HYHUEHDK).
+_INTERVAL_COMMIT_REQUESTS = _env_interval(
+    "CLAUDE_PLUGIN_OPTION_DAEMON_COMMIT_REQUESTS_INTERVAL", 60
+)
+# 10 min — what every session start used to do for the whole machine (TRDD-HYHUEHDK).
+_INTERVAL_SESSION_UPKEEP = _env_interval(
+    "CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_UPKEEP_INTERVAL", 600
 )
 # How long to let the hook's own detached child finish before the daemon does the work
 # itself. Long enough that the healthy path is not duplicated, short enough that a dead
@@ -3519,6 +3530,19 @@ def task_ticket_launch() -> None:
     ticket_launch.run()
 
 
+_commit_runner = commit_requests.Runner()
+
+
+def task_commit_requests() -> None:
+    """Serve the turn-end commit requests of the mod (TRDD-HYHUEHDK). Never waits for a commit."""
+    _commit_runner.step()
+
+
+def task_session_upkeep() -> None:
+    """Rules, settings, memory mirror and half-written failed turns, machine-wide (TRDD-HYHUEHDK)."""
+    session_upkeep.run()
+
+
 class Task:
     """One periodic unit of work owned by the daemon.
 
@@ -3531,15 +3555,16 @@ class Task:
     def __init__(
         self, name: str, interval_s: int, fn: Callable[[], None], *,
         background: bool = False, own_thread: bool = False,
-        pressure_exempt: bool = False,
+        pressure_exempt: bool = False, run_at_start: bool = False,
     ) -> None:
         self.name = name
         self.interval_s = interval_s
         self.fn = fn
         # own_thread tasks are NEVER dispatched by the main loop (`_run_due_tasks` skips
-        # them, `_sleep_seconds` ignores them): a `_RotatorTickThread` runs them. Only
-        # `oauth-rotator-tick` — a main-loop stall (2026-10-03: ~31 min stuck outside
-        # `_run_due_tasks`) must not stop OAuth rotation.
+        # them, `_sleep_seconds` ignores them): a thread of their own runs them.
+        # `oauth-rotator-tick` (`_RotatorTickThread`) — a main-loop stall (2026-10-03: ~31 min
+        # stuck outside `_run_due_tasks`) must not stop OAuth rotation. `commit-requests`
+        # (`_CommitRequestThread`) — see its registration.
         self.own_thread = own_thread
         # Background tasks run in ONE detached child at a time (the "bulk lane") so a
         # 20-minute bulk workload can never block the main loop's 60 s survival beats.
@@ -3580,12 +3605,14 @@ class Task:
         # (`oauth-rotator-supervisor`, `oauth-recovery`), and each one's reason is
         # written at its own registration.
         self.pressure_exempt = pressure_exempt
+        # Due once when the daemon starts, whatever the stamp of the former daemon says.
+        self._start_pending = run_at_start
 
     def _last_run(self) -> int:
         # Dual-read (NEWEST wins), not a plain read of `last_run_path`: during the upgrade
         # window a previous-release daemon still stamps global_state_dir(), and reading
         # only the new path would see 0 == "never ran" and re-run the chore immediately.
-        return gs.read_last_run(self.name)
+        return 0 if self._start_pending else gs.read_last_run(self.name)
 
     def _failcount(self) -> int:
         return state.read_int_state(self.failcount_path, 0)
@@ -3622,6 +3649,7 @@ class Task:
         The parent stamps last-run/failcount when the child is REAPED
         (`poll_background`), mirroring the foreground bookkeeping. A spawn failure is
         recorded as a failed run so the task retries on cadence, not every loop."""
+        self._start_pending = False
         try:
             self._child = subprocess.Popen(
                 [sys.executable, os.path.abspath(__file__), "--run-task", self.name],
@@ -3760,6 +3788,7 @@ class Task:
                 "daemon", f"task '{self.name}' skipped — background run already in flight"
             )
             return 0.0
+        self._start_pending = False
         state.log_line("daemon", f"task '{self.name}' starting")
         t0 = time.time()
         failed = False
@@ -3921,6 +3950,14 @@ def _build_tasks() -> list[Task]:
         # never deferred by the pressure gate.
         Task("oauth-recovery", _INTERVAL_OAUTH_RECOVERY, task_oauth_recovery,
              pressure_exempt=True),
+        # own_thread: not background, because the one bulk lane can be busy for 20 minutes and the mod gives up on a
+        # request after 10; not a main-loop task, because that loop can stall and a request should not wait for its
+        # next pass. The thread only takes requests and reaps: each commit runs in a child process of its own.
+        Task("commit-requests", _INTERVAL_COMMIT_REQUESTS, task_commit_requests,
+             own_thread=True),
+        # background: a fleet scan and up to six `lean-ctx` calls. A late run costs nothing.
+        Task("session-upkeep", _INTERVAL_SESSION_UPKEEP, task_session_upkeep,
+             background=True, run_at_start=True),
     ]
 
 
@@ -4777,6 +4814,60 @@ class _RotatorAlertThread(threading.Thread):
                 return
 
 
+def _own_thread_task(tasks: list[Task], name: str) -> Task:
+    """By name, never by position: two chores have a thread of their own."""
+    return next(t for t in tasks if t.own_thread and t.name == name)
+
+
+class _CommitRequestThread(threading.Thread):
+    """Serves the commit requests of the mod (TRDD-HYHUEHDK), polling once a second.
+
+    The beat runs through `Task.run()`, so the stamp the mod reads as "a daemon serves requests" comes from this very
+    thread. Between beats it steps only when there is work, without the two log lines of a task run. After a failed
+    step it waits for the next beat, where the failure counts and the task backoff applies. Never writes the daemon
+    heartbeat. On shutdown the commit children go on: each one is a whole commit in its own session."""
+
+    def __init__(self, task: Task, runner: commit_requests.Runner) -> None:
+        super().__init__(name="commit-requests", daemon=True)
+        self._task = task
+        self._runner = runner
+        self._stop_evt = threading.Event()
+        self._yielded = threading.Event()
+        self._hold = False
+
+    def set_yielded(self, yielded: bool) -> None:
+        if yielded:
+            self._yielded.set()
+        else:
+            self._yielded.clear()
+
+    def shutdown(self, timeout: float) -> None:
+        self._stop_evt.set()
+        self.join(timeout)
+
+    def poll(self) -> None:
+        if self._yielded.is_set() or gs.kill_switch_present():
+            return
+        if self._task.is_due():
+            self._hold = False
+            self._task.run()
+            return
+        try:
+            if not self._hold and self._runner.has_work():
+                self._runner.step()
+        except Exception as exc:  # noqa: BLE001 - one bad pass must not end the thread
+            self._hold = True
+            state.log_line("daemon", f"commit-requests: pass failed, next try at the next beat: {exc}")
+
+    def run(self) -> None:
+        _thread_state.no_heartbeat = True
+        while not self._stop_evt.wait(1.0):
+            try:
+                self.poll()
+            except Exception as exc:  # noqa: BLE001 - the stamp write of Task.run can fail; the thread must live
+                _log_swallowed("commit-requests thread", exc)
+
+
 def _consume_rotator_tick_request(ticker: "_RotatorTickThread") -> bool:
     """Wedge-triggered immediate rotator tick consume (TRDD-GXXKAGY6).
 
@@ -5391,8 +5482,10 @@ def main() -> int:
     chores_yielded_last_loop = False  # Phase B2 transition logging (yield ↔ resume), not per-tick spam
     # The rotator tick runs in its own thread so a stalled main loop cannot stop rotation
     # (incident 2026-10-03, see _RotatorTickThread). daemon=True: it can never block exit.
-    ticker = _RotatorTickThread(next(t for t in tasks if t.own_thread))
+    ticker = _RotatorTickThread(_own_thread_task(tasks, "oauth-rotator-tick"))
     ticker.start()
+    committer = _CommitRequestThread(_own_thread_task(tasks, "commit-requests"), _commit_runner)
+    committer.start()
     # Own thread for the alert evaluation: a hung tick must not suppress its own tick-stalled alarm.
     alerter = _RotatorAlertThread()
     alerter.start()
@@ -5492,6 +5585,7 @@ def main() -> int:
             )
             ticker.set_yielded("oauth-rotator-tick" in yielded)
             alerter.set_tick_yielded("oauth-rotator-tick" in yielded)
+            committer.set_yielded("commit-requests" in yielded)
             if bool(yielded) != chores_yielded_last_loop:  # log transitions, not every tick
                 chores_yielded_last_loop = bool(yielded)
                 # TRDD-HXZ8B0IS: a flap between "yielded" and "resumed" used to log with no
@@ -5581,6 +5675,7 @@ def main() -> int:
         # _run_workload kills the tick child within ~10 s once `_running` is False.
         ticker.shutdown(15)
         alerter.shutdown(5)
+        committer.shutdown(5)
         # Daemon thread: without an explicit stop, a pass mid-scan or mid-notify at exit is killed part-way.
         size_watch.shutdown(5)
         overrun_watch.shutdown(5)

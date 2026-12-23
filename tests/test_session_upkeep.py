@@ -27,6 +27,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("JANITOR_DATA_DIR", str(base / DATA_REL))
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
     monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_SESSION_UPKEEP_ENABLED", "1")
+    monkeypatch.setattr(su.leanctx_allowlist, "ensure_janitor_allowed", lambda: [])  # it would run the real lean-ctx
     return base
 
 

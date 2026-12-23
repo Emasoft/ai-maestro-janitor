@@ -22,7 +22,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 # same shape as the private `_DEADLINE_SLACK` in test_daemon_integration).
 # The full raise history and WHY each module legitimately joined lives on
 # `test_closure_is_bounded_and_excludes_pattern_libs` — the one place it is explained.
-_CLOSURE_MAX = 85
+_CLOSURE_MAX = 95
 sys.path.insert(0, str(SCRIPTS / "lib"))
 
 import keepalive_stage  # type: ignore[import-not-found]  # noqa: E402
@@ -111,6 +111,11 @@ def test_closure_is_bounded_and_excludes_pattern_libs() -> None:
     stands at 80. New: `memory_launch`, and through it the claim script whose predicate it must
     share (`memory_dispatch_claim`) with the `memory_*` modules that one imports. They are imported
     function-locally, so a fault in one cannot stop the daemon from starting; 0 leaked at 80.
+
+    85 -> 95 with the hook-to-mod migration (TRDD-HYHUEHDK, 2026-12-23): 84 -> 88. New: `commit_requests`,
+    `session_upkeep`, and the two steps of the session hook the daemon now runs, `settings_ensurer` and
+    `leanctx_allowlist`. The commit worker itself is not staged: the child runs from the installed plugin version,
+    because it needs the scanner, which is no Python.
     """
     closure = keepalive_stage.daemon_closure(SCRIPTS)
     assert 0 < len(closure) <= _CLOSURE_MAX, f"closure unexpectedly large: {len(closure)}"
