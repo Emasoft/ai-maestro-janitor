@@ -91,6 +91,23 @@ test("two saves never share a number, and a memory on disk is never overwritten 
   expect(w.at(`${STORE}/000007.md`)?.text).toContain("kept")
 })
 
+test("a number another program took meanwhile is not used, and the text is not lost", async ($, on) => {
+  const { w } = world(on)
+  let taken = false
+  w.refuse = (op, path) => {
+    // Another program writes memory 1 after this save has looked at the folder.
+    if (op === "write" && path.endsWith("/.counter") && !taken) {
+      taken = true
+      w.put(`${STORE}/000001.md`, { text: "---\nnumber: 1\n---\ntheirs\n" })
+    }
+    return false
+  }
+  on("classic.UserPromptSubmit", () => ({}))
+  expect((await $.classic.UserPromptSubmit(prompt("/to-user-mem mine"))).block).toContain("saved #2 ")
+  expect(w.at(`${STORE}/000001.md`)?.text).toContain("theirs")
+  expect(w.at(`${STORE}/000002.md`)?.text).toContain("mine")
+})
+
 test("the command word is found behind every blank Python knows, and only the exact name counts", () => {
   expect(userMemCommand("\u2028/to-user-mem\x1ctext here ")).toEqual({ command: "add", args: "text here" })
   expect(userMemCommand("/x:janitor-memory-user-share 3")).toEqual({ command: "share", args: "3" })

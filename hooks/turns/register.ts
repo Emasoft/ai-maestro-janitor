@@ -313,20 +313,24 @@ async function precommitGate($: EngineInterface, at: Place, prompt: string): Pro
   return gateInstruction({ repo, root: $.plugin.root, status, ignoreGap, hook, hooksDir: hooks, hookExists: hookMark !== null })
 }
 
+/** The prompt text; empty for an event without one, which the types rule out and the Python hooks tolerated. */
+const promptOf = (e: Event<"classic.UserPromptSubmit">): string => (typeof e.prompt === "string" ? e.prompt : "")
+
 /**
  * classic.UserPromptSubmit. A private command is answered before anything below sees the prompt, and
  * suppressOriginalPrompt keeps its text off the screen and out of the transcript file: a plain block repeats the
  * prompt there as "Original prompt: ..." (measured 2026-12-23).
  */
 export async function turnsUserPromptSubmit($: EngineInterface, e: Event<"classic.UserPromptSubmit">, next: Next<"classic.UserPromptSubmit">, options: PluginOptions): Result<"classic.UserPromptSubmit"> {
-  const command = userMemCommand(e.prompt)
+  const prompt = promptOf(e)
+  const command = userMemCommand(prompt)
   const at = await guarded<Place | null>(placeFor($, e), null, err => report($, "UserPromptSubmit", err))
   if (at === null) return command === null ? next(e) : { block: INTERNAL_ERROR, suppressOriginalPrompt: true }
 
   const memory = command === null ? null : await guarded<MemoryAnswer>(userMemory($, at, command, e.transcript_path), { block: INTERNAL_ERROR }, err => report($, "user memory", err))
   const own = Promise.all([
     guarded(sessionTitle($, at, e.session_title, e.transcript_path), null, err => report($, "session title", err)),
-    guarded(presence($, at, e.prompt), undefined, err => report($, "presence", err)),
+    guarded(presence($, at, prompt), undefined, err => report($, "presence", err)),
     guarded(publishPane($, at, e.transcript_path), undefined, err => report($, "pane mapping", err)),
   ])
   if (memory !== null && "block" in memory) {
@@ -336,8 +340,8 @@ export async function turnsUserPromptSubmit($: EngineInterface, e: Event<"classi
   const [below, [title], invite, gate] = await Promise.all([
     next(e),
     own,
-    guarded(recallInvite($, at, e.prompt, options), null, err => report($, "recall invite", err)),
-    guarded(precommitGate($, at, e.prompt), null, err => report($, "pre-commit gate", err)),
+    guarded(recallInvite($, at, prompt, options), null, err => report($, "recall invite", err)),
+    guarded(precommitGate($, at, prompt), null, err => report($, "pre-commit gate", err)),
   ])
   const added = [memory?.context, invite, gate].filter(text => typeof text === "string")
   if (added.length === 0 && title === null) return below
@@ -350,7 +354,7 @@ export async function turnsUserPromptSubmit($: EngineInterface, e: Event<"classi
 
 /** For `.catch`: a private command stays blocked when the handler itself failed or ran out of time. */
 export function turnsUserPromptSubmitFailed(e: Event<"classic.UserPromptSubmit">, next: Next<"classic.UserPromptSubmit">): Result<"classic.UserPromptSubmit"> {
-  return userMemCommand(e.prompt) === null ? next(e) : Promise.resolve({ block: INTERNAL_ERROR, suppressOriginalPrompt: true })
+  return userMemCommand(promptOf(e)) === null ? next(e) : Promise.resolve({ block: INTERNAL_ERROR, suppressOriginalPrompt: true })
 }
 
 // ================================================================ Stop
