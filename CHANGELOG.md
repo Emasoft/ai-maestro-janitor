@@ -61,6 +61,10 @@ All notable changes to this project will be documented in this file.
 - **janitor:** Point redirect command to SKILL.md (8b281f0)
 - **design:** Shield library rc6 rejected, waiting for rc7 (TRDD-RYFF7ZZR) (74fbd64)
 - **design:** Session group of the mod is built; the mod must start the daemon once the heartbeat moves (TRDD-B5EPNXD9, TRDD-OM29HYP7) (44c29f7)
+- **design:** Guard group of the mod is built, curl upload rule decided (TRDD-A42NUWKO) (991e16b)
+- **design:** All three hook groups of the mod are built; what the daemon takes over and the next steps (TRDD-HYHUEHDK, TRDD-WUIN2IGF) (762e227)
+- **design:** Library ports our two missing shield parts for rc7 (TRDD-RYFF7ZZR) (35a300f)
+- **design:** Daemon side of the turn-end commit, recovery and session upkeep (TRDD-HYHUEHDK, TRDD-B5EPNXD9) (c250475)
 
 ### Features
 
@@ -72,6 +76,7 @@ All notable changes to this project will be documented in this file.
 
 - Merge the released 3.13.3 branch into the next release (e42aec4)
 - **spelling:** Allow seven words used by the new fixes (TRDD-WKBE4X3F) (0525c06)
+- Bump version to 3.13.4 (19c90d7)
 
 ### Performance
 
@@ -92,6 +97,7 @@ All notable changes to this project will be documented in this file.
 - **memgrep:** A git project may still create its first LOCAL page, a memory subfolder may not (janitor#407) (96fb402)
 - **daemon:** The background list knows Herdr recovery, and its kill switch test survives a module reload (TRDD-F6LC853D) (272e9e2)
 - Two tests start uv and bun by their full path (janitor#419, janitor#454) (5b993fd)
+- The test suite no longer depends on how busy the machine is (08f48c1)
 ## [3.13.3] — 2026-12-23
 
 ### Bug Fixes
