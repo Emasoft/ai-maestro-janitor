@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-23T07:27:52+0100
+updated: 2026-12-23T08:46:05+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -34,3 +34,4 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 - 2026-12-23T06:38:38+0100: CLOSED on GitHub with evidence, 15 issues: 361 373 375 376 377 379 381 391 392 394 400 413 417 418 448. 82 are open. Checked by reading the installed v3.13.2; commits, first releases and test names confirmed by script; the named tests passed in the release suite of 2026-12-23. PARTIAL, still open: 342 (worker liveness line, overlapping fires, hook times), 398 (recall rule text), 404 (what unattended means, ESC: owner), 415 (two sweeps 43 h apart), 421 (silent git timeout in _project_memdir), 436 (pair guard for reference, split, merge). 426 needs a run, and TRDD-UUAS4BOM blocks it. Report: reports/sonnet-worker/20261223_063159+0100-fixed-issues-check.md.
 - 2026-12-23T06:55:38+01:00: CLOSED 4 more: 411 (same as 394) and 437 (same as 400), checked in the released v3.13.2 code and tests; 387 (no shipped code has the flaw, rule added to TRDD-MDAVP9AU); 427 (answered, adoption stays in 406 and TRDD-RYFF7ZZR). Correction: 379 was closed on 2026-12-23 although this card said it waits for an owner answer. The defect it reports is fixed; the open question stays here for the owner: should a human-only finding still launch one agent that checks once and closes the ticket?
 - 2026-12-23T07:27:49+0100: 387 REOPENED. The closing reply was wrong: four places in the released code counted any .git entry as a repository (nested-git-safety.py, identify_environment.py, fleet_status.py, memory_scopes.py). Fixed on this branch with git_utils.is_repo_dir; 7 tests pass, 6 of them fail with the old rule. 427 got a correction (how the library is installed is open on TRDD-RYFF7ZZR) and 411 and 437 an addition (a hook fixed by hand still reads as unverified). Groups A, S, B and C are committed and the released 3.13.3 is merged in.
+- 2026-12-23T08:46:01+0100: OPEN DESIGN QUESTION from 411 and 437, for the main agent: a tracked hook that a person repaired by hand, with a reachable shield call, still reads as gate-state=unverified and makes ensure exit 3. Recognising it needs a rule that proves the call is reached on every successful path; until then the report stays strict. Also: the tests named in the closing notes of 411 and 437 are in the installed 3.13.2 copy, checked.
