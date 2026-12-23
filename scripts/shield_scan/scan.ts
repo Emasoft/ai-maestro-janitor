@@ -86,7 +86,7 @@ function parseArgs(argv: string[]): Options {
         i++
         break
       case '--out':
-        if (value === undefined) return fatal('--out needs a value')
+        if (value === undefined || value === '') return fatal('--out needs a value')
         opts.out = value
         i++
         break
@@ -115,6 +115,8 @@ function parseArgs(argv: string[]): Options {
         break
       default:
         if (arg.startsWith('-') || rootArg !== null) return fatal('unknown option or extra argument')
+        // WHY: resolve('') is the current folder, so an unset shell variable would make --redact rewrite files there.
+        if (arg === '') return fatal('the root is an empty string')
         rootArg = arg
     }
   }
@@ -306,6 +308,8 @@ interface Finding {
   kind: string
   line: number | null
   count: number
+  // Present only when the line pass was killed by the time limit: the commit gate must report "could not finish", not a new secret (janitor#458).
+  locate_timeout?: true
 }
 
 const utf8Compare = (a: string, b: string): number => Buffer.compare(Buffer.from(a), Buffer.from(b))
@@ -374,7 +378,8 @@ async function main(): Promise<{ code: number; stdout: string }> {
     // Per kind, what the whole-file result holds beyond the per-line counts has no line: a hit that only a window of several lines forms, or (after a locate kill) everything.
     for (const [kind, count] of Object.entries(outcome.whole)) {
       const extra = count - (located[kind] ?? 0)
-      if (extra > 0) findings.push({ path: item.rel, kind, line: null, count: extra })
+      // WHY only the locate-kill records are marked: a multi-line hit has no line on any run, but these lack it because time ran out (janitor#458).
+      if (extra > 0) findings.push({ path: item.rel, kind, line: null, count: extra, ...(outcome.kind === 'locate-timeout' ? { locate_timeout: true as const } : {}) })
     }
     if (findings.length > before) filesWithFindings++
     if (!opts.redact) return
@@ -461,7 +466,7 @@ async function main(): Promise<{ code: number; stdout: string }> {
 
   // Canonical order: path in UTF-8 byte order, findings before skips before residual records, line ascending with null last, then kind.
   const rows: Array<{ path: string; rank: number; line: number; kind: string; json: string }> = []
-  for (const f of findings) rows.push({ path: f.path, rank: 0, line: f.line ?? Number.POSITIVE_INFINITY, kind: f.kind, json: JSON.stringify({ type: 'finding', path: f.path, kind: f.kind, line: f.line, count: f.count }) })
+  for (const f of findings) rows.push({ path: f.path, rank: 0, line: f.line ?? Number.POSITIVE_INFINITY, kind: f.kind, json: JSON.stringify({ type: 'finding', path: f.path, kind: f.kind, line: f.line, count: f.count, locate_timeout: f.locate_timeout }) })
   for (const s of stats.skipRecords) rows.push({ path: s.path, rank: 1, line: 0, kind: s.reason, json: JSON.stringify({ type: 'skip', path: s.path, reason: s.reason }) })
   for (const s of writeSkipRecords) rows.push({ path: s.path, rank: 1, line: 0, kind: s.reason, json: JSON.stringify({ type: 'skip', path: s.path, reason: s.reason }) })
   for (const path of notScannedPaths) rows.push({ path, rank: 1, line: 0, kind: NOT_SCANNED, json: JSON.stringify({ type: 'skip', path, reason: NOT_SCANNED }) })

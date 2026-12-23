@@ -2,7 +2,7 @@
 
 Called by the daemon chore `ticket-launch` (daemon.py). The project's main agent takes no part: no heartbeat
 token, no printed line. Each beat visits every project that has a live Claude session and launches at most ONE
-agent machine-wide: for the worst due support ticket, else for a due memory chore (memory_launch.py).
+agent machine-wide: for the worst due support ticket or for a due memory chore (memory_launch.py), in turns.
 
 Every ticket function is called with the OTHER project's own state dir. The cached `state.state_dir()` names
 the daemon's project, so it must never be used here.
@@ -56,7 +56,8 @@ def run() -> None:
 
 
 def launch_due(roots: Iterable[str], *, now: int, with_tickets: bool = True, with_memory: bool = False) -> None:
-    """One beat: launch at most one agent for the projects at `roots`, a ticket first, then sweep old scratch folders.
+    """One beat: launch at most one agent for the projects at `roots`, then sweep old scratch folders. A ticket goes
+    first, unless the last launch was a ticket too: then a due memory chore does.
 
     Skip-if-held: the lock also serializes the store updates below against any other launcher. One project's
     broken store, or one failed step, must not stop the others, so errors are collected and raised at the end."""
@@ -71,6 +72,10 @@ def launch_due(roots: Iterable[str], *, now: int, with_tickets: bool = True, wit
             steps.append(lambda: _launch_ticket(armed, now, errors))
         if with_memory:
             steps.append(lambda: _launch_memory(armed, now, errors))
+        # With tickets always first, a queue that never empties starved the memory chores: from 2026-12-20 to 12-23 every
+        # launch was a ticket (TRDD-UUAS4BOM). A ticket waits for one chore at most, and a refused step still lets the next try.
+        if len(steps) == 2 and bg_launch.last_lane(now) == "ticket":
+            steps.reverse()
         launched = blocked = False
         for step in steps:
             try:

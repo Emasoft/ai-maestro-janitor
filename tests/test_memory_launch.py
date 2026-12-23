@@ -198,6 +198,27 @@ def test_a_beat_launches_one_agent_ticket_first(env: Env) -> None:
     assert "memory chore split" in env.launches()[1]["argv"][-1]
 
 
+@pytest.mark.parametrize(("last", "expected"), [("ticket", "memory chore split"), ("memory", "support ticket")])
+def test_tickets_and_memory_chores_take_turns(env: Env, last: str, expected: str) -> None:
+    """TRDD-UUAS4BOM: with both due, the lane of the last launch waits, so a full ticket queue cannot starve the chores."""
+    root = env.project("p")
+    env.record(root)
+    _ticket(root, env.now)
+    (global_state.init_global_state() / "bg-launch-stamps.txt").write_text(f"{env.now} {last}\n")
+    env.beat(root)
+    (run,) = env.launches()
+    assert expected in run["argv"][-1]
+
+
+def test_a_ticket_still_launches_when_its_turn_is_not_used(env: Env) -> None:
+    root = env.project("p")
+    t = _ticket(root, env.now)
+    (global_state.init_global_state() / "bg-launch-stamps.txt").write_text(f"{env.now} ticket\n")
+    env.beat(root)
+    (run,) = env.launches()
+    assert t.id in run["argv"][-1]
+
+
 def test_the_oldest_record_of_all_projects_goes_first(env: Env) -> None:
     a, b = env.project("a"), env.project("b")
     env.record(a, 2)

@@ -183,6 +183,16 @@ def test_untracked_file_that_no_rule_hides_is_scanned(box: Box) -> None:
     assert box.scan().findings == [("new.txt", "github-token", 1, 1)]
 
 
+def test_an_empty_root_is_refused_and_the_current_folder_is_not_rewritten(box: Box) -> None:
+    """An unset shell variable gives "": it used to mean the current folder, which --redact rewrites."""
+    note = box.put(box.root / "note.txt", _line())
+    before = note.read_bytes()
+    for args in (["--redact", "--min-age-minutes", "0", ""], ["--out", "", str(box.root)]):
+        done = subprocess.run([tr.resolve_bun(), str(SCAN), *args], cwd=box.root, capture_output=True, text=True, timeout=TIMEOUT_S, env=box.env(), check=False)
+        assert done.returncode == 2, done.stderr
+    assert note.read_bytes() == before
+
+
 def test_untracked_nested_repo_is_scanned_as_its_own_repo(box: Box) -> None:
     """An untracked nested repo is a repo of its own: its .gitignore applies, and it counts as a second repo."""
     box.put(box.root / "top.txt", "x\n")
@@ -340,6 +350,8 @@ def test_forced_locate_kill_gives_unlocated_findings_and_no_skip(box: Box) -> No
     result = box.scan("--file-timeout-base", "6", "--file-timeout-per-mb", "0", env_extra={"SHIELD_SCAN_TEST_LOCATE_DELAY_MS": "60000"})
     assert result.code == 1
     assert result.findings == [("t.txt", "github-token", None, 1)]
+    # The mark is what lets the commit gate say "could not finish" instead of naming a secret (janitor#458).
+    assert [r.get("locate_timeout") for r in result.records if r["type"] == "finding"] == [True]
     assert result.skips == [] and result.summary["unlocated_timeout"] == 1 and result.summary["complete"] is True
 
 
@@ -359,6 +371,8 @@ def test_whole_file_surplus_is_reported_as_an_unlocated_finding(box: Box) -> Non
     result = box.scan()
     assert result.code == 1
     assert result.findings == [("c.txt", "gitlab-session-cookie", None, 1)]
+    # No line here is not a timeout: the commit gate must still report it as a finding, not as an unfinished scan (janitor#458).
+    assert not any("locate_timeout" in r for r in result.records)
 
 
 def test_out_inside_a_work_tree_exits_2_and_default_out_lands_under_home(box: Box) -> None:

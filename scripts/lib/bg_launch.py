@@ -51,6 +51,10 @@ _GIT_TIMEOUT_S = 300
 # listing, so the denylist is required. An unknown state still counts as live and errs toward
 # the cap.
 _FINISHED_STATES = frozenset({"done", "failed", "stopped"})
+# "blocked" always means the session needs something from a person before it can go on (docs, agent view). Nobody attends
+# these sessions, so one never goes on by itself. Counted as live it held the only slot for SLOT_MAX_AGE_S after its turn
+# had ended (T-RVZX688P stopped after 20 minutes, 2026-12-20), and the memory chores behind it never ran (TRDD-UUAS4BOM).
+_WAITING_STATE = "blocked"
 
 
 class LaunchRefused(Exception):
@@ -177,8 +181,11 @@ def _discard_worktree(project_root: Path, job_id: str, wt: Path) -> Path | None:
     return kept
 
 
-def live_sessions() -> list[str]:
-    """Names of the running background sessions THIS launcher made, as `claude agents --json` reports them.
+def live_sessions(*, holding_slot: bool = False) -> list[str]:
+    """Names of the unfinished background sessions THIS launcher made, as `claude agents --json` reports them.
+
+    `holding_slot` leaves out the ones that wait for a person: they do no work. They are unfinished all the same, and a
+    person may still attach to one, so a caller that deletes folders must not set it.
 
     Only a `background` entry whose name is one of our job ids counts: any other session named "janitor-..." would
     hold the one slot for nothing (TRDD-JM1U649N). Raises on a failed command or unparseable JSON: returning [] on
@@ -202,6 +209,7 @@ def live_sessions() -> list[str]:
         entry["name"]
         for entry in entries
         if entry.get("kind") == "background" and _session_epoch(entry.get("name")) and entry.get("state") not in _FINISHED_STATES
+        and not (holding_slot and entry.get("state") == _WAITING_STATE)
     ]
 
 def _recent_launches(stamps: Path, now: int) -> list[tuple[int, str]]:
@@ -223,6 +231,13 @@ def _recent_launches(stamps: Path, now: int) -> list[tuple[int, str]]:
         if now - ts < _DAY_S:
             out.append((ts, lane or "ticket"))
     return out
+
+def last_lane(now: int) -> str:
+    """The lane of the newest launch of the last 24 h, or "". Read without the flock: the file is replaced whole, and a
+    launch made meanwhile only changes whose turn it is."""
+    recent = _recent_launches(global_state.global_state_dir() / "bg-launch-stamps.txt", now)
+    return recent[-1][1] if recent else ""
+
 
 def _record_launch(stamps: Path, now: int, lane: str) -> None:
     """Append `now` to the 24 h window; only that window is kept, so the file stays bounded."""
@@ -261,7 +276,7 @@ def launch(
         # A session that old is stuck, not working. It no longer holds the one slot, or one hang would stop every
         # launch for good. It is never killed: it may hold work, and only its owner can tell (TRDD-JM1U649N).
         live = []
-        for session in live_sessions():
+        for session in live_sessions(holding_slot=True):
             if now - _session_epoch(session) > SLOT_MAX_AGE_S:
                 state.log_line("daemon", f"bg-launch: session {session} is over {SLOT_MAX_AGE_S // 3600} h old, so it no longer holds the slot")
             else:

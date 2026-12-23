@@ -130,6 +130,15 @@ def test_cap_refuses_while_sessions_are_live(env: dict[str, Path]) -> None:
     bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
 
 
+def test_a_session_waiting_for_a_person_does_not_hold_the_slot(env: dict[str, Path]) -> None:
+    """TRDD-UUAS4BOM: nobody attends these sessions, so `blocked` is an end; its folder stays protected."""
+    name = f"janitor-T-AAAAAAAA-{int(time.time())}"
+    env["agents"].write_text(json.dumps([{"kind": "background", "name": name, "state": "blocked"}]))
+    bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)
+    assert env["record"].exists()
+    assert bg_launch.live_sessions() == [name], "a person may still attach to it"
+
+
 @pytest.mark.parametrize(("age_s", "holds"), [(3 * 3600 - 60, True), (3 * 3600 + 60, False)])
 def test_a_session_over_three_hours_old_loses_the_slot(env: dict[str, Path], age_s: int, holds: bool) -> None:
     """A stuck session must not hold the one slot forever; it is logged and left running."""
@@ -206,7 +215,7 @@ def test_timeout_keeps_worktree_and_raises(env: dict[str, Path], monkeypatch: py
 def test_missing_binary_discards_worktree(env: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     """A claude binary that cannot be started discards the worktree and branch this call created."""
     # live_sessions also runs the binary; stubbed so the missing binary is first hit at the launch itself.
-    monkeypatch.setattr(bg_launch, "live_sessions", lambda: [])
+    monkeypatch.setattr(bg_launch, "live_sessions", lambda **_k: [])
     monkeypatch.setenv("JANITOR_CLAUDE_BIN", str(env["repo"].parent / "no-such-claude"))
     with pytest.raises(FileNotFoundError):
         bg_launch.launch(env["repo"], "plug:agent", "job1", "do it", worktree=True)

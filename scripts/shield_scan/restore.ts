@@ -49,7 +49,7 @@ function parseArgs(argv: string[]): Options {
       const parsed = value === undefined || value.trim() === '' ? Number.NaN : Number(value)
       if (!Number.isFinite(parsed) || parsed < 0) return fatal(USAGE)
       maxLargeMb = parsed
-    } else if (arg.startsWith('-') || target !== null) return fatal(USAGE)
+    } else if (arg === '' || arg.startsWith('-') || target !== null) return fatal(USAGE) // '' would resolve to the current folder
     else target = arg
   }
   if (target === null) return fatal(USAGE)
