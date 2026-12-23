@@ -1,15 +1,22 @@
-// The one hooks module of the janitor (TRDD-O6ZCSAK6): it loads hooks/nudge and hooks/harness-command
-// together, because "modules" in hooks.json takes one path. Both mods handle session.start,
-// session.state, session.stop and prompt.submit, and a second `on` for the same event and matcher
-// stops a module from loading, so each of those events is registered once here and runs
-// nudge, then harness-command, then the rest of the chain. No decision is made in this file.
+// The one hooks module of the janitor (TRDD-O6ZCSAK6, TRDD-WUIN2IGF): "modules" in hooks.json takes one path, so
+// this file loads five groups, each in a folder of its own:
+//   nudge, harness-command   an open session: idle nudge, commands typed for Claude, two tools
+//   guards                   tool calls, and the token count of the running turn
+//   turns                    prompts, turn ends, subagents
+//   sessions                 session start and end, changed settings and files, the proof that this module runs
+// A second `on` for the same event and matcher stops a module from loading, so each event is registered once
+// here: nudge, then harness-command, then the group that owns the event, then the rest of the chain. No decision
+// is made in this file.
 //
-// It may import from those two folders only: tests/test_secret_shield_wiring_gate.py follows the
+// It may import from those five folders only: tests/test_secret_shield_wiring_gate.py follows the
 // imports from here and refuses any that reaches another mod (secret-shield, liveness, janitor-agent).
 import type { EngineInterface, Register } from "claude-code"
 
+import { guardsPostToolUse, guardsPreToolUse, guardsTurnStart, guardsTurnStep } from "./guards/register"
 import { harnessPromptSubmit, harnessSessionStart, harnessSessionState, harnessSessionStop, registerHarnessTools } from "./harness-command/register"
 import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop } from "./nudge/register"
+import { sessionsConfigChange, sessionsFileChanged, sessionsSessionEnd, sessionsSessionStart, sessionsUserPromptSubmit } from "./sessions/register"
+import { turnsStop, turnsStopFailure, turnsSubagentStart, turnsSubagentStop, turnsUserPromptSubmit, turnsUserPromptSubmitFailed } from "./turns/register"
 
 type Pass<E, R> = (e: E) => Promise<R>
 type Step<E, R> = (e: E, next: Pass<E, R>) => R | Promise<R>
@@ -53,9 +60,12 @@ function chained<E, R>(e: E, next: Pass<E, R>, nudge: Step<E, R>, harness: Step<
 
 // The engine follows `$` only into a function the call names: one declared at the top of this file, or
 // a function declaration imported from a file of the module. A handler handed over as a parameter, or
-// imported as a const bound to an arrow, stops the whole module from loading. So each hook names both
+// imported as a const bound to an arrow, stops the whole module from loading. So each hook names its
 // handlers here, and the chain above never sees `$`.
-export const register: Register = on => {
+//
+// Every classic event has a .catch that lets the event go on: it answers for a handler that ran out of time,
+// which `contained` cannot see.
+export const register: Register = (on, options) => {
   on("session.start", ($, e, next) => chained(
     e, next,
     (seen, below) => nudgeSessionStart($, seen, below),
@@ -82,4 +92,74 @@ export const register: Register = on => {
     (mod, err) => logThrow($, "prompt.submit", mod, err),
   )).catch(($, e, next) => next(e))
   registerHarnessTools(on)
+
+  // ---------- guards: tool calls, and the token count of the running turn ----------
+  on("classic.PreToolUse", ($, e, next) => contained(
+    e, next, "guards",
+    (seen, below) => guardsPreToolUse($, seen, below, options),
+    (mod, err) => logThrow($, "classic.PreToolUse", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.PostToolUse", { tool_name: /^(?:Edit|Write|MultiEdit|NotebookEdit|Bash|mcp__.*)$/ }, ($, e, next) => contained(
+    e, next, "guards",
+    (seen, below) => guardsPostToolUse($, seen, below, options),
+    (mod, err) => logThrow($, "classic.PostToolUse", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("turn.start", ($, e, next) => contained(
+    e, next, "guards",
+    (seen, below) => guardsTurnStart($, seen, below),
+    (mod, err) => logThrow($, "turn.start", mod, err),
+  ))
+  // An async generator, which `contained` cannot run. It passes every step on and only adds two numbers after the last.
+  on("turn.step", guardsTurnStep)
+
+  // ---------- turns: prompts, turn ends, subagents ----------
+  // Not contained: after a throw the event goes on, and a private text would reach Claude. The .catch of its own
+  // blocks it. The stamp of the sessions group runs below, so it never sees a private command either.
+  on("classic.UserPromptSubmit", ($, e, next) => turnsUserPromptSubmit($, e, seen => contained(
+    seen, next, "sessions",
+    (shown, below) => sessionsUserPromptSubmit($, shown, below),
+    (mod, err) => logThrow($, "classic.UserPromptSubmit", mod, err),
+  ), options)).catch(($, e, next) => turnsUserPromptSubmitFailed(e, next))
+  on("classic.Stop", ($, e, next) => contained(
+    e, next, "turns",
+    (seen, below) => turnsStop($, seen, below),
+    (mod, err) => logThrow($, "classic.Stop", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.StopFailure", ($, e, next) => contained(
+    e, next, "turns",
+    (seen, below) => turnsStopFailure($, seen, below),
+    (mod, err) => logThrow($, "classic.StopFailure", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.SubagentStart", ($, e, next) => contained(
+    e, next, "turns",
+    (seen, below) => turnsSubagentStart($, seen, below),
+    (mod, err) => logThrow($, "classic.SubagentStart", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.SubagentStop", ($, e, next) => contained(
+    e, next, "turns",
+    (seen, below) => turnsSubagentStop($, seen, below),
+    (mod, err) => logThrow($, "classic.SubagentStop", mod, err),
+  )).catch(($, e, next) => next(e))
+
+  // ---------- sessions: start, end, changed settings and files ----------
+  on("classic.SessionStart", ($, e, next) => contained(
+    e, next, "sessions",
+    (seen, below) => sessionsSessionStart($, options, seen, below),
+    (mod, err) => logThrow($, "classic.SessionStart", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.SessionEnd", ($, e, next) => contained(
+    e, next, "sessions",
+    (seen, below) => sessionsSessionEnd($, seen, below),
+    (mod, err) => logThrow($, "classic.SessionEnd", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.ConfigChange", ($, e, next) => contained(
+    e, next, "sessions",
+    (seen, below) => sessionsConfigChange($, seen, below),
+    (mod, err) => logThrow($, "classic.ConfigChange", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("classic.FileChanged", ($, e, next) => contained(
+    e, next, "sessions",
+    (seen, below) => sessionsFileChanged($, seen, below),
+    (mod, err) => logThrow($, "classic.FileChanged", mod, err),
+  )).catch(($, e, next) => next(e))
 }
