@@ -4,7 +4,7 @@ title: Run the quiet heartbeat from a mod timer at zero model tokens
 column: todo
 status: tasked
 created: 2026-11-29T23:55:58+0100
-updated: 2026-12-23T10:53:24+0100
+updated: 2026-12-23T16:45:05+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -44,6 +44,7 @@ Prompt cache: today a fire also keeps the cache warm. That stays available as a 
 Rate limit: today a fire that arrives proves that the API answers again. The nudge mod sees the failed turn and the plan limits itself (`$.session.usage()`), so it takes that over.
 Change over: a session whose mod has written a card gets no cron at arm time and deletes an existing one. A session without the mod keeps the cron until Claude Code versions without mods are dropped.
 Needs: TRDD-I6FUQ4SD (the daemon reads session files) becomes part of this card. Order: after TRDD-A42NUWKO, TRDD-HYHUEHDK and TRDD-B5EPNXD9, because the session card is written by the session group.
+Start of the daemon: today only the heartbeat starts it (`ensure_daemon_running` in scripts/dispatch.py). When no session runs the dispatcher any more, the mod must do it: on session start and on its timer it reads the daemon stamp, and only when that is old it starts the daemon program once, with the same lock and back-off as today.
 
 ## Acceptance
 
