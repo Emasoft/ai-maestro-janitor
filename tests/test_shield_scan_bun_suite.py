@@ -9,9 +9,14 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "lib"))
+
+from exe_path import exe  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SUITE = ROOT / "scripts" / "shield_scan" / "tests"
@@ -22,7 +27,7 @@ SUITE = ROOT / "scripts" / "shield_scan" / "tests"
 def test_every_bun_test_of_shield_scan_passes() -> None:
     files = sorted(p.name for p in SUITE.glob("*.test.ts"))
     assert files, "the folder of the bun tests moved"
-    done = subprocess.run(["bun", "test", str(SUITE)], cwd=ROOT, capture_output=True, text=True, timeout=300, check=False)
+    done = subprocess.run([exe("bun"), "test", str(SUITE)], cwd=ROOT, capture_output=True, text=True, timeout=300, check=False)
     output = done.stdout + done.stderr
     assert done.returncode == 0, output[-4000:]
     ran = re.search(r"Ran (\d+) tests? across (\d+) files?", output)
