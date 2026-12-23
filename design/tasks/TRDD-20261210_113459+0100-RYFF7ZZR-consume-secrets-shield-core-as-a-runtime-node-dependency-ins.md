@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-23T23:24:34+0100
+updated: 2026-12-23T23:45:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -150,3 +150,4 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 - 2026-12-23T21:11:42+0100: rc7 arrived (tag v0.5.0-rc7, commit ab79a122, bridge sha256 70f03522, both confirmed on GitHub). The full comparison runs. Before our switch the library must also hide two provider tokens glued after an escaped tab in a JSON line (its card TAZDN7T1, fixed on the library's branch by its report, to be released as 0.6.0); our copy hides them, v0.4.0 and rc7 do not (its report).
 - The rc7 notes were read whole. They name three forms that v0.4.0 hid by chance and rc7 shows, each only with a terminal code in the text: assignment-glued-to-a-token, value-before-a-glued-secret, quoted-value-behind-a-glued-name. They do not count against the release of 0.5.0. For our switch each one that our copy hides must be decided.
 - The library's glued token fix covers every pair of provider keys it has a rule for, except private keys and SSH keys (its report).
+- Correction, measured 2026-12-23: our own copy does not hide every glued form. Two or three different GitHub shaped tokens written directly behind each other leave the last one readable through redact, redactText and redactJsonLine (plain redact leaves the second of three too); three equal ones stay readable through redactJsonLine, and through all three functions behind a real tab character. v0.4.0 and rc7 leave the last one readable too. Test all these forms on 0.6.0 before the switch: its author reports a fix for pairs only.
