@@ -4,7 +4,7 @@ title: The memory-maint dispatch queue does not drain dedup or expire
 column: complete
 blocked-by: []
 created: 2026-08-29T15:15:19+0200
-updated: 2026-12-23T05:34:53+0100
+updated: 2026-12-23T05:50:52+0100
 current-owner: ai-maestro-janitor
 assignee: ai-maestro-janitor
 priority: 3
@@ -220,6 +220,7 @@ claim step must refuse on every attempt, and a spawn that reaches exit 2 costs ~
 - 2026-12-23T05:23:31+0100: FIELD CHECK MET. The fix commits are in v3.8.12 and later. In the consolidate refusal ledgers of all roots, 190 multi-page and 2 single-page answers are stamped after 2026-10-23, against 412 and 197 before. On the LOCAL, PROJECT and USER roots of this project 6 multi-page answers are younger than 7 days with unchanged pages, and the candidates CLI lists none of those groups again; a larger group that also holds unjudged pages is still listed, by design. Box 3 stays unticked: rejected by decision on 2026-10-10. Box 5 is met by TRDD-S41TV0I7, now complete. The seven records pending today wait for another reason, a launch slot held by sessions nobody attends: TRDD-UUAS4BOM.
 - 2026-12-23T05:23:42+0100 — column → complete by main-agent@ai-maestro-janitor. drain and dedup shipped, field check met, box 3 rejected by decision 2026-10-10
 - 2026-12-23T05:34:47+0100: precision on the field check above. The 6 judged groups are not listed as such, but each of them is part of a larger listed group that also holds unjudged pages; the refusal works per pair of pages, so this is by design and the check counts as passed. The ledgers show answers naming two or more pages, which is what the fix asks for; whether each names the whole group was not checked.
+- 2026-12-23T05:50:44+0100: correction: the seven pending records wait because the daemon asks for no launch in most beats, cause unknown (TRDD-UUAS4BOM), not because of a held slot.
 
 ## Field notes
 

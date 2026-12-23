@@ -10,6 +10,7 @@ the daemon's project, so it must never be used here.
 
 from __future__ import annotations
 
+import os
 import shlex
 import shutil
 import sys
@@ -49,14 +50,24 @@ def run() -> None:
     except Exception:  # noqa: BLE001 - the memory step raises it again, after the tickets had their turn
         with_memory = True
     if not with_tickets and not with_memory:
+        _log("beat: tickets and memory chores are both switched off")
         return
     now = int(time.time())
     roots = {inst.project_root for inst in fleet_scan.gather_fleet(now=now) if inst.project_root}
     # A beat that finds no project asks for no launch and used to leave no trace: 145 of the 148 beats after 2026-12-22 12:46,
     # with tickets and chores due in most projects (TRDD-UUAS4BOM).
     gaps = fleet_scan.last_scan_gaps
-    if not roots or gaps["no_folder"] or gaps["refused"]:
-        _log(f"{len(roots)} project(s) from {gaps['processes']} claude process(es); folder unknown for {gaps['no_folder']}; not allowed to read: {gaps['refused'] or 'none'}")
+    unlisted: list[str] = []
+    for root in sorted(roots):
+        try:
+            # Listed for real: the OS can show that a folder exists and still refuse its content, and a glob over it is then empty.
+            os.listdir(Path(root) / ".janitor" / "state")
+        except OSError as exc:
+            unlisted.append(f"{root} ({type(exc).__name__})")
+    _log(
+        f"beat: {len(roots)} project(s) from {gaps['processes']} claude process(es); folder unknown for {gaps['no_folder']}; "
+        f"not allowed to see: {gaps['refused'] or 'none'}; state not listed: {unlisted or 'none'}"
+    )
     launch_due(roots, now=now, with_tickets=with_tickets, with_memory=with_memory)
 
 
@@ -69,6 +80,7 @@ def launch_due(roots: Iterable[str], *, now: int, with_tickets: bool = True, wit
     errors: list[Exception] = []
     with global_state.ticket_dispatch_lock() as held:
         if not held:
+            _log("beat: another launcher holds the lock")
             return
         # A project its user disarmed is left alone entirely: no launch, no store update.
         armed = [r for r in sorted({Path(r) for r in roots}) if not (r / ".janitor" / "state" / state.DISARMED_FLAG).is_file()]

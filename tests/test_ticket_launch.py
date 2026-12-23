@@ -258,7 +258,19 @@ def test_a_beat_that_sees_no_project_says_why(env: Env, monkeypatch: pytest.Monk
     monkeypatch.setattr(ticket_launch.fleet_scan, "last_scan_gaps", {"processes": 3, "no_folder": 1, "refused": ["/x/p"]})
     ticket_launch.run()
     log = (state.log_dir() / "daemon.log").read_text()
-    assert "0 project(s) from 3 claude process(es); folder unknown for 1; not allowed to read: ['/x/p']" in log
+    assert "0 project(s) from 3 claude process(es); folder unknown for 1; not allowed to see: ['/x/p']; state not listed: none" in log
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may list every folder")
+def test_a_beat_names_a_project_it_sees_but_may_not_list(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = env.project("p")
+    monkeypatch.setattr(ticket_launch.fleet_scan, "gather_fleet", lambda *, now: [SimpleNamespace(project_root=str(root))])
+    _sdir(root).chmod(0o300)  # its content can be reached by name, but not listed
+    try:
+        ticket_launch.run()
+    finally:
+        _sdir(root).chmod(0o700)
+    assert f"state not listed: ['{root} (PermissionError)']" in (state.log_dir() / "daemon.log").read_text()
 
 
 def test_two_projects_one_launch_worst_severity_first(env: Env) -> None:
