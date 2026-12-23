@@ -7,11 +7,11 @@ the expected edit (a "modules" key in hooks/hooks.json, the only hooks file the 
 plugin.json declares none) until each blocker has shipped; it cannot stop someone editing this test.
 
 One modules entry loads no shield code and does not wait for the blockers: ./janitor-mods.ts, which
-loads hooks/nudge and hooks/harness-command together because "modules" takes one path (TRDD-O6ZCSAK6,
-TRDD-GOLIQHY3). A modules entry loads its file and everything that file imports, so the tests at the end
-of this file pin its closure: nothing outside itself and its two folders, so it never reaches
-hooks/secret-shield, hooks/liveness or hooks/janitor-agent. While the blockers are open this gate lets
-exactly ["./janitor-mods.ts"] through; every other modules value still waits for them.
+loads the groups nudge, harness-command, guards, turns and sessions together because "modules" takes one
+path (TRDD-O6ZCSAK6, TRDD-GOLIQHY3, TRDD-WUIN2IGF). A modules entry loads its file and everything that file
+imports, so the tests at the end of this file pin its closure: nothing outside itself and the folders of its
+groups, so it never reaches hooks/secret-shield, hooks/liveness or hooks/janitor-agent. While the blockers are
+open this gate lets exactly ["./janitor-mods.ts"] through; every other modules value still waits for them.
 """
 
 from __future__ import annotations
@@ -40,11 +40,11 @@ WIRING_CARD = "2V7OAUPE"  # the card whose blocked-by the gate also reads
 NUDGE_DIR = _REPO / "hooks" / "nudge"
 NUDGE_ENTRY = NUDGE_DIR / "register.ts"
 
-# The combined entry (TRDD-O6ZCSAK6): "modules" takes one path, so this file loads hooks/nudge and
-# hooks/harness-command together. It may import from itself and those two folders, nothing else.
-HARNESS_COMMAND_DIR = _REPO / "hooks" / "harness-command"
+# The combined entry (TRDD-O6ZCSAK6): "modules" takes one path, so this file loads every group of the janitor
+# together. It may import from itself and the folders of these groups, nothing else.
+GROUPS = ("nudge", "harness-command", "guards", "turns", "sessions")
 MODS_ENTRY = _REPO / "hooks" / "janitor-mods.ts"
-MODS_ENTRY_ROOTS = (MODS_ENTRY, NUDGE_DIR, HARNESS_COMMAND_DIR)
+MODS_ENTRY_ROOTS = (MODS_ENTRY, *(_REPO / "hooks" / group for group in GROUPS))
 
 # The one modules value allowed while the blockers are open: the combined entry alone. Exact list
 # equality, so an added entry, a string, or another spelling of the path all fall back to the blocker gate.
@@ -71,7 +71,7 @@ def wiring_refusal(hooks: dict[str, Any], columns: dict[str, str], blockers: Ite
     if "modules" not in hooks:
         return None
     # TRDD-O6ZCSAK6: this entry, alone in the list, loads no shield code (its import closure is pinned by
-    # test_combined_entry_import_closure_reaches_only_its_two_mods), so it does not wait for the blockers.
+    # test_combined_entry_import_closure_reaches_only_its_groups), so it does not wait for the blockers.
     if hooks["modules"] == COMBINED_MODULES:
         return None
     # A blocker id absent from the board reads as column "": never assume a card shipped.
@@ -345,53 +345,76 @@ def test_closure_check_passes_a_clean_mod(tmp_path: Path) -> None:
     (nudge / "register.ts").write_text("import type { Register } from \"claude-code\"\nimport { x } from \"./logic\"\n", encoding="utf-8")
     assert import_closure_violations(nudge / "register.ts", nudge) == []
 
-# ---------- The combined entry: nudge plus harness-command (TRDD-O6ZCSAK6) ----------
+# ---------- The combined entry: one file that loads every group (TRDD-O6ZCSAK6, TRDD-WUIN2IGF) ----------
 
 
-def test_combined_entry_import_closure_reaches_only_its_two_mods() -> None:
-    """What a modules entry of ./janitor-mods.ts loads is that file and files of hooks/nudge and
-    hooks/harness-command, so that entry cannot load the shield, liveness or janitor-agent."""
+def test_combined_entry_import_closure_reaches_only_its_groups() -> None:
+    """What a modules entry of ./janitor-mods.ts loads is that file and files of the folders in GROUPS,
+    so that entry cannot load the shield, liveness or janitor-agent."""
     assert MODS_ENTRY.is_file(), f"{MODS_ENTRY} is gone: a combined modules entry would load nothing"
     assert import_closure_violations(MODS_ENTRY, *MODS_ENTRY_ROOTS) == []
 
 
-def test_combined_entry_imports_both_mods() -> None:
-    """The entry names both register files, so the closure check above follows real imports."""
+def test_combined_entry_imports_every_group() -> None:
+    """The entry names the register file of each group and nothing else, so the closure check above follows real imports."""
     specifiers = set(_SPECIFIER_RE.findall(MODS_ENTRY.read_text(encoding="utf-8")))
-    assert {"./nudge/register", "./harness-command/register"} <= specifiers
+    assert specifiers == {"claude-code", *(f"./{group}/register" for group in GROUPS)}
 
 
-def test_no_harness_command_file_leaves_its_folder() -> None:
-    """No module file under hooks/harness-command, its tests included, imports from outside that folder:
-    the same rule hooks/nudge has, so an import added to any of them is caught."""
-    files = sorted(p for suffix in _MODULE_SUFFIXES for p in HARNESS_COMMAND_DIR.rglob(f"*{suffix}"))
-    assert files, f"no module files under {HARNESS_COMMAND_DIR}"
-    assert [v for f in files for v in import_closure_violations(f, HARNESS_COMMAND_DIR)] == []
+@pytest.mark.parametrize("group", [group for group in GROUPS if group != "nudge"])
+def test_no_file_of_a_group_leaves_its_folder(group: str) -> None:
+    """No module file under hooks/<group>, its tests included, imports from outside that folder: the same rule
+    hooks/nudge has. The one other place is the recording its tests compare with."""
+    folder = _REPO / "hooks" / group
+    files = sorted(p for suffix in _MODULE_SUFFIXES for p in folder.rglob(f"*{suffix}"))
+    assert files, f"no module files under {folder}"
+    recorded = _REPO / "tests" / "fixtures" / "mod-parity" / group
+    allowed = {file: (folder, recorded) if "tests" in file.relative_to(folder).parts and recorded.is_dir() else (folder,) for file in files}
+    assert [v for file, roots in allowed.items() for v in import_closure_violations(file, *roots)] == []
+
+
+def test_the_groups_replace_the_hook_programs() -> None:
+    """hooks.json loads the entry and starts no program: with both, every tool call, prompt and turn end would be
+    handled twice (TRDD-WUIN2IGF, wiring decision 1)."""
+    assert json.loads(HOOKS_JSON.read_text(encoding="utf-8")) == {"modules": COMBINED_MODULES, "hooks": {}}
+
+
+def test_every_test_file_beside_the_entry_is_run() -> None:
+    """hooks/tests holds the tests of several mods, and the runner takes each file by the name of its mod."""
+    sys.path.insert(0, str(_REPO / "scripts"))
+    import run_secret_shield_tests as runner
+
+    names = (runner._ENTRY_MOD, *runner._TESTS_IN_SHARED_FOLDER)
+    assert [p.name for p in sorted((_REPO / "hooks" / "tests").iterdir()) if p.name != ".DS_Store" and not p.name.startswith(names)] == []
+    assert set(runner._ENTRY_MODS) == set(GROUPS)
+    import publish
+
+    assert set(runner._MIN_PASSED) == set(publish._MOD_TESTS)
 
 
 def _combined_tree(root: Path) -> tuple[Path, tuple[Path, ...]]:
-    """A hooks folder with the entry, its two mods and the three mods it may not reach; returns the
+    """A hooks folder with the entry, its groups and the three mods it may not reach; returns the
     entry and the roots its imports may stay in, the ones MODS_ENTRY_ROOTS names."""
     hooks = root / "hooks"
-    for mod in ("nudge", "harness-command", "liveness", "janitor-agent", "secret-shield"):
+    for mod in (*GROUPS, "liveness", "janitor-agent", "secret-shield"):
         (hooks / mod).mkdir(parents=True)
         (hooks / mod / "logic.ts").write_text("export const x = 1\n", encoding="utf-8")
         (hooks / mod / "register.ts").write_text("import type { Register } from \"claude-code\"\nimport { x } from \"./logic\"\n", encoding="utf-8")
     # A file inside an allowed folder that is really a file of a mod the entry may not load.
     (hooks / "harness-command" / "linked.ts").symlink_to(hooks / "liveness" / "register.ts")
     entry = hooks / "janitor-mods.ts"
-    entry.write_text("import { a } from \"./nudge/register\"\nimport { b } from \"./harness-command/register\"\n", encoding="utf-8")
+    entry.write_text("".join(f"import {{ x{i} }} from \"./{group}/register\"\n" for i, group in enumerate(GROUPS)), encoding="utf-8")
     # From MODS_ENTRY_ROOTS, not a second list: a root added there makes the escape test of that mod fail.
     return entry, tuple(hooks / path.name for path in MODS_ENTRY_ROOTS)
 
 
 def test_closure_check_passes_a_clean_combined_entry(tmp_path: Path) -> None:
-    """The entry may import both mods, and they may import their own files, with no violation."""
+    """The entry may import every group, and they may import their own files, with no violation."""
     entry, roots = _combined_tree(tmp_path)
     assert import_closure_violations(entry, *roots) == []
 
 
-_LEAVES_ENTRY = "leaves janitor-mods.ts, nudge/, harness-command/"
+_LEAVES_ENTRY = "leaves janitor-mods.ts, nudge/, harness-command/, guards/, turns/, sessions/"
 
 
 @pytest.mark.parametrize(
@@ -410,11 +433,14 @@ _LEAVES_ENTRY = "leaves janitor-mods.ts, nudge/, harness-command/"
         ("nudge/register.ts", "import { l } from \"../liveness/register\"", _LEAVES_ENTRY),
         ("harness-command/register.ts", "import { s } from \"../secret-shield/logic\"", "names the secret-shield mod"),
         ("harness-command/logic.ts", "import \"../janitor-agent/logic\"", _LEAVES_ENTRY),
+        ("guards/register.ts", "import { s } from \"../secret-shield/logic\"", "names the secret-shield mod"),
+        ("turns/logic.ts", "import \"../liveness/logic\"", _LEAVES_ENTRY),
+        ("sessions/register.ts", "import \"../janitor-agent/register\"", _LEAVES_ENTRY),
     ],
-    ids=["shield", "liveness", "janitor-agent", "dotdot", "symlink", "backtick", "computed-import", "computed-require", "bare-node", "missing-file", "through-nudge", "shield-through-harness", "two-hops"],
+    ids=["shield", "liveness", "janitor-agent", "dotdot", "symlink", "backtick", "computed-import", "computed-require", "bare-node", "missing-file", "through-nudge", "shield-through-harness", "two-hops", "shield-through-guards", "two-hops-turns", "through-sessions"],
 )
 def test_combined_entry_closure_flags_each_escape(tmp_path: Path, importer: str, line: str, expected: str) -> None:
-    """Each way out of the two folders is reported, from the entry itself or through a file it loads."""
+    """Each way out of the folders of the groups is reported, from the entry itself or through a file it loads."""
     entry, roots = _combined_tree(tmp_path)
     source = entry.parent / importer
     source.write_text(f"{source.read_text(encoding='utf-8')}{line}\n", encoding="utf-8")

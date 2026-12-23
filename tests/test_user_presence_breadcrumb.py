@@ -34,6 +34,7 @@ _HOOK = _PROJECT_ROOT / "scripts" / "hooks" / "on-prompt-submit.py"
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
 
 import state  # noqa: E402
+from mod_wiring import handlers, hook_programs  # type: ignore[import-not-found]  # noqa: E402
 
 
 def _breadcrumb_path(home: Path) -> Path:
@@ -346,12 +347,15 @@ def test_missing_prompt_key_is_noop(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_hook_is_registered_in_hooks_json():
-    """on-prompt-submit.py is wired under UserPromptSubmit in hooks/hooks.json and exists."""
-    hooks_json = json.loads((_PROJECT_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-    ups = hooks_json["hooks"]["UserPromptSubmit"]
-    commands = [h["command"] for entry in ups for h in entry["hooks"]]
-    assert any("on-prompt-submit.py" in c for c in commands), "prompt-submit hook not registered"
+def test_presence_is_noted_by_the_mod():
+    """The prompt handler of the mod notes the presence, and no program does it a second time (TRDD-WUIN2IGF)."""
+    assert "UserPromptSubmit" not in hook_programs()
+    [handler] = handlers("classic.UserPromptSubmit")
+    assert "turnsUserPromptSubmit($" in handler
+    turns = (_PROJECT_ROOT / "hooks" / "turns" / "register.ts").read_text(encoding="utf-8")
+    body = turns[turns.index("export async function turnsUserPromptSubmit(") :]
+    assert "guarded(presence($, at, prompt)" in body[: body.index("\n}\n")]
+    # The hook the mod was recorded from is still on disk.
     assert _HOOK.is_file()
 
 

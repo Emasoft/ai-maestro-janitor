@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""`task_oauth_recovery` — the durable half of 429 recovery (TRDD-6054NY8H).
+"""`task_oauth_recovery` — the account switch after a rate limit (TRDD-6054NY8H, TRDD-HYHUEHDK).
 
-The session hook spawns a DETACHED `rotator.py auto` with both streams on DEVNULL, so a
-child that never lands is invisible: nothing waits on it, nothing reads it, and the session
-that would have noticed is the one that just died of the rate limit. The daemon services the
-leftover request because it is a plain background process — not a Claude turn, so the 429
-cannot reach it, and still alive minutes later when the hook is long gone.
+The mod of a session that died of a 429 only writes a request. The daemon serves it because it is a
+plain background process — not a Claude turn, so the 429 cannot reach it, and still alive when the
+session is long gone.
 
 These pin the four decisions in that task, each of which is a way to get it wrong:
-grace (do not duplicate a healthy hook), opt-in (never act on a withdrawn consent),
+no wait (nobody else serves the request), opt-in (never act on a withdrawn consent),
 clear-on-failure (never thrash), and no-marker (cost nothing on the overwhelmingly common
 fire where no rate limit happened).
 """
@@ -50,27 +48,15 @@ def test_no_marker_costs_nothing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     assert calls == [], "no request marker → the task must be a pure stat and return"
 
 
-def test_within_grace_lets_the_hooks_own_child_finish(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("age_s", [0, 5, 119, 999])
+def test_a_request_is_served_at_the_next_beat_whatever_its_age(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, age_s: int
 ) -> None:
-    """A fresh request means the hook's detached child is probably still working.
-
-    Acting immediately would duplicate the healthy path on every single 429, which is the
-    reason for a grace window rather than servicing the marker the moment it appears.
-    """
-    daemon, marker, calls = _arm(tmp_path, monkeypatch, age_s=5, opt_in=True)
+    """The mod starts no rotator of its own, so waiting for one would only cost the session minutes (TRDD-HYHUEHDK)."""
+    daemon, marker, calls = _arm(tmp_path, monkeypatch, age_s=age_s, opt_in=True)
+    assert daemon._OAUTH_RECOVERY_GRACE_S == 0
     daemon.task_oauth_recovery()
-    assert calls == [], "inside the grace window the daemon must defer to the hook's child"
-    assert marker.exists(), "and must NOT consume the request it declined to service"
-
-
-def test_past_grace_services_the_abandoned_request(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """This is the whole point: the hook's child died, so the daemon finishes the job."""
-    daemon, marker, calls = _arm(tmp_path, monkeypatch, age_s=999, opt_in=True)
-    daemon.task_oauth_recovery()
-    assert len(calls) == 1, "past the grace window the daemon must run the rotator itself"
+    assert len(calls) == 1, "the daemon must run the rotator itself, at once"
     assert calls[0][-1] == "auto", f"must use the self-guarding verb, got {calls[0][-1]!r}"
     assert not marker.exists(), (
         "the request must be consumed even though run_subprocess returned None (timeout / no "

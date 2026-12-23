@@ -20,11 +20,13 @@ import importlib.util
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from mod_wiring import handlers, hook_programs  # type: ignore[import-not-found]
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 _POLL_SRC = _PROJECT_ROOT / "scripts" / "gh_issues_monitor" / "gh_notify_poll.py"
@@ -353,20 +355,16 @@ def test_hook_is_declared_in_the_plugin_not_in_user_settings() -> None:
     plugin that path is the EPHEMERAL versioned cache dir, so the hook would have died
     silently at the next janitor update when the version dir is GC'd.
 
-    As a plugin hook, `${CLAUDE_PLUGIN_ROOT}` is resolved at load time, so it always points
-    at the running version and uninstalling removes it."""
-    hooks = json.loads((_PROJECT_ROOT / "hooks" / "hooks.json").read_text())["hooks"]
-    entries = [
-        h
-        for entry in hooks["PostToolUse"]
-        if entry.get("matcher") == "Bash"
-        for h in entry.get("hooks", [])
-    ]
-    commands = [h.get("command", "") for h in entries]
-    assert any("gh_register_hook.py" in c for c in commands), commands
-    for c in commands:
-        if "gh_register_hook.py" in c:
-            assert "${CLAUDE_PLUGIN_ROOT}" in c, "a versioned absolute path would die on update"
+    The mod does it now (hooks/guards/gh-register.ts, TRDD-WUIN2IGF): it is part of the running
+    version, uninstalling removes it, and no program is started beside it, which would register
+    each thread a second time."""
+    assert "PostToolUse" not in hook_programs()
+    [handler] = handlers("classic.PostToolUse")
+    assert "guardsPostToolUse($" in handler
+    matcher = re.search(r"tool_name: /(.+)/ \}", handler)
+    assert matcher is not None and re.search(matcher.group(1), "Bash")
+    logic = (_PROJECT_ROOT / "hooks" / "guards" / "logic.ts").read_text(encoding="utf-8")
+    assert 'run("gh-register", () => registerThreads(io, call, response))' in logic
 
 
 def _args(poll_mod, *, baseline: bool = False):

@@ -5,10 +5,12 @@ exits **2**, and for a PreToolUse hook exit 2 is not "the command failed" — it
 BLOCKING code that DENIES the tool call. Any other non-zero exit is merely logged.
 
 A plugin update / `/reload-plugins --force` empties the ACTIVE version directory in place
-while refetching. In that window every command in hooks.json points at a path that no
-longer exists, so all six PreToolUse hooks exit 2 together and every Bash/Edit call in
-every live session is denied until the refetch lands (~15 min of a stalled session). The
+while refetching. In that window every command in hooks.json pointed at a path that no
+longer existed, so all six PreToolUse hooks exited 2 together and every Bash/Edit call in
+every live session was denied until the refetch landed (~15 min of a stalled session). The
 non-atomic refetch is upstream's; converting a transient absence into a lockout was ours.
+
+The mod replaced the hook programs (TRDD-WUIN2IGF); the wrapper stays until they are deleted.
 
 These tests run the REAL wrapper with a REAL shell — the whole behaviour under test is an
 exit code produced by a shell script, so there is nothing meaningful to mock.
@@ -24,12 +26,12 @@ from pathlib import Path
 
 import pytest
 from exe_path import exe
+from mod_wiring import hook_programs  # type: ignore[import-not-found]
 
 pytestmark = pytest.mark.real_subprocess("sh", "bash", "uv", "python3", "git")
 
 _ROOT = Path(__file__).resolve().parents[1]
 _WRAPPER = _ROOT / "hooks" / "hook-run.sh"
-_HOOKS_JSON = _ROOT / "hooks" / "hooks.json"
 
 # Exit 2 is the ONLY blocking code. The tests below are all really about "is it 2 or not".
 _BLOCKING = 2
@@ -74,13 +76,6 @@ def test_only_if_starts_the_script_only_when_the_payload_holds_the_text(tmp_path
     assert run("x", "--only-if") == 0, "a cut-short command line must not block"
 
 
-def test_no_guard_is_filtered() -> None:
-    """A guard judges every call; only a hook that acts after the fact may be skipped by its text."""
-    hooks = json.loads(_HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
-    filtered = {event for event, groups in hooks.items() for g in groups for h in g["hooks"] if "--only-if" in h["command"]}
-    assert filtered == {"PostToolUse"}
-
-
 def test_a_present_hook_that_denies_still_denies(tmp_path: Path) -> None:
     """THE SAFETY HALF. A blanket `|| exit 0` would have fixed the lockout by breaking
     every guard; pre-bash-safety and the publish lock depend on exit 2 surviving `exec`."""
@@ -123,21 +118,6 @@ def test_a_missing_WRAPPER_is_also_non_blocking(tmp_path: Path) -> None:
     assert rc == 127, f"expected POSIX command-not-found, got {rc}"
 
 
-def test_the_shipped_commands_carry_no_shell_operators() -> None:
-    """No `&&`, `||` or `;` in a hook command.
-
-    Two independent reasons, both measured: the publish security gate flags a shell compound
-    as CRITICAL command injection (29 findings, one per command, blocking the release), and a
-    compound is harder to reason about at exactly the moment — a half-present plugin dir —
-    when the exit code has to be exactly right.
-    """
-    cmds = [h["command"]
-            for entries in json.loads(_HOOKS_JSON.read_text(encoding="utf-8"))["hooks"].values()
-            for e in entries for h in e.get("hooks", [])]
-    bad = [c for c in cmds if any(op in c for op in ("&&", "||", ";"))]
-    assert not bad, f"hook commands must be a single invocation, got operators in: {bad}"
-
-
 def test_the_wrapper_ships_executable() -> None:
     """The direct-invocation form REQUIRES the exec bit — without it the shell reports
     'permission denied' (126), and while 126 is still non-blocking, every hook would silently
@@ -148,15 +128,11 @@ def test_the_wrapper_ships_executable() -> None:
     assert mode.startswith("100755"), f"hooks/hook-run.sh is not tracked as executable: {mode!r}"
 
 
-def test_every_hooks_json_command_goes_through_the_wrapper() -> None:
-    """A hook wired straight to `uv run` is a hole in exactly the window this closes, so the
-    invariant is checked over the shipped config rather than trusted to review."""
-    cmds = [h["command"]
-            for entries in json.loads(_HOOKS_JSON.read_text(encoding="utf-8"))["hooks"].values()
-            for e in entries for h in e.get("hooks", [])]
-    assert cmds, "hooks.json declares no commands — the config is not being read correctly"
-    unguarded = [c for c in cmds if not c.startswith("bash ") or "hooks/hook-run.sh " not in c]
-    assert not unguarded, f"these hook commands bypass the fail-open wrapper: {unguarded}"
+def test_no_hook_program_is_wired() -> None:
+    """The mod runs inside Claude Code, so a plugin folder that is emptied in the middle of an update can no longer
+    deny a tool call: no program is started from it (TRDD-WUIN2IGF). A program wired again needs this wrapper, no
+    `--only-if` before a guard, and no shell operator in its command: 29 of them once blocked a release as CRITICAL."""
+    assert hook_programs() == {}
 
 
 def test_the_wrapper_is_shipped_and_executable() -> None:

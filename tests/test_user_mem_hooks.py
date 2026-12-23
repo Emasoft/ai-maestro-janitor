@@ -36,6 +36,7 @@ _HOOK = _PROJECT_ROOT / "scripts" / "hooks" / "on-prompt-submit-user-mem.py"
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
 
 import user_mem_lib  # noqa: E402
+from mod_wiring import handlers, hook_programs  # type: ignore[import-not-found]  # noqa: E402
 
 # Fields the docs route INTO the agent's context window. The saved memory text
 # / search results must NEVER appear in any of these.
@@ -501,13 +502,13 @@ def test_malformed_stdin_is_noop(tmp_path):
 # --------------------------------------------------------------------------
 
 
-def test_hook_is_registered_in_hooks_json():
-    """The user-mem hook is wired under UserPromptSubmit in hooks/hooks.json and the script exists."""
-    hooks_json = json.loads((_PROJECT_ROOT / "hooks" / "hooks.json").read_text(encoding="utf-8"))
-    ups = hooks_json["hooks"]["UserPromptSubmit"]
-    commands = [h["command"] for entry in ups for h in entry["hooks"]]
-    assert any("on-prompt-submit-user-mem.py" in c for c in commands), "user-mem hook not registered"
-    # The referenced script actually exists on disk (no dangling hook).
+def test_a_private_command_is_answered_by_the_mod_and_stays_blocked_after_a_failure():
+    """One handler for a prompt, outside `contained`, whose .catch blocks a private text (TRDD-WUIN2IGF, decision 2)."""
+    assert "UserPromptSubmit" not in hook_programs()
+    [handler] = handlers("classic.UserPromptSubmit")
+    assert handler.startswith('on("classic.UserPromptSubmit", ($, e, next) => turnsUserPromptSubmit($, e, ')
+    assert ".catch(($, e, next) => turnsUserPromptSubmitFailed(e, next))" in handler
+    # The hook the mod was recorded from is still on disk.
     assert _HOOK.is_file()
 
 
