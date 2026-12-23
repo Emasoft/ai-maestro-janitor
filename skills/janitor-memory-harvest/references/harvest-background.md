@@ -23,7 +23,8 @@ idempotent.
 ## CREATE-a-new-page discipline (moved from the SKILL body, step 2)
 
 When no existing wiki page covers the subject, CREATE `<name>.md` at the scope root per the
-`/janitor-memory-write` discipline:
+`/janitor-memory-write` discipline. When `<name>.md` is the raw note itself, use another slug
+and never write over the note (janitor#403):
 
 - **One subject per page; same-theme memories share ONE page.**
 - **NAME = the broad TOPIC, never the buffer note's description (TRDD-NM4TPCQ9).** Harvest is
@@ -49,3 +50,26 @@ harness's content plus the janitor's one bridge line to the wiki overview. So on
 the CURRENT corpus the discriminator finds ZERO raw buffer notes and harvest is a
 clean no-op. It ACTIVATES the moment the harness next writes a minimal-frontmatter
 note. No bulk move is needed.
+
+## Moved from the SKILL body (token cap)
+
+### EXIT / idempotency / bounds
+
+- **SUCCESS** = every un-mirrored buffer note mirrored into a `wikimem/` page AND its watermark
+  stamped; the buffer (MEMORY.md + raw notes) untouched. Report `[janitor-memory] mirrored
+  <N> buffer memory(ies) → wiki (buffer intact)`.
+- **Idempotent + daily** — a scope whose buffer notes are all already mirrored (the watermark
+  covers them) is a no-op; off by default (opt-in via `harvest_per_day`; `0` disables). The
+  chore is PERMANENT — it mirrors whatever new memories the harness adds, forever.
+- **Bounded** — one scope per pass; honors the kill-switch + `harvest_per_day=0`.
+- **Never destructive, never touches the buffer** — only creates/updates `wikimem/` pages and
+  stamps the watermark. A crash mid-pass is safe: the buffer remains, the watermark records
+  only proven-mirrored notes, and the next daily run mirrors whatever is still un-mirrored.
+
+
+### Scope of this skill
+
+ONLY mirrors RAW harness-buffer memories (a top-level `<scope>/*.md` with minimal frontmatter)
+into the curated `memory/wikimem/`, idempotently, in ONE scope per pass. NEVER stubs, trims, or
+modifies `MEMORY.md` or any buffer note (they are harness-owned). Does NOT split/merge/repair
+existing wiki pages (those are the other passes); never deletes a memory.

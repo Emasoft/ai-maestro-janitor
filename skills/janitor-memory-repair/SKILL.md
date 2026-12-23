@@ -17,19 +17,16 @@ distinction: [repair-background § Execution context and what this is](reference
    — the verifier proves it; you never reword or drop content during a repair.
 2. **Never edit a live page by hand — memgrep verbs are the only writers** (TRDD-XI10BA5D).
    A whole-page structural fix is applied with `memgrep replace-mem-topic --page P
-   --content-file F [--base-sha256 H]`: the caller's bytes ARE the complete page
-   (frontmatter included), and the verb's shared write gate lints + validates the result —
-   refusing, naming every violation, and writing nothing on a lossy fix (CAS via
-   `--base-sha256` guards a page that changed since you read it; a refusal on a
-   changed page is a re-read, recompute, retry — never a force). The two verb-covered
+   --content-file F [--base-sha256 H]`: the caller's bytes ARE the complete page; the shared
+   write gate refuses a lossy fix and writes nothing (refusals and `--base-sha256`: EXECUTE
+   below). The two verb-covered
    in-place fixes (the one-sided link via `reference-mem-topic`, the atom `desc:` via
    `update-mem-atom`) run live, on the page directly, BEFORE the whole-page replace
    (see [PRE-REPLACE verb
    fixes](references/pre-transaction-verb-fixes.md#pre-replace-verb-fixes-run-first-live-per-candidate-page)
    — MANDATORY read below). The `lint --apply-fixes` Safe-fixer pass (the checklist's
    Pass 1) is the one OTHER sanctioned writer: it writes through the same shared write
-   gate, on the claimed candidate pages only. Every other fix still goes through the
-   whole-page replace; nothing edits the live page outside a memgrep verb. If a stale
+   gate, on the claimed candidate pages only; every other fix is the whole-page replace. If a
    memgrep on PATH does not know `replace-mem-topic`, ABSTAIN and report the gap — never
    fall back to Edit/Write.
 3. **Single page, in place.** One write at the page's own path, ZERO deletes —
@@ -113,6 +110,8 @@ Pass 2 below (superseded atoms: repair-background §
 - **Nested `metadata.ocd`/`metadata.lmd`** (move to top level, value verbatim) → [repair-background § Pass 2 — nested ocd/lmd fix](references/repair-background.md#pass-2--nested-ocdlmd-fix).
 - **Answer-shaped `description`** → rewrite as the QUESTION/symptom a future
   search will use, losing no recall phrase (repair-background § Description trims keep recall).
+- **`atom-after-footer`** → MOVE the marker + body, unchanged, above the first footer
+  heading; keep a bare `- [[target]]` bullet there. NEVER delete a heading or `[[link]]`.
 - **A page's OWN one-sided link** → a PRE-REPLACE fix, live before the whole-page
   write — MANDATORY read
   [references/pre-transaction-verb-fixes.md](references/pre-transaction-verb-fixes.md)
@@ -212,12 +211,12 @@ only work was a pre-transaction verb fix (no whole-page replace run) still print
 Output line, writes a report, and closes the claim exactly like any other pass.
 
 ```bash
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete --state-dir "$STATE_DIR"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" --claim-id "<CLAIM_ID>" "$REPORT_FILE"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR"
 ```
 
-If `complete` exits 2 saying more than one claim is in flight, re-run it adding `--chore repair
---scope <the scope your claim step printed>`.
+`<CLAIM_ID>` = your claim step's `CLAIM_ID=<id>`; without it both refuse. Never close
+another pass's claim.
 
 ## Resources
 

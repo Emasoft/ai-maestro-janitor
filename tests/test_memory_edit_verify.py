@@ -20,6 +20,9 @@ sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
 
 import memory_edit_verify as v  # noqa: E402
 
+sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))
+import memory_md_redirect_cli as redirect_cli  # noqa: E402
+
 
 def _note(*, name="x", ocd="2026-06-01", lmd="2026-06-01", tier="component",
           typ="project", body="A fact.", lessons="") -> str:
@@ -704,6 +707,36 @@ def test_mirror_preservation_ok_for_empty_buffer():
     """No raw buffer notes at all → trivially mirrored (the dormant-corpus case)."""
     ok, missing = v.mirror_preservation_ok([], "anything")
     assert ok and missing == []
+
+
+def test_mirror_preservation_ok_when_the_mirror_wraps_the_paragraph():
+    """janitor#403: a curated page wraps a long buffer paragraph; wrapping is not loss."""
+    buffer = [("rotator.md", "The OAuth rotator retries three times then fails after a long backoff window.")]
+    wiki = "## Rotator\nThe OAuth rotator retries three times\nthen fails after a long\nbackoff window.\n"
+    ok, missing = v.mirror_preservation_ok(buffer, wiki)
+    assert ok and missing == []
+
+
+def test_memory_md_redirect_cli_rewrites_only_the_target(tmp_path):
+    """janitor#386: the redirect a memgrep verb refuses; title, hook and CRLF stay byte-for-byte."""
+    index = tmp_path / "MEMORY.md"
+    index.write_bytes(b"- [Old title](retired.md) \xe2\x80\x94 hook\r\n- [Other](other.md) \xe2\x80\x94 h\r\n")
+    (tmp_path / "survivor.md").write_text("x\n", encoding="utf-8")
+
+    rc = redirect_cli.main(["--root", str(tmp_path), "--retired", "retired", "--survivor", "survivor"])
+
+    assert rc == 0
+    assert index.read_bytes() == b"- [Old title](survivor.md) \xe2\x80\x94 hook\r\n- [Other](other.md) \xe2\x80\x94 h\r\n"
+
+
+def test_memory_md_redirect_cli_refuses_a_missing_survivor(tmp_path):
+    index = tmp_path / "MEMORY.md"
+    index.write_text("- [Old](retired.md)\n", encoding="utf-8")
+
+    rc = redirect_cli.main(["--root", str(tmp_path), "--retired", "retired", "--survivor", "gone"])
+
+    assert rc == 2
+    assert index.read_text(encoding="utf-8") == "- [Old](retired.md)\n"
 
 
 def test_mirror_preservation_ignores_frontmatter_and_lessons():

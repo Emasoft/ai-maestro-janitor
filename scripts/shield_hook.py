@@ -10,7 +10,9 @@
 The hook runs the janitor commit-time secret engine, scripts/lib/staged_secret_scan.py, on the index (its report and exit code
 are the hook's: the HEAD baseline, the index-read `.janitor-secret-allow` list, and `--print-allow-entries` to write an entry
 all live there, and nowhere else), then UBS on the staged code files. Nothing printed holds a secret value.
-UBS is bounded by a 900 s timeout; the plugin option precommit_ubs_mode (env CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE) is `block`
+UBS is bounded by a 900 s timeout, changed with `git config janitor.precommitUbsTimeout <seconds>` (60 to 3600; any other value
+refuses); it is a git config key because a plugin option never reaches a commit made outside Claude Code. UBS reads files with a
+known extension and extensionless sh/bash scripts. The plugin option precommit_ubs_mode (env CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE) is `block`
 (default: a critical finding refuses the commit) or `advisory` (a critical finding is printed, the commit goes through; a UBS
 error, a timeout or a missing ubs still refuse). In a linked worktree UBS is skipped with a printed line (shared module cache).
 
@@ -32,8 +34,10 @@ JANITOR_SHIELD_PATH_PREFIX replaces that default list (an empty value means no p
 from __future__ import annotations
 
 import argparse
+import contextlib
 import fcntl
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -56,7 +60,6 @@ from precommit_wiring import (  # noqa: E402
     GATE_MANAGED,
     GATE_REPO_OWNED,
     HOOK,
-    LAUNCHER,
     MARKER,
     PATH_PREFIX,
     PATH_PREFIX_ENV,
@@ -88,6 +91,13 @@ UBS_UNSET_ENV = ("UBS_REPO_RAW_BASE", "UBS_AST_GREP_BASE_URL", "UBS_TOON_BASE_UR
 # Plugin option precommit_ubs_mode (plugin.json userConfig): "block" refuses a commit on a UBS critical finding, "advisory" prints it and lets the commit go.
 UBS_MODE_ENV = "CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE"
 UBS_MODES = ("block", "advisory")
+KILL_WAIT_S = 10  # how long to wait for the output pipe after the UBS processes were killed
+# Git config key for the UBS timeout, with its bounds: a value outside them refuses the commit (see _ubs_timeout_s).
+UBS_TIMEOUT_KEY = "janitor.precommitUbsTimeout"
+UBS_TIMEOUT_MIN_S = 60
+UBS_TIMEOUT_MAX_S = 3600
+# A first line that runs sh or bash, directly or through env: such a file is shell code even with no extension (janitor#432).
+SHELL_SHEBANG = re.compile(rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:(?:-\S+|[A-Za-z_]\w*=\S*)[ \t]+)*(?:\S*/)?)?(?:ba)?sh(?!\S)")
 
 
 class HookError(Exception):
@@ -276,7 +286,7 @@ def cmd_ensure(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
             # shield after a check that never fails, which is exactly the unreachable-scanner case this classification exists for.
             print(f"tracked: {target}")
             print(f"  review {target / HOOK} by hand: the shield runs only when the hook reaches its last command on a successful path.")
-            print(f"  the managed hook text and the expected {LAUNCHER} launcher are printed by `status` (gate-state=unverified here).")
+            print("  `status` reports the gate state (gate-state=unverified here).")
             return 3
         print(_write_hook(target, stub, plugin_root, pin))
         return 0
@@ -390,6 +400,107 @@ def _toplevel(repo: Path) -> Path:
         raise HookError(f"{repo} is not inside a git repository: {done.stderr.strip()}")
     return Path(done.stdout.strip())
 
+def _ubs_timeout_s(repo: Path) -> int:
+    """The UBS timeout in seconds: git config janitor.precommitUbsTimeout, else UBS_TIMEOUT_S.
+
+    WHY a git config key and not a plugin option (janitor#405): git starts this hook, so it sees only what the committing
+    process inherited; a plugin option never reaches a commit made from a plain terminal, a GUI client or cron.
+    WHY refuse and never fall back: a typo must not silently become the default, 0 s or an endless hang.
+    """
+    done = _git(repo, "config", "--get", UBS_TIMEOUT_KEY)
+    if done.returncode == 1:  # the key is not set
+        return UBS_TIMEOUT_S
+    value = done.stdout.strip()
+    if done.returncode == 0 and value.isascii() and value.isdigit() and UBS_TIMEOUT_MIN_S <= int(value) <= UBS_TIMEOUT_MAX_S:
+        return int(value)
+    raise HookError(
+        f"commit REFUSED, git config {UBS_TIMEOUT_KEY}={value!r} is not a whole number of seconds from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}.\n"
+        f"  then proceed: fix or remove it (git config --unset {UBS_TIMEOUT_KEY}) and run the same `git commit` again."
+    )
+
+
+def _is_ubs_code(file: Path) -> bool:
+    """True when UBS should scan this file: a known extension, or no extension and a sh/bash shebang (janitor#432)."""
+    if not file.is_file():
+        return False
+    if file.suffix:
+        return file.suffix.lower() in UBS_EXTENSIONS
+    try:
+        with file.open("rb") as handle:
+            first_line = handle.readline(256)
+    except OSError as exc:
+        # WHY refuse: a file that cannot be read cannot be ruled out as code, and skipping it would be a hole in the gate.
+        raise HookError(f"commit REFUSED, {file} is staged but cannot be read ({type(exc).__name__}).\n  then proceed: make it readable and run the same `git commit` again.") from None
+    return SHELL_SHEBANG.match(first_line) is not None
+
+
+def _kill_tree(proc: subprocess.Popen[str]) -> None:
+    """SIGKILL proc, its process group and every descendant of it (janitor#412).
+
+    WHY descendants and not the group alone: UBS runs its modules under `timeout`, which moves them to a process group of
+    their own, so killpg left them running. WHY the snapshot comes first: once a parent dies its children are re-parented
+    to pid 1 and can no longer be traced back to this run.
+    """
+    try:
+        table = subprocess.run([exe("ps"), "-A", "-o", "pid=,ppid="], capture_output=True, text=True, errors="replace", timeout=GIT_TIMEOUT_S, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        table = ""
+        sys.stderr.write("janitor shield pre-commit: the processes could not be listed, so a UBS child may still be running.\n")
+    children: dict[int, list[int]] = {}
+    for row in table.splitlines():
+        child_field, parent_field = row.split()
+        children.setdefault(int(parent_field), []).append(int(child_field))
+    descendants: list[int] = []
+    todo = [proc.pid]
+    while todo:
+        found = children.get(todo.pop(), [])
+        descendants += found
+        todo += found
+    # WHY parents first: every pid is already listed, and a parent that outlives its child could start the next UBS module.
+    # The group comes first of all, for members started after the listing; `descendants` holds each parent before its children.
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.killpg(proc.pid, signal.SIGKILL)
+    for pid in descendants:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def _name_the_hook(repo: Path) -> None:
+    """On a refusal, say which hook file refused and in which repository.
+
+    WHY (janitor#395): a global core.hooksPath runs this gate in repositories that never asked for it, such as a test
+    fixture in a temp folder, and the refusal must point at the file that did it.
+    """
+    try:
+        hook = hooks_dir(repo) / HOOK
+    except (HookError, OSError, subprocess.SubprocessError):
+        return  # the refusal itself is already printed; this line is only a pointer
+    sys.stderr.write(f"janitor shield pre-commit: refused by the hook {hook} in repository {repo}\n")
+
+
+def _hook_notes(repo: Path) -> None:
+    """After a successful install or ensure, warn about where the hook landed. Warnings only: never changes the outcome."""
+    try:
+        target = hooks_dir(repo)
+        hook = target / HOOK
+        scope = _git(repo, "config", "--show-scope", "--get", "core.hooksPath").stdout.partition("\t")[0]
+        if scope in ("global", "system"):
+            # WHY (janitor#395): the installer never said that one global hooks folder arms the gate in every repository.
+            sys.stderr.write(
+                f"note: the hooks folder {target} comes from the {scope} core.hooksPath, so this gate also runs in every repository that sets "
+                "none of its own, throwaway test repositories included. Isolate one with: git config core.hooksPath .git/hooks\n"
+            )
+        top = _repo_top(repo).resolve()
+        common = Path(_git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip()).resolve()
+        real = hook.resolve()
+        # WHY check-ignore must answer exactly 1 (not ignored): the hook text bakes in an absolute home path, so a `git add` of this
+        # folder would publish the user name and break every other clone (janitor#394, #411).
+        if _is_ours(hook) and real.is_relative_to(top) and not real.is_relative_to(common) and not _tracked(target) and _git(repo, "check-ignore", "-q", str(real)).returncode == 1:
+            sys.stderr.write(f"warning: {hook} is inside the work tree and holds an absolute path under your home folder: do not commit it (add it to .git/info/exclude).\n")
+    except (HookError, OSError, subprocess.SubprocessError):
+        # WHY swallowed: the install already succeeded; a failed advisory question must not turn it into a failure.
+        sys.stderr.write("note: the hooks folder could not be checked for where it lies; the install itself succeeded.\n")
+
 def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
     """Run UBS on the staged code files; 0 pass, 1 blocked (critical finding, UBS error, timeout, or ubs missing)."""
     # WHY the WORKING-TREE copy of each staged path: UBS must run from the real checkout (its module cache is shared per machine,
@@ -399,7 +510,9 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
     mode = os.environ.get(UBS_MODE_ENV) or "block"
     if mode not in UBS_MODES:
         raise HookError(f"commit REFUSED, {UBS_MODE_ENV}={mode!r} is not one of {UBS_MODES}.\n  then proceed: set the plugin option precommit_ubs_mode to block or advisory and run the same `git commit` again.")
-    files = sorted(path for _, path in items if Path(path).suffix.lower() in UBS_EXTENSIONS and (repo / path).is_file())
+    # WHY read here, before the file list: a bad value must refuse whatever is staged, like a bad mode above.
+    timeout_s = _ubs_timeout_s(repo)
+    files = sorted(path for _, path in items if _is_ubs_code(repo / path))
     if not files:
         return 0
     if _is_linked_worktree(repo):
@@ -421,11 +534,19 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
         [ubs, "--files", ",".join(files), "--format=text"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True
     )
     try:
-        output, _ = proc.communicate(timeout=UBS_TIMEOUT_S)
+        output, _ = proc.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
-        sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, UBS did not finish in {UBS_TIMEOUT_S}s; a gate that cannot scan blocks.\n  then proceed: run the same `git commit` again.\n")
+        _kill_tree(proc)
+        try:
+            # WHY bounded: a process that escaped the kill (its parent had already exited) may still hold the pipe open.
+            proc.communicate(timeout=KILL_WAIT_S)
+        except subprocess.TimeoutExpired:
+            sys.stderr.write("janitor shield pre-commit: a UBS child process survived the kill and may still be running.\n")
+        sys.stderr.write(
+            f"janitor shield pre-commit: commit REFUSED, UBS did not finish in {timeout_s}s on: {', '.join(files)}; a gate that cannot scan blocks.\n"
+            f"  then proceed: run the same `git commit` again, or set the limit: git config {UBS_TIMEOUT_KEY} <seconds> "
+            f"(now {timeout_s}, from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}).\n"
+        )
         return 1
     # exit 0 pass; 3 = nothing analysable (not a pass of any file, but nothing to refuse either); 1 critical; 2 error or partial run.
     if proc.returncode == 1 and mode == "advisory":
@@ -449,14 +570,18 @@ def cmd_scan_staged(plugin_root: Path) -> int:
     # WHY no inert test (no kill-switch, no DATA-dir check): owner order, the installed gate keeps working whatever the state of the
     # janitor. staged_secret_scan.main() goes inert with exit 0 on either, which is why this calls the engine's scan function instead.
     # WHY before looking at what is staged: a host without bun, or a plugin folder without the scanner, must learn it on the first commit, not on the first commit that has content.
-    _require_scanner(plugin_root)
-    items = _staged(repo)
-    if not items:
-        return 0
-    code = _secret_scan(repo)
-    if code != 0:
+    refused = True  # stays True when a step raises: every exception refuses, so the hook is named for it too
+    try:
+        _require_scanner(plugin_root)
+        items = _staged(repo)
+        code = _secret_scan(repo) if items else 0
+        if code == 0 and items:
+            code = _ubs_scan(repo, items)
+        refused = code != 0
         return code
-    return _ubs_scan(repo, items)
+    finally:
+        if refused:
+            _name_the_hook(repo)
 
 
 def main() -> int:
@@ -471,11 +596,13 @@ def main() -> int:
     data_dir = Path(args.data_dir) if args.data_dir else resolve_data_dir()
     plugin_root = Path(args.plugin_root) if args.plugin_root else _HERE.parent
     try:
-        if args.command == "install":
+        if args.command in ("install", "ensure"):
             # An explicit --plugin-root pins the hook to that folder (a plugin update then needs a reinstall); the default does not.
-            return cmd_install(repo, data_dir, plugin_root, pin=bool(args.plugin_root))
-        if args.command == "ensure":
-            return cmd_ensure(repo, data_dir, plugin_root, pin=bool(args.plugin_root))
+            run = cmd_install if args.command == "install" else cmd_ensure
+            code = run(repo, data_dir, plugin_root, pin=bool(args.plugin_root))
+            if code == 0:
+                _hook_notes(repo)
+            return code
         if args.command == "uninstall":
             return cmd_uninstall(repo)
         if args.command == "status":

@@ -81,7 +81,7 @@ Then drop every candidate already mirrored, via the watermark:
 ```bash
 uv run --quiet - <<PY
 import sys; sys.path.insert(0, "$JANITOR_ROOT/scripts/lib")
-import memory_scopes as msc, memory_settings as ms, pathlib
+import memory_scopes as msc, memory_settings as ms, memory_content_precheck as mcp, pathlib
 scope, root = "$SCOPE", pathlib.Path("$MEMDIR")   # claimed scope/root — never hand-picked
 todo = []
 for p in sorted(root.glob("*.md")):
@@ -89,6 +89,8 @@ for p in sorted(root.glob("*.md")):
         continue
     text = p.read_text(encoding="utf-8")
     if msc.is_curated_wiki_page(text):          # already curated → not a buffer note
+        continue
+    if mcp.is_merge_tombstone(text):            # merged-away pointer, nothing to mirror (janitor#450)
         continue
     if ms.harvest_note_is_mirrored(scope, str(root), p.name, text):  # unchanged & mirrored
         continue
@@ -121,6 +123,10 @@ memgrep recall "<the note's subject, in the user's words>" "$MEMDIR"
   (one subject per page, NAME the broad topic never the note's description, complete
   frontmatter, tier, bidirectional links, scope routing). Full checklist:
   [harvest-background § CREATE-a-new-page discipline](references/harvest-background.md#create-a-new-page-discipline-moved-from-the-skill-body-step-2).
+  **When `<name>.md` is the raw note itself** (the flat layout puts note and page in one folder;
+  `new-mem-topic` answers `already exists`), CREATE under ANOTHER slug: the broad topic, or
+  `<name>-topic`. NEVER write over a raw note (no `replace-mem-topic`/`update-mem-topic` on it),
+  even when `memgrep recall` returns it as the match: it is not a wiki page (janitor#403).
 
   How to land the edit (memgrep is the ONLY wikimem page writer — TRDD-XI10BA5D; the
   agent's Write tool never touches a wikimem page):
@@ -163,7 +169,7 @@ Prove every un-mirrored buffer note's content now lives in the wiki, with the fo
 ```bash
 uv run --quiet - <<PY
 import sys; sys.path.insert(0, "$JANITOR_ROOT/scripts/lib")
-import memory_edit_verify as v, memory_scopes as msc, pathlib
+import memory_edit_verify as v, memory_scopes as msc, memory_content_precheck as mcp, pathlib
 root = pathlib.Path("$MEMDIR")
 # the buffer notes this pass set out to mirror (recompute the same candidate list)
 buffer_notes = []
@@ -174,7 +180,7 @@ for p in sorted(root.glob("*.md")):
     t = p.read_text(encoding="utf-8")
     if msc.is_curated_wiki_page(t):
         wiki_pages.append(t)
-    else:
+    elif not mcp.is_merge_tombstone(t):   # a tombstone holds no facts to mirror (janitor#450)
         buffer_notes.append((p.name, t))
 # Also include any legacy pages in the wikimem/ subfolder (USER scope has 3 real
 # pages there from before new-mem-topic wrote to the scope root — janitor#349).
@@ -217,16 +223,9 @@ sync). The buffer is never modified by this step.
 
 ## EXIT / idempotency / bounds
 
-- **SUCCESS** = every un-mirrored buffer note mirrored into a `wikimem/` page AND its watermark
-  stamped; the buffer (MEMORY.md + raw notes) untouched. Report `[janitor-memory] mirrored
-  <N> buffer memory(ies) → wiki (buffer intact)`.
-- **Idempotent + daily** — a scope whose buffer notes are all already mirrored (the watermark
-  covers them) is a no-op; off by default (opt-in via `harvest_per_day`; `0` disables). The
-  chore is PERMANENT — it mirrors whatever new memories the harness adds, forever.
-- **Bounded** — one scope per pass; honors the kill-switch + `harvest_per_day=0`.
-- **Never destructive, never touches the buffer** — only creates/updates `wikimem/` pages and
-  stamps the watermark. A crash mid-pass is safe: the buffer remains, the watermark records
-  only proven-mirrored notes, and the next daily run mirrors whatever is still un-mirrored.
+Success, idempotency, bounds and what harvest must never touch:
+[harvest-background § Moved from the SKILL body](references/harvest-background.md#moved-from-the-skill-body-token-cap).
+Never stub, trim or modify the buffer; one scope per pass; never delete a memory.
 
 ## Security — forged-marker defense + untrusted buffer content
 
@@ -253,13 +252,6 @@ and NEVER modifies the harness buffer):
   watermark left UNSTAMPED (retry next run), buffer untouched, `harvest abstained: <reasons>`
   surfaced. STOP.
 
-## Scope of this skill
-
-ONLY mirrors RAW harness-buffer memories (a top-level `<scope>/*.md` with minimal frontmatter)
-into the curated `memory/wikimem/`, idempotently, in ONE scope per pass. NEVER stubs, trims, or
-modifies `MEMORY.md` or any buffer note (they are harness-owned). Does NOT split/merge/repair
-existing wiki pages (those are the other passes); never deletes a memory.
-
 ## Close the claim (MANDATORY — a pass that returns without this leaves an orphaned claim)
 
 Report ends `<!-- janitor-outcome: mutation|noop -->`. `set-report` runs in the SAME Bash call
@@ -267,12 +259,12 @@ that just wrote `$REPORT_FILE`; `complete` runs right after. Details:
 [close-claim.md](references/close-claim.md).
 
 ```bash
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete --state-dir "$STATE_DIR"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" --claim-id "<CLAIM_ID>" "$REPORT_FILE"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR"
 ```
 
-If `complete` exits 2 saying more than one claim is in flight, re-run it adding `--chore harvest
---scope <the scope your claim step printed>`.
+`<CLAIM_ID>` = your claim step's `CLAIM_ID=<id>`; without it both refuse. Never close
+another pass's claim.
 
 ## Resources
 

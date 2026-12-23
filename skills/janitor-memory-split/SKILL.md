@@ -230,12 +230,12 @@ that just wrote `$REPORT_FILE`; `complete` runs right after. Details:
 [close-claim.md](references/close-claim.md).
 
 ```bash
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete --state-dir "$STATE_DIR"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" --claim-id "<CLAIM_ID>" "$REPORT_FILE"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR"
 ```
 
-If `complete` exits 2 saying more than one claim is in flight, re-run it adding `--chore split
---scope <the scope your claim step printed>`.
+`<CLAIM_ID>` = your claim step's `CLAIM_ID=<id>`; without it both refuse. Never close
+another pass's claim.
 
 ## Hard invariants (every SPLIT pass enforces)
 
