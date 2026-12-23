@@ -4,7 +4,7 @@ title: Migrate most janitor functionality to Claude Code mods
 column: dev
 status: tasked
 created: 2026-11-17T23:11:16+0100
-updated: 2026-12-23T11:21:46+0100
+updated: 2026-12-23T18:12:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -60,3 +60,4 @@ What stays outside a mod, with the reason: the daemon and what it runs (global, 
 Order: tool calls first, because they are 96 percent of the process starts.
 Correction, same day: the count of 164,000 is an estimate. It multiplies the tool calls, prompts and turn ends found in the transcripts by the hooks of release 3.13.3, as if every session ran that release, and leaves out session and subagent hooks. The 21 hook entries are backed by 27 Python scripts, because one entry runs seven guards.
 Open point: the 79 heartbeat detectors stay Python scripts that the daemon starts. Each one is to be checked: what looks only at the session or at a few project files can move into the mod, what scans the machine, the network or a whole project stays with the daemon.
+State 2026-12-23 18:15: all three hook groups are built and committed on feat/mods-migration, none is wired in. Next: (1) a fresh builder closes the open guard points (TRDD-A42NUWKO), (2) the daemon parts of TRDD-B5EPNXD9 and TRDD-HYHUEHDK in Python, (3) wire the three groups into hooks/janitor-mods.ts, remove the hooks.json entries, the Python hooks and their tests, (4) the heartbeat (TRDD-OM29HYP7), (5) the skills (TRDD-V69O716G).

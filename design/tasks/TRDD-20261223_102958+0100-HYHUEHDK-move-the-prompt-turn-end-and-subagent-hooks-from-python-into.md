@@ -4,7 +4,7 @@ title: Move the prompt, turn end and subagent hooks from Python into the janitor
 column: dev
 status: tasked
 created: 2026-12-23T10:29:58+0100
-updated: 2026-12-23T10:32:30+0100
+updated: 2026-12-23T18:12:45+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -59,3 +59,12 @@ Goal: a prompt, a turn end and a subagent start no janitor process. Measured 202
 ## Approval log
 
 - 2026-12-23T10:29:58+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Result 2026-12-23
+
+The prompt, turn end and subagent group is built on branch feat/mods-migration in hooks/turns/: 248 of 248 recorded cases match, 280 tests pass, not wired in. Report: reports/mods-forge-agent/20261223_173741+0100-turns-mod.md.
+Decision: the turn-end commit goes to the daemon. The mod checks and writes a request file, the daemon commits. Until that exists the mod starts the Python worker only when there is something to commit (15 of 49 recorded cases).
+Decision: set `_OAUTH_RECOVERY_GRACE_S` in scripts/daemon.py from 120 to 0 in the change that wires the mod, because the child it waits for no longer exists.
+Open: a failed turn in a session that ends at once (`claude -p`) left only `rate-limited.flag`, seen once. The daemon must treat a flag without its `since` file as a new failure. Open too: a mod cannot take `pending-agents.lock`, so one update can be lost.
+Wiring: the prompt handler must not run inside `contained()`, or a private text reaches Claude after a throw; use the `.catch` named in the report.
+Better than today: the private memory commands no longer leave their text in the transcript, and the form with the plugin name in front is blocked too.
