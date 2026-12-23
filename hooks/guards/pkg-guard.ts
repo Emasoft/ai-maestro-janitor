@@ -1,4 +1,4 @@
-import { isSoundYaml, readJson, readNpmrc, readToml, readYaml, Unreadable, type Value, type Values } from "./config-text"
+import { isSoundYaml, mayName, readJson, readNpmrc, readToml, readYaml, Unreadable, type Value, type Values } from "./config-text"
 import { field, type Answer, type Call, type Io } from "./io"
 import { basename, count, cut, isNotNo, normalise, path, repr, rx, strip } from "./py"
 
@@ -96,7 +96,7 @@ function heldYaml(text: string, safest: Values): Values {
   } catch (err) {
     if (!(err instanceof Unreadable)) throw err
   }
-  for (const [key, value] of safest) if (!followed && !values.has(key) && (text.includes(key) || text.includes("\\"))) values.set(key, value)
+  for (const [key, value] of safest) if (!followed && !values.has(key) && mayName(text, [key])) values.set(key, value)
   return values
 }
 

@@ -29,8 +29,7 @@ const SOURCES = [
 ]
 
 const SINKS = [
-  // The option may stand after a space or a quote. At a word boundary alone, as the Python guard has it, it is seen only inside a word.
-  rx(String.raw`\bcurl\b[^\n]*?(?:\b|(?<![^\s"']))(?:-X["']?\s+["']?(?:POST|PUT)|--data|--upload-file|-[dFT]["']?\s)`),
+  rx(String.raw`\bcurl\b[^\n]*?\b(?:-X\s+POST|-X\s+PUT|--data|--data-binary|-d\s|-F\s|-T\s|--upload-file)`),
   rx(String.raw`\bwget\b[^\n]*?--post-(?:data|file)\b`),
   rx(String.raw`\b(?:curl|http|httpie|wget|axios|fetch)\b[^\n]*?\bhttps?://`),
   rx(String.raw`\b(?:nc|netcat|ncat|socat)\b\s+\S`),
@@ -84,12 +83,29 @@ const HOST_USER = rx(String.raw`^\s*user:\s*(\S+)\s*$`, "m")
 const any = (patterns: readonly RegExp[], text: string): boolean => patterns.some(p => p.test(text))
 
 export function exfilChain(command: string): string | null {
-  const parts = normalise(command).split(SEPARATOR)
+  const text = normalise(command)
+  const parts = text.split(SEPARATOR)
   if (parts.length < 2) return null
   const source = parts.find(part => part !== "" && any(SOURCES, part))
   const sink = parts.find(part => part !== "" && any(SINKS, part))
-  if (source === undefined || sink === undefined) return null
-  return `compositional exfil chain — sensitive source (\`${cut(source, 80)}\`) piped/chained into a network sink (\`${cut(sink, 80)}\`). Either piece is fine alone; the combination is the attack.`
+  const [from, to] = source !== undefined && sink !== undefined ? [source, sink] : uploadedSecret(text) ?? []
+  if (from === undefined || to === undefined) return null
+  return `compositional exfil chain — sensitive source (\`${cut(from, 80)}\`) piped/chained into a network sink (\`${cut(to, 80)}\`). Either piece is fine alone; the combination is the attack.`
+}
+
+// The first of SINKS has a word boundary before the dash, so it sees an option only inside a word. Here it stands after a
+// space or a quote. No address is asked for, so this is narrower: the secret must flow into curl from another part of its own pipeline.
+const UPLOAD = rx(String.raw`\bcurl\b[^\n]*?(?<![^\s"'])(?:-X["']?\s+["']?(?:POST|PUT)|--data|--upload-file|-[dFT]["']?\s)`)
+const COMMAND_END = rx(String.raw`;|&&|\|\|`)
+
+function uploadedSecret(text: string): [string, string] | undefined {
+  for (const pipeline of text.split(COMMAND_END)) {
+    const parts = pipeline.split(SEPARATOR)
+    const to = parts.findIndex(part => UPLOAD.test(part))
+    const from = parts.findIndex((part, n) => n !== to && any(SOURCES, part))
+    if (to !== -1 && from !== -1) return [parts[from]!, parts[to]!]
+  }
+  return undefined
 }
 
 export function protectedWrite(command: string): string | null {

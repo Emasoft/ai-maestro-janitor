@@ -61,6 +61,9 @@ function scalar(raw: string): Value {
   return plain(bare)
 }
 
+/** Does this text name one of the keys, or have a quoted key with an escape in it, which can spell any name? */
+export const mayName = (text: string, keys: readonly string[]): boolean => keys.some(key => text.includes(key)) || /"[^"\n]*\\[^"\n]*"[ \t]*:/.test(text)
+
 /**
  * Those of `keys` that stand at the top of a YAML file. A row that is no key at that depth is passed over, and `followed` is
  * false then: the row may belong to a text over several lines, or the file is broken or no mapping.
@@ -68,8 +71,7 @@ function scalar(raw: string): Value {
 export function readYaml(text: string, keys: readonly string[]): { values: Map<string, Value>; followed: boolean } {
   const out = new Map<string, Value>()
   let followed = true
-  // An escape inside a quoted key can spell any name.
-  if (!keys.some(key => text.includes(key)) && !text.includes("\\")) return { values: out, followed }
+  if (!mayName(text, keys)) return { values: out, followed }
   const isBlank = (row: string): boolean => /^[ \t]*(?:#.*)?$/.test(row)
   const depth = (row: string): number => /^ */.exec(row)![0].length
   const rows = text.replace(/^\ufeff/, "").split(YAML_LINE_END)
@@ -124,8 +126,7 @@ const ONE_LINE = new RegExp(String.raw`^(?:${QUOTED}|\{ *\}|\[ *(?:${ITEM}(?: *,
  */
 export function isSoundYaml(text: string): boolean {
   if (NOT_PRINTABLE.test(text)) return false
-  // PyYAML refuses a tab before a value. The parser of Bun reads this one, so the edit is let through.
-  const rows = text.replace(/^\ufeff/, "").replace(/^(minimumReleaseAge: *)\t(?=\d+$)/m, "$1").split(YAML_LINE_END)
+  const rows = text.replace(/^\ufeff/, "").split(YAML_LINE_END)
   const blank = (row: string): boolean => /^ *(?:#.*)?$/.test(row)
   let r = 0
   /** The depth of the next row that holds something; -1 at the end. */
