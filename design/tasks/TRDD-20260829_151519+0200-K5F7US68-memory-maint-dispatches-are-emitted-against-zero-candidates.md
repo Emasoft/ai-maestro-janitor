@@ -1,10 +1,10 @@
 ---
 trdd-id: K5F7US68
 title: The memory-maint dispatch queue does not drain dedup or expire
-column: testing
+column: complete
 blocked-by: []
 created: 2026-08-29T15:15:19+0200
-updated: 2026-10-19T19:55:00+0200
+updated: 2026-12-23T05:23:42+0100
 current-owner: ai-maestro-janitor
 assignee: ai-maestro-janitor
 priority: 3
@@ -18,6 +18,9 @@ test-requirements: [unit]
 implementation-commits: [86a48174, 1b2071a3, 85304cd4, b60db1f5, 46723bc7]
 status: tasked
 eht: [S41TV0I7]
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-23T05:23:42+0100
 ---
 
 # TRDD-K5F7US68 — The memory-maint dispatch queue does not drain, dedup or expire
@@ -214,6 +217,8 @@ claim step must refuse on every attempt, and a spawn that reaches exit 2 costs ~
 2026-10-09 BACK TO todo (board drain, wave 3): drain and dedup are shipped and evidenced (tests pass per the assessing worker; two drained records logged in other projects on 2026-10-08), but the card's own note says items 2 and 3 are not done: consolidate still groups on same tier and type only, with no subject evidence (scripts/lib/memory_content_precheck.py consolidate_group_defect), and no test for 'empty candidates, no marker' was found. Five pending records remain in this repo, two from 2026-09-03 of kinds that never drain by design. Assessment: reports/board/20261009_233351+0200-wave3-batchH.md.
 - 2026-10-09T23:50:56+0200 — column → todo by main-agent@ai-maestro-janitor. items 2 and 3 of the card are not done
 - 2026-10-10T07:58:46+0200 — column → testing. built at 85304cd4 and b60db1f5; field check needs a release carrying the skill text
+- 2026-12-23T05:23:31+0100: FIELD CHECK MET. The fix commits are in v3.8.12 and later. In the consolidate refusal ledgers of all roots, 190 multi-page and 2 single-page answers are stamped after 2026-10-23, against 412 and 197 before. On the LOCAL, PROJECT and USER roots of this project 6 multi-page answers are younger than 7 days with unchanged pages, and the candidates CLI lists none of those groups again; a larger group that also holds unjudged pages is still listed, by design. Box 3 stays unticked: rejected by decision on 2026-10-10. Box 5 is met by TRDD-S41TV0I7, now complete. The seven records pending today wait for another reason, a launch slot held by sessions nobody attends: TRDD-UUAS4BOM.
+- 2026-12-23T05:23:42+0100 — column → complete by main-agent@ai-maestro-janitor. drain and dedup shipped, field check met, box 3 rejected by decision 2026-10-10
 
 ## Field notes
 

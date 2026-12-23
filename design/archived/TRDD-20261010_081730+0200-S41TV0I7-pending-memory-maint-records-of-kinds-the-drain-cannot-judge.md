@@ -1,10 +1,10 @@
 ---
 trdd-id: S41TV0I7
 title: Pending memory-maint records of kinds the drain cannot judge have no way out of the queue
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-10T08:17:30+0200
-updated: 2026-11-15T15:01:34+0100
+updated: 2026-12-23T05:23:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -27,6 +27,8 @@ Split from TRDD-K5F7US68 box 5 on 2026-10-10. FACTS: memory_dispatch_claim.is_dr
 - 2026-10-10T08:17:30+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-10T08:41:40+0200 — column → verify_assumptions. an open design choice and unread emit paths; not ready for todo
 2026-10-10 08:41 CORRECTION to the body: 'stays claimable for ever' is too strong; the scheduler prunes pending files by count, keeping the newest 20 (read by a worker in memory-maintenance.py, not by the main session), so an old record leaves when more than 20 pile up. 'The next enrich fire would work the old slug directory' is reasoned from oldest-first claiming plus the chore match, not observed.
+- 2026-12-23T05:22:26+0100: FIELD CHECK MET. .janitor/logs/memory_dispatch_claim.log holds the required line, 2026-11-16T10:15:48+0100: drained 1788453141-8f370851: aged out and no candidates left. Both records of 2026-09-03 are gone: enrich by a claim on 2026-11-13, retro-lesson by the drain rule of 299392a0, which has a test. Enrich and relocate keep the unknown answer, as decided on 2026-11-15.
+- 2026-12-23T05:23:37+0100 — COMPLETE by main-agent@ai-maestro-janitor. field check met: the retro-lesson record drained on 2026-11-16.
 
 ## Investigation
 
@@ -41,3 +43,7 @@ Split from TRDD-K5F7US68 box 5 on 2026-10-10. FACTS: memory_dispatch_claim.is_dr
 2026-11-15 IMPLEMENTED (uncommitted at write time): retro_lesson_page_defect + retro_lesson_candidates, retro-lesson registered as a read-only chore; tests a-d run green (TDD exception), e/f written for the pre-push run. Pre-implementation checks: record 1788453141-8f370851 is 72.9 days old and is_orphaned True; a content-suppressed chore is not stamped and re-checks every heartbeat, so a dropped record is re-emitted once work reappears and the cadence/noop gates pass (memory-maintenance.py _first_due_intervention ~457-503).
 2026-11-15 CORRECTION: the 'Pre-implementation checks' figures above (72.9 days, is_orphaned True, _first_due_intervention ~457-503) were supplied by the dispatching agent and NOT re-measured by the implementing worker. Review finding: iter_note_files returns [] silently on a walk OSError, so retro_lesson_candidates now names unreadable directories (unreadable-dir) and raises NotADirectoryError on a missing root; tests g/h added and run green (10 passed).
 2026-11-15T14:58+0100 RE-MEASURED by the main session (read-only, checkout code at 299392a0): record 1788453141-8f370851 retro-lesson PROJECT age 72.9 d, cadence 86400 s, omm.is_orphaned True, candidates_for returns [] (0), is_drained True. Re-emit path read in scripts/detectors/memory-maintenance.py _first_due_intervention (457-505): a chore whose content_has_work is False is not returned, so it is never stamped (mark_ran) and re-checks on every heartbeat; it is emitted once work appears and the cadence and recent-noop gates pass. This supersedes the 2026-11-15 CORRECTION's 'not re-measured'. FIELD CHECK for testing: the claim step runs from the installed plugin cache, so the record can drain only after a release carrying 299392a0 is installed; then the next memory-chore claim must log 'drained 1788453141-8f370851: aged out and no candidates left' in .janitor/logs/memory_dispatch_claim.log. Side observation, not this card: pending 1793836259-c797f1fa (split USER, 10.6 d, orphaned) gets candidates_for None (unknown), so it stays claimable.
+
+## Acceptance
+
+- [x] The two 2026-09-03 records are either consumed, expired by a rule with a test, or kept with a reason that names the code read. Enrich 1788466161-334e46ee: consumed on 2026-11-13. Retro-lesson 1788453141-8f370851: drained on 2026-11-16 by the rule of 299392a0.
