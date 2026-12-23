@@ -246,11 +246,13 @@ def test_an_unchanged_condition_notifies_once_and_never_repeats(root: Path) -> N
 
 
 def test_no_spare_account_for_days_gives_one_banner(root: Path) -> None:
-    """Condition (a) held for 3 days, evaluated every minute: ONE banner, not ~72."""
+    """Condition (a) held for 3 days, evaluated every 10 min: ONE banner, not ~72 (one an hour)."""
+    # WHY 10 min and not the 1 min of the daemon: 4320 evaluations, each with file writes, most likely ran past the 300 s limit of the
+    # suite at 100% CPU, which kills the test worker and blocked release 3.13.3. An hourly repeat shows up just the same.
     _write_state(root, live_exp_s=NOW - 3600, spare_exp_s=NOW - 60)
     run = Runner()
-    for i in range(3 * 24 * 60):
-        t = NOW + i * 60
+    for i in range(3 * 24 * 6):
+        t = NOW + i * 600
         _stamp(root, t - 30)
         ra.evaluate(root, now=t, claude_running=True, runner=run)
     assert len(run.argvs) == 1

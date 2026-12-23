@@ -135,7 +135,8 @@ def test_a_suite_shrunk_below_the_floor_fails_the_script(tmp_path: Path) -> None
     hardcoded list: every other file was removed, and none is reported missing.
     """
     mod = _copy_mod(tmp_path / "secret-shield")
-    test_files = sorted((mod / "tests").glob("*.test.ts"), key=lambda f: f.stat().st_size)
+    # Smallest file WITHOUT a growth or speed check: such a check can fail on a busy host and hide the floor this test is about.
+    test_files = sorted((mod / "tests").glob("*.test.ts"), key=lambda f: ("load/timing" in f.read_text(encoding="utf-8"), f.stat().st_size))
     assert len(test_files) > 1
     for extra in test_files[1:]:
         extra.unlink()
