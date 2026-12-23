@@ -161,3 +161,45 @@ def test_the_deadline_stops_a_guard_that_hangs(tmp_path: Path) -> None:
     done = subprocess.run([sys.executable, str(hooks / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=20, check=False)
     assert done.returncode == 0 and json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] == "k"
     assert "did not finish" in done.stderr
+
+
+# What a weakened package-manager file looks like: yarn install scripts switched back on.
+_YARN_WEAKENED = "enableScripts: true\n"
+
+
+def test_no_package_is_declared_because_one_that_cannot_be_fetched_stops_every_guard() -> None:
+    header = (HOOKS / "pre-tool-dispatch.py").read_text(encoding="utf-8").split("# ///")[1]
+    assert re.search(r"^# dependencies = \[\]$", header, re.MULTILINE)
+
+
+@pytest.mark.real_subprocess("uv")
+def test_every_guard_still_works_offline_with_an_empty_package_cache(tmp_path: Path) -> None:
+    raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": "npx playwright init-agents"}, "cwd": str(tmp_path)})
+    env = {**os.environ, "HOME": str(tmp_path), "CLAUDE_PROJECT_DIR": str(tmp_path), "UV_CACHE_DIR": str(tmp_path / "uv"), "UV_OFFLINE": "1", "UV_PYTHON": sys.executable}
+    done = subprocess.run(["uv", "run", "--script", "--quiet", str(HOOKS / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=60, env=env, check=False)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_guard_that_lacks_a_package_is_asked_again_in_its_own_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real pkg-guard on a real .yarnrc.yml, in a process where yaml cannot be imported."""
+    raw = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / ".yarnrc.yml"), "content": _YARN_WEAKENED}, "cwd": str(tmp_path)})
+    monkeypatch.setitem(sys.modules, "yaml", None)
+    alone: list[tuple[str, str]] = []
+
+    def record(name: str, payload: str) -> tuple[int, str, str]:
+        alone.append((name, payload))
+        return 0, _says(permissionDecision="deny", permissionDecisionReason="alone"), ""
+
+    monkeypatch.setattr(dispatch, "ask_alone", record)
+    code, out, problems = dispatch.run(raw, "Write")
+    assert alone == [("pre-tool-pkg-guard", raw)]
+    assert (code, json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], problems) == (0, "alone", [])
+
+
+@pytest.mark.real_subprocess("uv", "bash")
+def test_the_guard_asked_alone_gives_its_real_verdict(tmp_path: Path) -> None:
+    payload = {"tool_name": "Write", "tool_input": {"file_path": str(tmp_path / ".yarnrc.yml"), "content": _YARN_WEAKENED}, "cwd": str(tmp_path)}
+    code, out, err = dispatch.ask_alone("pre-tool-pkg-guard", json.dumps(payload))
+    assert code == 0, err
+    assert "enableScripts" in json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]

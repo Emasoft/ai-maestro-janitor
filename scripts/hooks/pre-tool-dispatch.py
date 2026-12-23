@@ -1,9 +1,7 @@
 #!/usr/bin/env -S uv run --script --quiet
 # /// script
 # requires-python = ">=3.11"
-# dependencies = [
-#     "pyyaml>=6.0",
-# ]
+# dependencies = []
 # ///
 """The one PreToolUse hook: runs every janitor guard of a tool call in this single process (TRDD-HZUV1NCX, janitor#419).
 
@@ -20,6 +18,8 @@ deny wins over ask, ask over no opinion, and every additionalContext is kept.
   switch off the rest, which is what sharing a process would otherwise mean.
 - release-age is the only guard that uses the network, so it runs last, and DEADLINE_S ends it before the hook
   timeout of hooks.json does: a killed hook loses the answers the other guards already gave.
+- This file declares NO package. uv resolves the packages before the first line runs, so one that cannot be fetched
+  (offline, empty cache) would switch off every guard at once. A guard that needs a package runs alone, see ask().
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ import importlib.util
 import io
 import json
 import signal
+import subprocess
 import sys
 import traceback
 from collections.abc import Callable
@@ -38,6 +39,7 @@ from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 _LIB = _HERE.parent / "lib"
+_HOOK_RUN = _HERE.parents[1] / "hooks" / "hook-run.sh"
 
 _EDITS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit"})
 # (guard, the tools it judges; None = every tool), in running order.
@@ -70,8 +72,18 @@ def load(name: str) -> ModuleType:
     return module
 
 
+def ask_alone(name: str, raw: str) -> tuple[int, str, str]:
+    """Run one guard as its own process, through hook-run.sh and uv, which installs the packages the guard declares."""
+    done = subprocess.run(["bash", str(_HOOK_RUN), str(_HERE / f"{name}.py")], input=raw, capture_output=True, encoding="utf-8", errors="replace", check=False)
+    return done.returncode, done.stdout, done.stderr
+
+
 def ask(name: str, raw: str) -> tuple[int, str, str]:
-    """Run one guard on the payload: (exit code, stdout, stderr), as if it had been its own process."""
+    """Run one guard on the payload: (exit code, stdout, stderr), as if it had been its own process.
+
+    A guard that reaches for a package this process does not have (pkg-guard, only for a YAML package-manager file)
+    is asked again in a process of its own.
+    """
     out, err = io.StringIO(), io.StringIO()
     stdin = sys.stdin
     sys.stdin = io.StringIO(raw)
@@ -81,6 +93,8 @@ def ask(name: str, raw: str) -> tuple[int, str, str]:
                 code = load(name).main() or 0
             except SystemExit as exc:
                 code = exc.code if isinstance(exc.code, int) else int(exc.code is not None)
+    except ModuleNotFoundError:
+        return ask_alone(name, raw)
     finally:
         sys.stdin = stdin
     return code, out.getvalue(), err.getvalue()
