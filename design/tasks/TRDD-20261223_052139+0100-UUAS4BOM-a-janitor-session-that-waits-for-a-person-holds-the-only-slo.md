@@ -4,7 +4,7 @@ title: A janitor session that waits for a person holds the only slot and tickets
 column: verify_assumptions
 status: tasked
 created: 2026-12-23T05:21:39+0100
-updated: 2026-12-23T05:50:49+0100
+updated: 2026-12-23T05:56:06+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-23T05:21:39+0100
+implementation-commits: [dff6a497f, 206a4cb99, 1262a3d43, 3d2ccffe4]
 ---
 
 # A janitor session that waits for a person holds the only slot and tickets starve the memory chores
