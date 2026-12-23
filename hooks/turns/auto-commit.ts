@@ -1,16 +1,17 @@
 // Pure logic of the turn-end commit gate (was scripts/hooks/on-stop.py and auto_commit.on_stop, TRDD-NK0MF1P1):
 // whether this turn end may be followed by a checkpoint commit and whether there is anything to commit.
 //
-// WHY the commit itself stays with scripts/auto_commit_cli.py run, the worker that made it before:
+// WHY the commit itself is not made here:
 //  - `git` started by $.process.run runs with every repository hook switched off (the engine passes
 //    core.hooksPath=/dev/null, measured 2026-12-23), so a commit made here would skip the secret shield and ubs;
 //  - the commit holds a file lock that the switch (/janitor-auto-commit-off) waits for, and a mod has no flock;
 //  - its hooks may take 15 minutes, $.process.run ends a child after 10, and the session may end before.
-// So the gates run here and the worker is started only when a change is there to commit: a turn end that changed
-// nothing, or that a switch, a pause or a running agent holds back, starts no Python.
+// So the gates run here, and only when a change is there to commit the daemon is asked for it: one small file, no
+// program. Where no daemon can be relied on, scripts/auto_commit_cli.py run is started as before. A turn end that
+// changed nothing, or that a switch, a pause or a running agent holds back, does neither.
 // Settings, store format and texts are those of scripts/lib/auto_commit.py, which the switch and the worker use.
 import { AUTO_COMMIT } from "./data"
-import { cleanLine, isRecord, localStamp, pyStrip } from "./text"
+import { cleanLine, isRecord, localStamp, parseObject, pyStrip } from "./text"
 
 type Settings = {
   enabled: boolean
@@ -201,3 +202,35 @@ export function gitDirOf(root: string, dotGitFile: string): string | null {
 }
 
 export const agentsReason = (names: readonly string[]): string => `${names.length} agent(s) may still be writing: ${listed(names)}`
+
+// ---------------------------------------------------------------- the request to the daemon
+
+/** The names and limits of the contract in scripts/lib/commit_requests.py; tests/test_commit_requests.py compares them. */
+export const REQUEST = {
+  folder: "commit-requests", beat: "commit-requests.last-run.ts", version: 1, beatMaxS: 180, deniedS: 3600, waitMaxS: 600,
+} as const
+
+/** The time under `key` in a file of that contract: null without a file, NaN when the file does not say it. */
+function timeIn(content: string | null, key: string): number | null {
+  if (content === null) return null
+  const time = parseObject(content)?.[key]
+  return typeof time === "number" ? time : NaN
+}
+
+/**
+ * Who commits, by the files the daemon and earlier turn ends left. `since` is the time of the first request that still
+ * waits: a session that asks again every few minutes would otherwise never see that nobody takes them. A file that does
+ * not say its time counts for the worker, because a commit must not wait for nobody.
+ */
+export function committer(files: { beat: string | null; denied: string | null; waiting: string | null }, now: number): { by: "daemon"; since: number } | { by: "worker"; dropRequest: boolean } {
+  const beat = /^\s*\d+(?:\.\d+)?\s*$/.test(files.beat ?? "") ? Number(files.beat) : NaN
+  const denied = timeIn(files.denied, "denied_at")
+  const waiting = timeIn(files.waiting, "requested_at")
+  const isStale = waiting !== null && !(now - waiting <= REQUEST.waitMaxS)
+  const isDenied = denied !== null && !(now - denied >= REQUEST.deniedS)
+  if (!(Math.abs(now - beat) < REQUEST.beatMaxS) || isDenied || isStale) return { by: "worker", dropRequest: isStale }
+  return { by: "daemon", since: waiting ?? now }
+}
+
+export const requestText = (root: string, session: string, since: number): string =>
+  JSON.stringify({ version: REQUEST.version, root, session, requested_at: since })
