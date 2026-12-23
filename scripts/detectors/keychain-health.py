@@ -93,6 +93,7 @@ def main() -> int:
             list_stderr=list_stderr,
             dangling=dangling,
             credential_findable=findable,
+            valid=[p for p in paths if p not in dangling],
         )
         if verdict is None:
             return 0

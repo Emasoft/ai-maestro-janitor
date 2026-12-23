@@ -74,3 +74,37 @@ def test_file_tickets_carries_path_code_line_only(monkeypatch):
     joined = str(call)
     assert "atom-oversized" in joined and "atomize" in joined
     assert "msg text with page body words" not in joined
+
+
+def test_long_keys_that_differ_past_the_cap_stay_two_tickets(tmp_path, monkeypatch):
+    """janitor#397: keys were cut at 200 chars, so two findings with one 200-char prefix shared a ticket."""
+    import state
+    import tickets
+
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    cached = (state.project_root, state.janitor_root, state.state_dir, state.log_dir)
+    for fn in cached:
+        fn.cache_clear()
+    try:
+        prefix = "MEMCORP-001:LOCAL:" + "a" * 200
+        keys = [prefix + ":one", prefix + ":two"]
+        ids = []
+        for key in keys:
+            t, _ = tickets.open_ticket(
+                kind="memory-corpus", title="a page needs repair", dedupe_key=key, origin="wikimem-syntax", now=1_784_000_000
+            )
+            assert t is not None
+            ids.append(t.id)
+        assert ids[0] != ids[1]
+        live = {tickets.normalize_dedupe_key(k) for k in keys}
+        assert wsyntax._close_stale_tickets(live_keys=live, now=1_784_000_100) == 0
+
+        cut = tickets.normalize_dedupe_key(keys[0])
+        assert len(cut) == 200 and tickets.normalize_dedupe_key(cut) == cut
+        assert tickets.normalize_dedupe_key("short:key") == "short:key"
+        marker = tickets.KEY_MARKER_RE.fullmatch(tickets.key_marker(keys[0]))
+        assert marker is not None and marker.group(1) == cut  # dispatch matches the marker against stored keys
+    finally:
+        for fn in cached:
+            fn.cache_clear()

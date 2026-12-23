@@ -194,7 +194,7 @@ def test_detector_finds_a_value_in_a_trash_file_with_an_old_mtime_and_drops_a_pu
     assert first.returncode == 0, first.stderr
     assert "[env-secret-on-disk] URGENT" in first.stdout and "FAKE_API_TOKEN_0000" in first.stdout and value not in first.stdout
     # The finding code is no longer printed (owner order 2026-12-17, TRDD-PMCQ2765): it lives in the one proposal card.
-    cards = list((project / "design" / "proposals").glob("*"))
+    cards = list((project / ".claude" / "local" / "design" / "proposals").glob("*"))  # janitor#389
     assert len(cards) == 1 and "CRED-002" in cards[0].read_text(encoding="utf-8") and value not in cards[0].read_text(encoding="utf-8")
     assert _state(project)["trash"] == {"positions": {}, "done": [OLD]}
     assert _state(project)["covered"] is not None

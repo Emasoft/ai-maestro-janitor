@@ -125,7 +125,7 @@ def test_real_dirty_work_alongside_a_proposal_still_nags(tmp_path: Path) -> None
     out = _run(project, tmp_path / "home2")
 
     assert "dirty-tree" in out
-    assert "1 uncommitted" in out, f"only the user's own file should be counted, got: {out!r}"
+    assert "1 untracked file(s)" in out, f"only the user's own file should be counted, got: {out!r}"
 
 
 def test_the_nudge_never_recommends_a_bare_git_stash(tmp_path: Path) -> None:
@@ -146,3 +146,28 @@ def test_the_nudge_never_recommends_a_bare_git_stash(tmp_path: Path) -> None:
     # file — and untracked files are what a dirty-tree nudge is usually about.
     assert "git stash push -u -- " in out, "the path-scoped escape hatch must include -u"
     assert "Never bare 'git stash'" in out
+
+
+def test_an_untracked_only_tree_is_not_told_to_commit_now(tmp_path: Path) -> None:
+    """janitor#390: untracked files may be another agent's or scratch output, so "Commit now" is wrong for them."""
+    project = _repo(tmp_path / "proj4")
+    (project / "scratch.txt").write_text("x\n", encoding="utf-8")
+
+    out = _run(project, tmp_path / "home4")
+
+    assert "1 untracked file(s)" in out
+    assert "Commit now" not in out
+    assert "gitignore" in out
+    assert "not been clean for" in out
+
+
+def test_tracked_changes_still_say_commit_now_and_show_both_counts(tmp_path: Path) -> None:
+    project = _repo(tmp_path / "proj5")
+    (project / "seed.txt").write_text("changed\n", encoding="utf-8")
+    (project / "scratch.txt").write_text("x\n", encoding="utf-8")
+
+    out = _run(project, tmp_path / "home5")
+
+    assert "Commit now" in out
+    assert "1 uncommitted change(s), 1 untracked file(s)" in out
+

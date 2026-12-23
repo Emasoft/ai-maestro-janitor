@@ -816,3 +816,20 @@ def test_done_record_older_than_7_days_is_not_reported(tmp_path):
 
     assert out == ""
     assert _ledger_lines(project) == []
+
+
+def test_one_dropped_dispatch_in_both_the_legacy_slot_and_the_pool_is_reported_once(tmp_path):
+    """janitor#451: the scheduler writes BOTH copies for one dispatch, and each was judged on its own key."""
+    home, project, gstate, settings, state_dir = _fixture(tmp_path)
+    root = str(project / "memory")
+    _write_settings(settings, repair_per_day=1000.0)
+    old = int(time.time()) - 500
+    _write_pending(state_dir, intervention="repair", scope="LOCAL", root=root, stamped_at=old, dispatch_id="d1")
+    _write_pool_pending(state_dir, dispatch_id="d1", intervention="repair", scope="LOCAL", root=root, stamped_at=old)
+    _stamp_last_run(gstate, "repair", "LOCAL", root, old)
+
+    out = _run(home, project, gstate, settings)
+
+    assert out.count("none claimed it") == 1
+    assert len(_ledger_lines(project)) == 1
+

@@ -182,3 +182,20 @@ def test_detector_never_reads_a_secret() -> None:
         "keychain-health must NEVER read a keychain SECRET (`-w`) — that is what causes the "
         "ACL prompt flood. Check FINDABILITY only (find-generic-password WITHOUT -w)."
     )
+
+
+def test_dangling_fix_command_names_the_valid_entries_quoted() -> None:
+    """janitor#433: the fix line printed `<paths...>`, so the reader had to rebuild the list by hand."""
+    v = kh.classify(
+        list_ok=True, list_stderr="", dangling=[""], credential_findable=None,
+        valid=["/real/login.keychain-db", "/real/My Keys.keychain-db"],
+    )
+    assert v is not None
+    assert "`security list-keychains -s /real/login.keychain-db '/real/My Keys.keychain-db'`" in v.message
+    assert "<paths...>" not in v.message
+
+
+def test_dangling_fix_command_keeps_the_placeholder_when_nothing_is_valid() -> None:
+    v = kh.classify(list_ok=True, list_stderr="", dangling=[""], credential_findable=None, valid=[])
+    assert v is not None
+    assert "`security list-keychains -s <paths...>`" in v.message

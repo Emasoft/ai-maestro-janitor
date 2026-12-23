@@ -233,10 +233,14 @@ def _main_checkout_root(project_dir: str) -> Path:
             candidate = Path(line[len("worktree "):])
             if ".git" in candidate.parts:
                 # The submodule quirk (see docstring): recover the real checkout root.
-                toplevel = subprocess.run(
-                    [exe("git"), "-C", project_dir, "rev-parse", "--show-toplevel"],
-                    capture_output=True, text=True, timeout=5, env=git_env,
-                )
+                try:
+                    toplevel = subprocess.run(
+                        [exe("git"), "-C", project_dir, "rev-parse", "--show-toplevel"],
+                        capture_output=True, text=True, timeout=5, env=git_env,
+                    )
+                except subprocess.TimeoutExpired as exc:
+                    # janitor#396: same rule as `worktree list` above, a hang is a GitRootError, never a fallback path.
+                    raise GitRootError(f"git rev-parse --show-toplevel timed out after 5s for {project_dir!r}") from exc
                 if toplevel.returncode == 0 and toplevel.stdout.strip():
                     return Path(toplevel.stdout.strip())
                 raise GitRootError(

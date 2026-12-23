@@ -30,6 +30,7 @@ INSTRUCTIONS never come from the ticket, only from the `kind → skill` registry
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -197,7 +198,12 @@ def _clean(text: str, cap: int) -> str:
 def normalize_dedupe_key(value: str) -> str:
     """Return the canonical representation persisted for a ticket dedupe key."""
     # Live revalidation must use exactly the canonical persisted representation.
-    return _clean(value, 200)
+    full = state.sanitize_for_drift_line(str(value or "")).strip()
+    if len(full) <= 200:
+        return full
+    # janitor#397: a plain cut made two findings with one 200-char prefix share a ticket. The hash of the whole key
+    # keeps them apart, and the result is 200 chars, so normalizing it again changes nothing.
+    return f"{full[:183]}:{hashlib.sha256(full.encode('utf-8', 'surrogatepass')).hexdigest()[:16]}"
 
 
 
@@ -496,7 +502,7 @@ EMIT_ENV = "JANITOR_EMIT_TICKET_KEYS"
 
 
 def key_marker(dedupe_key: str) -> str:
-    return f"⟦ticket-key:{_clean(dedupe_key, 200)}⟧"
+    return f"⟦ticket-key:{normalize_dedupe_key(dedupe_key)}⟧"  # must equal the stored key, dispatch compares them
 
 
 def strip_key_markers(text: str) -> str:

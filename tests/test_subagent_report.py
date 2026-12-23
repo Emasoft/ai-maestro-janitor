@@ -430,6 +430,45 @@ def test_intake_nudge_reaches_stdout_through_the_real_dispatcher_on_a_quiet_hear
     assert len(changed) == 1 and "2 open card(s)" in changed[0], changed
 
 
+def test_a_git_root_error_is_one_stderr_line_and_exit_1_not_a_traceback(tmp_path: Path) -> None:
+    """janitor#396: the intake pass let GitRootError escape the detector as a chained traceback."""
+    _init_repo(tmp_path)
+    (tmp_path / "design" / "tasks").mkdir(parents=True)
+    lib = DETECTOR.parent.parent / "lib"
+    stub = (
+        "import runpy, sys\n"
+        f"sys.path.insert(0, {str(lib)!r})\n"
+        "import trdd_common\n"
+        "def boom(*a, **k):\n"
+        "    raise trdd_common.GitRootError('git worktree list failed')\n"
+        "trdd_common.trdd_files = boom\n"
+        f"runpy.run_path({str(DETECTOR)!r}, run_name='__main__')\n"
+    )
+    env = dict(os.environ)
+    env["CLAUDE_PROJECT_DIR"] = str(tmp_path)
+
+    res = subprocess.run([sys.executable, "-c", stub], capture_output=True, text=True, env=env, timeout=30)
+
+    assert res.returncode == 1, res.stderr
+    assert "Traceback" not in res.stderr
+    assert res.stderr.splitlines() == ["subagent-report: git failed resolving the design root (git worktree list failed); skipped this pass"]
+
+
+def test_a_hung_show_toplevel_raises_git_root_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """janitor#396: the submodule recovery call had no timeout handler, so a hang escaped as TimeoutExpired."""
+    import trdd_common
+
+    def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        if "--show-toplevel" in cmd:
+            raise subprocess.TimeoutExpired(cmd, 5)
+        out = "worktree /super/.git/modules/sub\n" if "worktree" in cmd else "true\n"
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+    monkeypatch.setattr(trdd_common.subprocess, "run", fake_run)
+    with pytest.raises(trdd_common.GitRootError):
+        trdd_common._main_checkout_root.__wrapped__(str(tmp_path))
+
+
 if __name__ == "__main__":
     unittest.main()
     unittest.main()

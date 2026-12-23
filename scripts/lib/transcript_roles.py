@@ -446,6 +446,8 @@ def classify_record(entry: dict[str, Any]) -> RecordRole:
             return "peer"
         if kind == "auto-continuation":
             return "system"
+        if kind == "plugin":
+            return "notification"  # janitor#429: a known kind, injected by a plugin, never the owner's words
         if kind is not None and kind != _ORIGIN_KIND_NO_DECISION:
             # Defect 2 (TRDD-RAEGS1D5, review): an unrecognised origin.kind must never
             # silently fall through to turnOrigin/promptSource/legacy -- that chain's final

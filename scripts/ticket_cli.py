@@ -11,6 +11,7 @@ the injection boundary are enforced.
 
     ticket_cli.py proposals                 # what is waiting on YOU — the findings the janitor may not fix
     ticket_cli.py approve TRDD-35AC8I8D     # THE approval — open a proposed PROJECT ticket + promote
+    ticket_cli.py withdraw TRDD-35AC8I8D --reason "…"  # take an UNAPPROVED proposal off the board
     ticket_cli.py open --title "…" [--kind K] [--detail …] [--evidence …]  # main agent: hand a janitor-tooling fault to the janitor (HARNESS kinds only)
     ticket_cli.py list [--all]              # the queue
     ticket_cli.py show    T-7QK2M4XZ
@@ -63,6 +64,10 @@ def main() -> int:
 
     p = sub.add_parser("approve", help="open a PROPOSED project ticket by its TRDD id")
     p.add_argument("trdd")
+
+    p = sub.add_parser("withdraw", help="withdraw an UNAPPROVED proposal, with the reason")
+    p.add_argument("trdd")
+    p.add_argument("--reason", required=True)
 
     p = sub.add_parser("list")
     p.add_argument("--all", action="store_true", help="include archived/terminal tickets")
@@ -148,6 +153,11 @@ def main() -> int:
 
     if args.cmd == "approve":
         ok, msg = ticket_proposal.approve(args.trdd, now=now)
+        print(msg)
+        return 0 if ok else 1
+
+    if args.cmd == "withdraw":
+        ok, msg = ticket_proposal.withdraw(args.trdd, args.reason, now=now)
         print(msg)
         return 0 if ok else 1
 

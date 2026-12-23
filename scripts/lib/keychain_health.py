@@ -28,6 +28,7 @@ PURE: no I/O. The detector shell runs the `security` calls through the mandated 
 
 from __future__ import annotations
 
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -114,6 +115,7 @@ def classify(
     list_stderr: str,
     dangling: list[str],
     credential_findable: bool | None,
+    valid: list[str] | None = None,
 ) -> KeychainVerdict | None:
     """The whole decision, in one pure function. Returns the SINGLE most important verdict, or
     None when the keychain is healthy.
@@ -145,6 +147,8 @@ def classify(
         )
     if dangling:
         shown = ", ".join(repr(d) for d in dangling[:3])
+        # janitor#433: `-s` REPLACES the list, so print every entry to keep, quoted; a path can hold spaces.
+        keep = " ".join(shlex.quote(p) for p in valid or []) or "<paths...>"
         return KeychainVerdict(
             code="dangling-keychain",
             severity="HIGH",
@@ -156,7 +160,7 @@ def classify(
                 "logged in'. What added this entry is not known from the list itself. "
                 "Note that `security list-keychains -s` REPLACES the whole list. "
                 "Fix: re-set the list to the valid keychains only "
-                "(`security list-keychains -s <paths...>`)."
+                f"(`security list-keychains -s {keep}`)."
             ),
             detail=" | ".join(dangling[:5]),
         )

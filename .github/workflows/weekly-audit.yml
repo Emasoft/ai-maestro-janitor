@@ -63,7 +63,9 @@ jobs:
           )
           # A bare [janitor-<name>] line is dispatch plumbing (a chore marker), never a finding:
           # on a runner nothing consumes it, so it only pollutes the issue body.
-          printf '%s\n' "$RAW" | grep -Ev '^\[janitor-[a-z-]+\]$' > audit-report.txt || true
+          # janitor#456: the reconciliation line points at a file that only exists on this runner, so drop that pointer.
+          printf '%s\n' "$RAW" | grep -Ev '^\[janitor-[a-z-]+\]$' \
+            | sed -E 's# See reports_dev/trdd-reconciliation/[^ ]*\.md\.##' > audit-report.txt || true
           cat audit-report.txt
           # `printf '%s\n' ""` writes one newline, so test for non-blank content, not for size.
           if grep -q '[^[:space:]]' audit-report.txt; then
@@ -88,12 +90,20 @@ jobs:
             --color "fbca04" \
             --force || true
 
-      - name: Open issue if drift found
+      # janitor#456: one open issue is refreshed in place. Creating every week piled up copies of the same backlog.
+      # A failing `gh issue list` stops the step, so it cannot fall through to a duplicate.
+      - name: Open or update the drift issue
         if: steps.audit.outputs.has_findings == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          ISSUE_TITLE: Weekly janitor audit found drift
         run: |
-          gh issue create \
-            --title "Weekly janitor audit found drift ($(date -u +%Y-%m-%d))" \
-            --body-file audit-report.txt \
-            --label janitor
+          set -o pipefail  # a failed list must stop the step, not fall through to a duplicate create
+          TITLE="$ISSUE_TITLE ($(date -u +%Y-%m-%d))"
+          NUMBER=$(gh issue list --label janitor --state open --limit 200 --json number,title \
+            | jq -r --arg t "$ISSUE_TITLE" 'map(select(.title == $t or (.title | startswith($t + " (")))) | .[0].number // empty')
+          if [ -n "$NUMBER" ]; then
+            gh issue edit "$NUMBER" --title "$TITLE" --body-file audit-report.txt
+          else
+            gh issue create --title "$TITLE" --body-file audit-report.txt --label janitor
+          fi

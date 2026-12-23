@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import dedupe  # noqa: E402
 import state  # noqa: E402
 import subagent_report_intake  # noqa: E402
+import trdd_common  # noqa: E402
 from exe_path import exe  # noqa: E402
 
 _SCAN_DIRS = ("docs_dev", "tests/scenarios/reports", "scripts_dev")
@@ -203,4 +204,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # janitor#396: the intake pass reads the TRDD corpus; a failing git there must be one line + exit 1, never a traceback.
+    sys.exit(trdd_common.exit_on_git_root_error(main, "subagent-report"))

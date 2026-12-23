@@ -698,3 +698,10 @@ def test_non_instruction_command_true_for_admin_and_empty_content_free_wrappers(
 def test_non_instruction_command_false_for_real_commands_text_and_wrapper_with_extra_text(text: str) -> None:
     """TRDD-2UV4BBHP: owner decisions, plain text and a wrapper followed by owner text stay instructions."""
     assert tr.is_non_instruction_command(text) is False
+
+
+def test_plugin_origin_kind_is_a_notification_and_prints_nothing(capsys) -> None:
+    # janitor#429: "plugin" is a known harness origin, so it must not be reported as unknown, and is never the owner.
+    entry = {"isMeta": False, "origin": {"kind": "plugin"}, "turnOrigin": "human", "message": {"content": "hi"}}
+    assert tr.classify_record(entry) == "notification"
+    assert capsys.readouterr().err == ""

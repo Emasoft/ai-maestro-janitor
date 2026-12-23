@@ -342,7 +342,9 @@ def main() -> int:
         # The record parses (or is simply absent) — forget the malformed dedupe so a
         # future genuine malformation re-alerts rather than staying suppressed forever.
         dedupe.emit_forget(seen, "malformed")
-        if payload is not None:
+        # janitor#451: one dispatch is written to BOTH the legacy slot and the pool. While its pool record exists,
+        # _check_pool judges it; judging the slot as well reported the same dropped pass twice.
+        if payload is not None and not (state_dir / f"{memory_dispatch_claim.PENDING_PREFIX}{payload.get('dispatch_id')}.json").is_file():
             key = f"{payload['intervention']}|{payload['scope']}"
             _evaluate_and_emit(
                 payload, dispatch_id=payload.get("dispatch_id"), launched=launched, key=key, seen=seen, now=now,

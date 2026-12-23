@@ -116,9 +116,9 @@ def main() -> int:
         check=False,
         env=git_env,
     )
-    dirty_lines = sum(1 for line in status.stdout.splitlines() if line and not _is_janitor_proposal(line))
+    dirty_lines = [line for line in status.stdout.splitlines() if line and not _is_janitor_proposal(line)]
 
-    if dirty_lines == 0:
+    if not dirty_lines:
         # Clean tree — clear state and rearm so the next dirty window
         # produces a fresh nudge instead of immediately re-emitting an
         # already-seen bucket key.
@@ -155,11 +155,23 @@ def main() -> int:
     # or additive, so none can touch work the reader does not own. The near-miss that proved
     # this is recorded in the issue: an agent ran `git stash` while two others were mid-edit,
     # and only quiet-tree TIMING, not safety, made the pop clean.
+    # janitor#390: untracked files may be scratch output or another agent's, so they are counted apart and, when they
+    # are all there is, the nudge does not tell the reader to commit. The age is how long the tree has not been clean,
+    # not how old any edit is.
+    untracked = sum(1 for entry in dirty_lines if entry.startswith("??"))
+    tracked = len(dirty_lines) - untracked
+    if tracked:
+        head = (
+            f"({tracked} uncommitted change(s), {untracked} untracked file(s)). "
+            f"Commit now — frequent commits are the recovery net. Stage specific files by name (never 'git add -A'). "
+        )
+    else:
+        head = f"({untracked} untracked file(s)). Stage only your own files by name (never 'git add -A'), or gitignore them. "
+
     line = dedupe.emit_once(
         seen,
         f"dirty@b{bucket}",
-        f"[dirty-tree] Working tree has been dirty for ~{age_m}min ({dirty_lines} uncommitted change(s)). "
-        f"Commit now — frequent commits are the recovery net. Stage specific files by name (never 'git add -A'). "
+        f"[dirty-tree] Working tree has not been clean for ~{age_m}min {head}"
         f"If git safety blocks a destructive op: move files to a _dev/ folder, use 'git rm' to stage a recoverable "
         f"deletion, or create a backup branch. Never bare 'git stash' — other agents may have uncommitted work "
         # -u is required, not decorative: without it a path-scoped stash ERRORS on an untracked
