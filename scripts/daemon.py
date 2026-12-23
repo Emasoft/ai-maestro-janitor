@@ -315,10 +315,10 @@ _INTERVAL_COMMIT_REQUESTS = _env_interval(
 _INTERVAL_SESSION_UPKEEP = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_UPKEEP_INTERVAL", 600
 )
-# How long to let the hook's own detached child finish before the daemon does the work
-# itself. Long enough that the healthy path is not duplicated, short enough that a dead
-# child does not cost a session the rest of its window.
-_OAUTH_RECOVERY_GRACE_S = 120
+# How long to leave a fresh recovery request to someone else. Nobody else is left: the StopFailure hook of 3.13 and older
+# started a rotator of its own and the daemon gave it 120 s, while the mod (hooks/turns/register.ts, askForRecovery) only
+# writes the request. Any wait here would only keep the session on the exhausted account (TRDD-HYHUEHDK).
+_OAUTH_RECOVERY_GRACE_S = 0
 
 _INTERVAL_RULES_CLEANUP = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_RULES_CLEANUP_INTERVAL", 3600
@@ -3296,28 +3296,23 @@ def task_fleet_stop() -> None:
 
 
 def task_oauth_recovery() -> None:
-    """Finish a 429 recovery the session hook started and may not have completed.
+    """Switch the account after a rate limit, when a session asked for it.
 
     TRDD-6054NY8H, USER decision #2: *the daemon owns retry, because it must survive even
     the background process.*
 
-    `on-stop-failure.py` reacts to a rate limit by spawning a DETACHED `rotator.py auto`
-    with both streams on DEVNULL. That is the right fast path — the rotation must happen
-    outside a Claude turn, and a heartbeat fire IS a turn, so `dispatch` cannot own it — but
-    it is fire-and-forget: nothing waits on that child, nothing reads its output, and the one
-    session that would have noticed it die is the session that just died of the 429. If the
-    child never lands (no `uv`, OOM, the host asleep through the network calls, the terminal
-    closed), the account stays rate-limited until the window resets, which on a spent 7-day
+    The mod of a session that died of a rate limit writes the request and starts nothing
+    (hooks/turns/register.ts, askForRecovery). The rotation must happen outside a Claude turn,
+    and a heartbeat fire IS a turn, so `dispatch` cannot own it. The daemon can: it is a plain
+    background process, the 429 cannot reach it, and it is still here when the session is gone.
+    Without it the account stays rate-limited until the window resets, which on a spent 7-day
     window is days.
 
-    The daemon closes that hole because it is a plain background process: not a turn, so the
-    429 cannot reach it, and unlike the hook it is still here five minutes later.
-
-    Re-running `auto` is SAFE BY CONSTRUCTION, which is what keeps this simple: it is
-    self-guarding (no live credential, no SAFE alternate, or an anti-thrash dwell ⇒ no-op),
-    so the worst case when the hook's child DID succeed is one redundant no-op. That is
-    cheaper than tracking whether it succeeded, and it cannot strand a session on an account
-    near its own limit.
+    Running `auto` is SAFE BY CONSTRUCTION, which is what keeps this simple: it is
+    self-guarding (no live credential, no SAFE alternate, or an anti-thrash dwell ⇒ no-op).
+    So a session that still runs the Python hook of an older version, which starts a rotator
+    of its own beside the request, costs at most one redundant no-op, and a second run cannot
+    strand a session on an account near its own limit.
     """
     try:
         marker = gs.global_state_dir().parent / "oauth-rotator" / "recovery-requested.ts"
@@ -3337,7 +3332,7 @@ def task_oauth_recovery() -> None:
             requested = 0
         age = int(time.time()) - requested
         if 0 <= age < _OAUTH_RECOVERY_GRACE_S:
-            return  # the hook's own child is probably still working; let it
+            return  # left to someone else; off since the mod starts no rotator of its own
     except Exception as exc:  # noqa: BLE001 — never let recovery bookkeeping kill the daemon
         state.log_line("daemon", f"  oauth-recovery: skipped: {exc}")
         return
@@ -3348,7 +3343,7 @@ def task_oauth_recovery() -> None:
             marker.unlink()
         return
     state.log_line(
-        "daemon", f"  oauth-recovery: servicing a {age}s-old request the hook did not clear"
+        "daemon", f"  oauth-recovery: servicing a {age}s-old request"
     )
     try:
         # `run_subprocess` never raises and returns None on timeout / missing binary, so the
