@@ -8,7 +8,7 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text)
 const decode = (data: Uint8Array): string => new TextDecoder().decode(data)
 const parent = (path: string): string => path.slice(0, path.lastIndexOf("/")) || "/"
 /** The path with every ".." taken, as the engine hands it on. */
-const absolute = (path: string): string => (/\/[^/]+\/\.\.(?=\/|$)/.test(path) ? absolute(path.replace(/\/[^/]+\/\.\.(?=\/|$)/, "")) : path || "/")
+export const absolute = (path: string): string => (/\/[^/]+\/\.\.(?=\/|$)/.test(path) ? absolute(path.replace(/\/[^/]+\/\.\.(?=\/|$)/, "")) : path || "/")
 
 export class Disk {
   nodes = new Map<string, Node>()

@@ -8,7 +8,7 @@ import { places } from "../paths"
 import { enabledPlugins, newestVersion } from "../plugins"
 import { dumps, firstChars, localStamp, utf8 } from "../python"
 import { startsClaude } from "../terminal"
-import { Disk, type Tree } from "./disk"
+import { absolute, Disk, type Tree } from "./disk"
 
 // Parity: every case of cases.ts was answered by the Python hooks (scripts_dev/record-sessions.py) and is answered
 // here by the module, from the same tree and the same git answers. Then the rules the recording cannot show.
@@ -30,9 +30,9 @@ const CASES = (recorded as any).cases as Case[]
 const NOW: number = (recorded as any).now
 const PID = "4242"
 const STATE = "/t/project/.janitor/state"
-const DATA = "/t/home/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins"
+const DATA = "/t/base/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins"
 const STORE = `${DATA}/auto-commit-settings.json`
-const EMPTY: Tree = { files: {}, dirs: ["/t/home", "/t/project"], links: {} }
+const EMPTY: Tree = { files: {}, dirs: ["/t/base", "/t/project"], links: {} }
 /** These tests make hundreds of engine calls, and a full machine lets them run past the 5 s of the test kit. */
 const PATIENT = { timeoutMs: 30_000 }
 
@@ -47,15 +47,16 @@ function world(on: any, c: { before: Tree } & Partial<Case>, below: object = {})
   }
   const clock = mock.clock(on, { now: NOW * 1000 })
   disk.answer(on)
-  mock.env(on, { HOME: "/t/home", ...c.env })
+  mock.env(on, { HOME: "/t/base", ...c.env })
   on("session.root", () => ({ value: "/t/project" }))
   on("process.hookEnv", () => ({ value: { CLAUDE_PID: PID } }))
   on("process.run", (_$: any, e: any) => {
     w.runs.push([...e.argv])
     if (e.argv[0] === "git") {
       // What `git grep --null` prints for the files of the folder it runs in.
-      const found = Object.entries(disk.texts()).filter(([path]) => path.slice(0, path.lastIndexOf("/")) === e.init.cwd).flatMap(([path, text]) =>
-        text.split("\n").filter(line => /^(column|status|updated):/.test(line)).map(line => `${path.slice(e.init.cwd.length + 1)}\0${line}\n`))
+      const folder = absolute(e.init.cwd)
+      const found = Object.entries(disk.texts()).filter(([path]) => path.slice(0, path.lastIndexOf("/")) === folder).flatMap(([path, text]) =>
+        text.split("\n").filter(line => /^(column|status|updated):/.test(line)).map(line => `${path.slice(folder.length + 1)}\0${line}\n`))
       return { value: { exitCode: w.gitFails ? 128 : found.length > 0 ? 0 : 1, stdout: found.join(""), stderr: "" } }
     }
     return { value: { exitCode: 0, stdout: `${c.claudeArgs ?? "claude"}\n`, stderr: "" } }
@@ -157,11 +158,11 @@ test("a second start of the same session repeats neither the cron line, nor a fi
 test("a failed repository lookup is said once and the project's own cards still come", PATIENT, async ($, on) => {
   const c = named("board, local and project cards from a subfolder")
   const { w } = world(on, c)
-  w.vcsFails = "git worktree list failed inside '/home/me/repo'"
+  w.vcsFails = "git worktree list failed inside '/base/me/repo'"
   const failing: any = await ($ as any).classic.SessionStart({ ...c.payload, cwd: "/t/project" })
   const text: string = failing.additionalContext[1]
   expect(text).toContain("[janitor-trdd] git failed resolving the design root (")
-  expect(text).not.toContain("/home/me")
+  expect(text).not.toContain("/base/me")
   expect(text).toContain("windows line ends")
   expect(text).not.toContain("local card")
 })
@@ -243,7 +244,7 @@ for (const [what, spoil] of [
 ] as const) {
   test(`MEMORY.md that ${what} is left alone`, PATIENT, async ($, on) => {
     const { disk, clock } = world(on, named("three memory scopes"))
-    const path = "/t/home/.claude/projects/-t-project/memory/MEMORY.md"
+    const path = "/t/base/.claude/projects/-t-project/memory/MEMORY.md"
     spoil(disk, path)
     await ($ as any).classic.SessionStart(START)
     await clock.settle()
