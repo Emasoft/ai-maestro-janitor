@@ -70,7 +70,7 @@ export function ioOf($: EngineInterface, options: Options): Io {
     files: async folder => (await $.fs.list(folder).catch(() => [])).filter(entry => entry.kind === "file").map(entry => entry.name),
     write: async (path, text) => { await $.fs.write(path, text) },
     rename: (from, to) => $.fs.rename(from, to),
-    run: (argv, init) => $.process.run(argv, init),
+    run: (argv, { stdin = "", timeoutMs = 5_000, env = {} } = {}) => $.process.run(argv, { stdin, timeoutMs, env }),
     fetch: async (url, headers, timeoutMs) => {
       const answer = await $.http.fetch(url, { headers, timeoutMs })
       return answer.ok ? answer.text : null

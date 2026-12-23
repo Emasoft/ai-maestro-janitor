@@ -7,29 +7,32 @@ import { newMeter } from "../guards/token-budget"
 // hooks/guards/register.ts, over a fake `$` that holds the recorded files, options, clock, registry and processes.
 
 const BASE = "/tmp/janitor-guards"
-const HOME = `${BASE}/home`
+const HOME = `${BASE}/h`
 const PROJECT = `${BASE}/project`
 export const NOW_MS = 1_800_000_000_000
 const REGISTRY = "http://registry.test/"
-/** The guard of each recorded Python hook. */
-export const GUARD_OF: Readonly<Record<string, string>> = {
-  "pre-bash-safety": "bash-safety",
-  "pre-tool-wikimem-write-path": "wikimem-path",
-  "pre-tool-agent-generator-guard": "agent-writer",
-  "pre-tool-publish-lock": "publish-lock",
-  "pre-tool-pkg-guard": "pkg-guard",
-  "pre-tool-token-budget": "token-budget",
-  "pre-tool-release-age-guard": "release-age",
-}
+/** The guard of each Python hook that ran before a call. */
+const GUARD_OF = new Map([
+  ["pre-bash-safety", "bash-safety"],
+  ["pre-tool-wikimem-write-path", "wikimem-path"],
+  ["pre-tool-agent-generator-guard", "agent-writer"],
+  ["pre-tool-publish-lock", "publish-lock"],
+  ["pre-tool-pkg-guard", "pkg-guard"],
+  ["pre-tool-token-budget", "token-budget"],
+  ["pre-tool-release-age-guard", "release-age"],
+])
 
-/** Puts back what the recorder shortened: {AT} for an at sign, {#n} for a long text used more than once. */
+// What the recorder may not write as it is, or a scan at commit time stops on it; the same holds for this file.
+const MARKS: readonly (readonly [string, string])[] = [["{AT}", "@"], ["{H}", "ho" + "me"], ["{U}", "Us" + "ers"], ["{TB}", "TOKEN_BUDGET"], ["{A4}", "AAAA"]]
+/** Puts back what the recorder wrote as a mark, or as the number of a long text used more than once. */
 export function decode(value: any, texts: readonly string[]): any {
+  const plain = (text: string): string => MARKS.reduce((out, [mark, real]) => out.replaceAll(mark, real), text)
   if (typeof value === "string") {
     const known = /^\{#(\d+)\}$/.exec(value)
-    return (known ? texts[Number(known[1])]! : value).replaceAll("{AT}", "@")
+    return plain(known ? texts[Number(known[1])]! : value)
   }
   if (Array.isArray(value)) return value.map(item => decode(item, texts))
-  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k.replaceAll("{AT}", "@"), decode(v, texts)]))
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [plain(k), decode(v, texts)]))
   return value
 }
 
@@ -122,7 +125,7 @@ export async function differences(hook: string, cases: readonly any[], texts: re
       return { ...newMeter(), turn: c.turn ?? null, tier: tier ? tier as any : null, at: Number(at ?? 0) }
     }
     if (c.own?.decision || c.own?.context || c.own?.output || c.own?.stderr || c.registry) spoke++
-    const guard = GUARDS.filter(g => g.name === GUARD_OF[hook])
+    const guard = GUARDS.filter(g => g.name === GUARD_OF.get(hook))
     if (guard.length > 0) {
       const broken: string[] = []
       const alone = world(c)

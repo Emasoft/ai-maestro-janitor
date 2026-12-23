@@ -112,7 +112,7 @@ export function tomlValue(text: string, table: string, key: string): Value | und
   const dotted = String.raw`[ \t]*(${word}(?:[ \t]*\.[ \t]*${word})*)[ \t]*`
   const header = new RegExp(String.raw`^[ \t]*(\[\[?)${dotted}(\]\]?)[ \t]*$`)
   const entry = new RegExp(String.raw`^${dotted}=[ \t]*(\S.*)$`)
-  const inline = new RegExp(String.raw`[{,][ \t]*["']?${key}["']?[ \t]*=[ \t]*([^,}]*)`)
+  const inline = new RegExp(String.raw`^\{(?:.*?,)?[ \t]*["']?${key}["']?[ \t]*=[ \t]*([^,}]*)`)
   const names = (path: string): string => (path.match(new RegExp(word, "g")) ?? []).map(part => part.replace(/^(["'])(.*)\1$/, "$2")).join("\0")
   const read = (value: string): Value => /^true[ \t]*$/.test(value) ? true : /^false[ \t]*$/.test(value) ? false : value
   const brackets = (value: string): number => [...value.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "")].reduce((n, c) => n + ("[{".includes(c) ? 1 : "]}".includes(c) ? -1 : 0), 0)
