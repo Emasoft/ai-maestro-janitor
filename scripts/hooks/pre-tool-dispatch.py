@@ -74,7 +74,9 @@ def load(name: str) -> ModuleType:
 
 def ask_alone(name: str, raw: str) -> tuple[int, str, str]:
     """Run one guard as its own process, through hook-run.sh and uv, which installs the packages the guard declares."""
-    done = subprocess.run(["bash", str(_HOOK_RUN), str(_HERE / f"{name}.py")], input=raw, capture_output=True, encoding="utf-8", errors="replace", check=False)
+    from exe_path import exe  # noqa: PLC0415 - only for the rare guard that lacks a package
+
+    done = subprocess.run([exe("bash"), str(_HOOK_RUN), str(_HERE / f"{name}.py")], input=raw, capture_output=True, encoding="utf-8", errors="replace", check=False)
     return done.returncode, done.stdout, done.stderr
 
 
@@ -144,13 +146,11 @@ def run(raw: str, tool: str, runner: Callable[[str, str], tuple[int, str, str]] 
 
 def _log(problems: list[str]) -> None:
     """Best effort: the reason a guard did not run must not be visible only to whoever watches stderr."""
-    try:
+    with contextlib.suppress(Exception):  # logging must never decide a tool call
         import state  # noqa: PLC0415 - only on the failure path
 
         for problem in problems:
             state.log_line("pre-tool-dispatch", problem)
-    except Exception:  # noqa: BLE001,S110 - logging must never decide a tool call
-        pass
 
 
 def _on_alarm(_signum: int, _frame: FrameType | None) -> None:

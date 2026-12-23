@@ -7227,7 +7227,7 @@ fn local_mem_root_for_write() -> Result<PathBuf> {
         if in_memory_tree || !cwd.ancestors().any(|d| d.join(".git").exists()) {
             anyhow::bail!(
                 "refusing to derive the LOCAL memory root from the current directory `{}` ({}) — \
-                 set CLAUDE_PROJECT_DIR to the project's root folder",
+                 CLAUDE_PROJECT_DIR must name the project's root folder",
                 cwd.display(),
                 if in_memory_tree { "a memory folder" } else { "not inside a project: no .git" }
             );

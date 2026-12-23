@@ -443,7 +443,7 @@ Test: KNOWN DEFECT TRDD-Q6LPJTPO url-query-secret-parameter: a URL query paramet
 ## secret-header-and-session-cookie-values
 
 Reason: (d) an open defect (janitor#383): no pass reads a header inside quotes, and session is not a secret name.
-Shape: curl -H "X-Api-Key: <value>" and curl -H "Cookie: session=<value>".
+Shape: a curl call with a quoted X-Api-Key header, and one with a quoted cookie header that holds a session value.
 Hidden instead: X-Api-Key: <value> alone on its line.
 Card: TRDD-Q6LPJTPO
 Test: KNOWN DEFECT TRDD-Q6LPJTPO secret-header-and-session-cookie-values: a secret-named header or a session cookie inside a command is not hidden, the header as a whole line is

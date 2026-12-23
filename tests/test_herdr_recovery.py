@@ -171,7 +171,8 @@ def test_off_calls_nothing(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_the_kill_switch_calls_nothing(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(global_state, "kill_switch_present", lambda: True)
+    # By name: another test may have re-imported global_state, and run_once() uses the copy that is loaded now.
+    monkeypatch.setattr("global_state.kill_switch_present", lambda: True)
     rig.run(1000)
     assert rig.calls() == []
 

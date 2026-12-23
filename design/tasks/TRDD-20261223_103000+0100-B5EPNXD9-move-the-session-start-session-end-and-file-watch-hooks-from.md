@@ -4,7 +4,7 @@ title: Move the session start, session end and file watch hooks from Python into
 column: dev
 status: tasked
 created: 2026-12-23T10:30:00+0100
-updated: 2026-12-23T10:32:32+0100
+updated: 2026-12-23T16:45:01+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -57,3 +57,14 @@ Goal: a session start, a session end, a settings change and a watched file chang
 ## Approval log
 
 - 2026-12-23T10:30:00+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Result 2026-12-23
+
+The session group is built on branch feat/mods-migration in hooks/sessions/: 59 recorded cases match, 86 tests pass, a live check in a headless session passed. It is not wired in.
+Correction: on-session-start.py neither starts nor checks the daemon. Only `scripts/dispatch.py` does (`ensure_daemon_running`), that is, the heartbeat (checked in the code).
+Before the Python hooks go, the daemon needs one task, at its start and about every 10 minutes: install_rules, install_references, remove_orphaned_rules, ensure_recommended_settings, sync_user_memory_mirror, ensure_janitor_allowed. rules_installer needs the project as a parameter.
+Wiring: the four classic events in hooks/janitor-mods.ts, the event list in hooks/tests/janitor-mods.test.ts, tests/test_secret_shield_wiring_gate.py, scripts/run_secret_shield_tests.py, tests/test_memory_candidates_cli.py line 219.
+Minimum Claude Code version for this group: 2.1.353 (`$.vcs.detect`).
+Two old Python faults found on the way: sync_local_design_mirror copies the old LOCAL design folder back after the move, and probe_option_delivery looks for the options one level too high, so it never reports. Neither is carried into the mod.
+Not tested: /clear and fork in a real session, two sessions that start at once in one project, Windows and Linux, managed accounts.
+Accepted for now: a card file that is a symbolic link is no longer named at session start.

@@ -17,6 +17,10 @@ from types import ModuleType
 
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "lib"))
+
+from exe_path import exe  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ROOT / "scripts" / "hooks"
 HOOKS_JSON = ROOT / "hooks" / "hooks.json"
@@ -176,7 +180,7 @@ def test_no_package_is_declared_because_one_that_cannot_be_fetched_stops_every_g
 def test_every_guard_still_works_offline_with_an_empty_package_cache(tmp_path: Path) -> None:
     raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": "npx playwright init-agents"}, "cwd": str(tmp_path)})
     env = {**os.environ, "HOME": str(tmp_path), "CLAUDE_PROJECT_DIR": str(tmp_path), "UV_CACHE_DIR": str(tmp_path / "uv"), "UV_OFFLINE": "1", "UV_PYTHON": sys.executable}
-    done = subprocess.run(["uv", "run", "--script", "--quiet", str(HOOKS / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=60, env=env, check=False)
+    done = subprocess.run([exe("uv"), "run", "--script", "--quiet", str(HOOKS / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=60, env=env, check=False)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
 

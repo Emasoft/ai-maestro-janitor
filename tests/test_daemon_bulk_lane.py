@@ -232,6 +232,7 @@ def test_build_tasks_background_split_pins_the_survival_beats_foreground() -> No
         "github-config-audit",
         "session-upkeep",  # a fleet scan plus up to six `lean-ctx` calls (TRDD-HYHUEHDK)
         "ticket-launch",  # a fleet scan plus a launch that may wait 60 s (TRDD-JM1U649N)
+        "herdr-recovery",  # reads one terminal after another, each a call that can wait (TRDD-F6LC853D)
     }
     assert tasks["oauth-rotator-tick"] is False
     assert tasks["fleet-stop"] is False

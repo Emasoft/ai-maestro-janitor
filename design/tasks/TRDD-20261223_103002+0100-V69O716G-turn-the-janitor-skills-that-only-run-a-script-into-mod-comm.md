@@ -4,7 +4,7 @@ title: Turn the janitor skills that only run a script into mod commands and tool
 column: todo
 status: tasked
 created: 2026-12-23T10:30:02+0100
-updated: 2026-12-23T10:32:34+0100
+updated: 2026-12-23T10:56:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -34,7 +34,7 @@ Goal: a janitor command does its work in the mod. Owner, earlier order (verbatim
 
 ## Acceptance
 
-- [ ] The table is in this card and covers all 64 skills
+- [x] The table is in this card and covers all 64 skills
 - [ ] Each skill marked for conversion is a mod command or tool with a test, and its script is gone when nothing else uses it
 
 ## Contract shared by the migration cards (parent TRDD-WUIN2IGF)
@@ -52,3 +52,15 @@ Goal: a janitor command does its work in the mod. Owner, earlier order (verbatim
 ## Approval log
 
 - 2026-12-23T10:30:02+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Table 2026-12-23, all 64 skills
+
+- Mod command, work done in the mod (13): auto-commit-on, auto-commit-off, auto-commit-status, autofix-on, autofix-off, auto-repomap-on, auto-repomap-off, memory-frequency, auto-manage-oauth-on, auto-manage-oauth-off, auto-manage-oauth-both, findings, resume. They read or write one small settings or state file.
+- Mod command and tool, already mostly in the harness-command mod (3): reload-plugins, reload-skills, global-reload-skills. The scripts reload_trigger.py and reload_skills_trigger.py type into the terminal and go.
+- Mod command, state that the daemon reads (5): arm, disarm, global-arm, global-disarm, show-global-status. After TRDD-OM29HYP7 there is no cron to make, so arm and disarm write one flag.
+- Mod command and tool over the ticket files (2): support-tickets, support-open-ticket. ticket_cli.py stays for the repair agent and the daemon until they use the tool.
+- Mod command, numbers from the session itself (2): token-report, token-attribution. `$.session.usage()` and `turn.step` give the numbers; older sessions come from the log the meter writes.
+- Mod command that starts one real program (7): plugin-install, plugin-upgrade, plugin-uninstall (claude plugin), rotate-account-to, capture-all-logins, repin-integrity, identify-environment. The mod asks and shows; the work on accounts, plugins and pins stays in the program that the daemon also uses.
+- Tool and command, script stays because other programs call it (2): safe-delete (agents, hooks and scripts call it), secrets-shield-scan (the git commit hook calls it).
+- Daemon does the scan, command shows the result (3): audit, doctor, gitignore-fix.
+- Stays a skill: instructions for judgement, no script or only helper scripts (27): actions-up, branch-protection-setup, credential-window-audit, dependabot-doctor, fork-pr-cache-audit, github-config-fix, github-workflow-create, github-workflow-doctor, refresh-cc-logins, project-cld-md-optimizer, skill-bundle-audit, supply-chain-watcher, support-work-ticket, and the 14 memory skills: atomize, bootstrap, conflict, consolidate, enrich, harvest, recall, record-recent, relocate, repair, retro-lesson, split, update, write.

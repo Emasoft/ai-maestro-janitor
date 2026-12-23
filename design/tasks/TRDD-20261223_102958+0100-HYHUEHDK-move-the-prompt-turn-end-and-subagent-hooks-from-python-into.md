@@ -4,7 +4,7 @@ title: Move the prompt, turn end and subagent hooks from Python into the janitor
 column: dev
 status: tasked
 created: 2026-12-23T10:29:58+0100
-updated: 2026-12-23T10:32:30+0100
+updated: 2026-12-23T18:46:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -59,3 +59,23 @@ Goal: a prompt, a turn end and a subagent start no janitor process. Measured 202
 ## Approval log
 
 - 2026-12-23T10:29:58+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Result 2026-12-23
+
+The prompt, turn end and subagent group is built on branch feat/mods-migration in hooks/turns/: 248 of 248 recorded cases match, 280 tests pass, not wired in. Report: reports/mods-forge-agent/20261223_173741+0100-turns-mod.md.
+Decision: the turn-end commit goes to the daemon. The mod checks and writes a request file, the daemon commits. Until that exists the mod starts the Python worker only when there is something to commit (15 of 49 recorded cases).
+Decision: set `_OAUTH_RECOVERY_GRACE_S` in scripts/daemon.py from 120 to 0 in the change that wires the mod, because the child it waits for no longer exists.
+Open: a failed turn in a session that ends at once (`claude -p`) left only `rate-limited.flag`, seen once. The daemon must treat a flag without its `since` file as a new failure. Open too: a mod cannot take `pending-agents.lock`, so one update can be lost.
+Wiring: the prompt handler must not run inside `contained()`, or a private text reaches Claude after a throw; use the `.catch` named in the report.
+Better than today: the private memory commands no longer leave their text in the transcript, and the form with the plugin name in front is blocked too.
+
+## Design of the daemon part 2026-12-23
+
+1. Commit request. The mod writes, in one step, one JSON file per repository in the machine state folder of the daemon (folder commit-requests, name from a hash of the real root path): version, root, session, requested_at. A newer request replaces the older one.
+2. A daemon task takes each request, runs auto_commit.run_once for that root in a child process of its own with the time limit of today, and deletes the request. run_once checks every switch, pause and git state again, so a stale request cannot commit something it should not. The task must not hold up the 60 second tasks.
+3. The request file is input: accept only an absolute, existing git root whose .janitor folder exists; ignore links, other owners and unknown versions; never put a value of the file into a shell string.
+4. Fallback in the mod: when no daemon is alive, when the daemon left a note that it cannot reach that root (macOS can deny a background process an external volume), or when a request is older than 10 minutes, the mod starts the worker as it does now. A commit is never lost silently.
+5. _OAUTH_RECOVERY_GRACE_S becomes 0 when the Python StopFailure hook goes, because the child that the grace waits for goes with it.
+6. rate-limited.flag without rate-limited-since.ts counts as a failure that starts at the time of the flag file; the daemon writes the missing file and the recovery request once.
+7. New task session-upkeep, at daemon start and every 600 seconds: install_rules, install_references, remove_orphaned_rules, ensure_recommended_settings, sync_user_memory_mirror, ensure_janitor_allowed (TRDD-B5EPNXD9). Rules of a project install go to each live project root, passed as a parameter. Under the kill switch it does nothing: a deliberate stop also stops the memory mirror. Accepted.
+8. The Python hooks stay and keep working until the mod is wired, so each step can ship alone.

@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-23T08:46:03+0100
+updated: 2026-12-23T21:19:16+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -142,3 +142,10 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 ## Open obligation: library issue 7 consumer question
 
 2026-12-19: the library session asked whether any of its eight tool-context shapes (URL query token, netrc password, config set of a secret name, sshpass -p, docker login -p, curl -u/--user, openssl -k/-K/-pass, glued mysql -p) must stay visible for janitor consumers, and which output change would break the janitor. Not checked. It plans one design card and no code until the owner approves. Also open: the per-label J1 to J7 answers for issue 16; the fixtures are probably in the 410 stash, whose read the guard refused twice (both without a stated reason; narrower read forms not yet tried). Nothing here is owner approval.
+
+## Release candidates of v0.5.0
+
+2026-12-23: rc6 is rejected. Its author reports that redactJsonLine and redactText on a JSON line skip the rules after a first marker in a string with terminal codes, so a second value can stay visible (not yet reproduced here). Wait for rc7 with commit and sha256, then run the whole comparison again (kit in reports_dev/sonnet-worker/v050rc6/work). Accepted for the retest: a word glued to a token by a colour code may be hidden with it; the one announced miss is assignment-glued-to-a-token. Until a version passes, our own copy keeps its known gap: a token cut by a colour code stays readable.
+- 2026-12-23T18:25:09+0100: the library session reports that it compared our hooks/secret-shield at b2c37797b by names and kinds only (not rule bodies, not tests). Missing there were openKeyChars and the pass redactCallValues (janitor issue 443); both are ported with call-values.test.ts for rc7. It asks to be told of every rule added or changed in our copy before the switch. It also reports owner rulings given in its own session: library issue 17 design and build, issue 16 accept the limits. That is its report, not confirmed here. Our release branch has no shield change after b2c37797b.
+- 2026-12-23T21:11:42+0100: rc7 arrived (tag v0.5.0-rc7, commit ab79a122, bridge sha256 70f03522, both confirmed on GitHub). The full comparison runs. Before our switch the library must also hide two provider tokens glued after an escaped tab in a JSON line (its card TAZDN7T1, offered for 0.5.1, not confirmed); our copy hides them, v0.4.0 and rc7 do not (its report).
+- The rc7 notes were read whole. They name three forms that v0.4.0 hid by chance and rc7 shows, each only with a terminal code in the text: assignment-glued-to-a-token, value-before-a-glued-secret, quoted-value-behind-a-glued-name. They do not count against the release of 0.5.0. For our switch each one that our copy hides must be decided.

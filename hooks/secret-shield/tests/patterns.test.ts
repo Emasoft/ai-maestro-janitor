@@ -532,11 +532,12 @@ describe('isLowercaseSlug and isDottedName accept exactly the strings the old re
     }
     return all
   }
-  test('slug: every string over a z - _ . / A and a line feed, up to 6 characters', () => {
+  // WHY timeoutMs 30000: about 300,000 strings each; on a busy host the first took 5.2 s, over the default 5 s.
+  test('slug: every string over a z - _ . / A and a line feed, up to 6 characters', { timeoutMs: 30000 }, () => {
     const differ = every(['a', 'z', '-', '_', '.', '/', 'A', '\n'], 6).filter(s => isLowercaseSlug(s) !== OLD_SLUG.test(s))
     expect(differ).toEqual([])
   })
-  test('dotted name: every string over a Z 0 - . _ and a line feed, up to 6 characters', () => {
+  test('dotted name: every string over a Z 0 - . _ and a line feed, up to 6 characters', { timeoutMs: 30000 }, () => {
     const differ = every(['a', 'Z', '0', '-', '.', '_', '\n'], 6).filter(s => isDottedName(s) !== OLD_DOTTED.test(s))
     expect(differ).toEqual([])
   })

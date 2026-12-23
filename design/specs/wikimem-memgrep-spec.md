@@ -1172,7 +1172,7 @@ Their flags, which WM-CLI-10 holds them to:
   comma-separated key-phrase list whose internal spaces become `_`, i.e. the verb applies
   WM-ATOM's phrase grammar for the author. Omitting it is unrepresentable because an atom with no
   keywords is unfindable (WM-RCL-01) — a write that succeeds into invisibility is the worst
-  outcome available. Optional: `--desc`, `--type`, `--trdd`, `--hidden`.
+  outcome available. Optional: `--desc`, `--type`, `--trdd`, `--hidden`, `--claude-mem-ref <NOTE>` (the harness note the atom mirrors, which `find-claude-mem-ref` looks up) and `--claude-mem-hash <HASH>` (that note at harvest time). The last two take one token: no spaces, commas, quotes or brackets. `update-mem-atom` takes them too and keeps the current value when they are left out; they are not valid with `--lesson`.
 - `update-mem-atom --lesson --atom <ID>` (WM-CLI-16) — folds `add-lesson`'s behaviour into
   `update-mem-atom` as an ALTERNATE mode: body-on-stdin becomes the DO-NOT/BECAUSE/DO lesson text,
   `--atom` names the atom it corrects/annotates, and `--supersedes` (bare, no value in this mode)

@@ -614,7 +614,7 @@ function redactConnectionStrings(text: string, hits: Hits, found: Map<string, st
 }
 
 // A call that names a secret in its first string argument and passes the value as the second one: `vi.stubEnv("API_KEY", "...")`, `monkeypatch.setenv(...)`,
-// `os.environ.setdefault(...)`, `os.putenv(...)`. The assignment pass needs `=` or `:` between name and value, so these were not read (janitor#443).
+// and the calls of the Python os module that write an environment variable. The assignment pass needs `=` or `:` between name and value, so these were not read (janitor#443).
 // The name goes through isSecretName and the value through the checks of the line pass, so a name that is not secret and a placeholder stay as written.
 // Linear: the match starts at a `(` and reads it, a whitespace run, a quoted name, one comma and the value's opening quote with flat loops only; the value is
 // read by hand (quotedEnd) up to its own quote at most, which the next call quoting a value that way holds, so the walks of one quote kind never overlap.
@@ -669,8 +669,8 @@ function redactCallValues(text: string, hits: Hits, found: Map<string, string>):
 export function openKeyChars(value: unknown): number {
   let total = 0
   mapStrings(value, node => {
-    // A copy of the shared /g RegExp (rules/rule.ts).
-    for (const match of node.matchAll(new RegExp(privateKey.pattern))) if (!match[0].endsWith(`-----END ${match[1]}-----`)) total += match[0].length
+    // matchAll works on its own copy of the shared /g RegExp, so the lastIndex of the original stays 0 (rules/rule.ts).
+    for (const match of node.matchAll(privateKey.pattern)) if (!match[0].endsWith(`-----END ${match[1]}-----`)) total += match[0].length
     return node
   })
   return total

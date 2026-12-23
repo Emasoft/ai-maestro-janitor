@@ -7039,7 +7039,9 @@ fn new_mem_topic_refuses_a_local_root_derived_from_a_non_project_cwd() {
     let home = TempDir::new("local-root-407");
     let outside = home.join("plain");
     let memory = home.join(".claude/projects/slug/memory");
-    for cwd in [&outside, &memory] {
+    // A `.git` above the memory folder must not make it look like a project.
+    std::fs::create_dir_all(home.join(".claude/.git")).unwrap();
+    for cwd in [&outside, &memory, &memory.join("sub")] {
         std::fs::create_dir_all(cwd).unwrap();
 
         let out = memgrep_cmd(env!("CARGO_BIN_EXE_memgrep"))
@@ -7060,6 +7062,33 @@ fn new_mem_topic_refuses_a_local_root_derived_from_a_non_project_cwd() {
         assert!(!out.status.success(), "{}: {err}", cwd.display());
         assert!(err.contains("CLAUDE_PROJECT_DIR"), "{err}");
     }
+}
+
+/// #407, the other side: the refusal must not cost a real project its first LOCAL page.
+#[test]
+fn new_mem_topic_accepts_a_local_root_derived_from_a_git_project() {
+    let home = TempDir::new("local-root-git-407");
+    let project = home.join("proj");
+    std::fs::create_dir_all(project.join(".git")).unwrap();
+
+    let out = memgrep_cmd(env!("CARGO_BIN_EXE_memgrep"))
+        .args([
+            "new-mem-topic", "--tier", "component", "--name", "probe-407", "--type", "feedback",
+            "--description", FIXTURE_PAGE_DESC,
+        ])
+        .current_dir(&project)
+        .env("HOME", home.as_str())
+        .env("MEMGREP_USER_MEM_ROOT", home.join("user"))
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove("MEMGREP_PROJECT_DIR")
+        .env_remove("WIKIMEM_LOCAL_SCOPE_PATH")
+        .output()
+        .expect("failed to run memgrep");
+
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stores: Vec<_> = std::fs::read_dir(home.join(".claude/projects")).unwrap().flatten().collect();
+    assert_eq!(stores.len(), 1, "one LOCAL store, the project's: {stores:?}");
+    assert!(stores[0].path().join("memory/probe-407.md").is_file());
 }
 
 /// #407: a path that does not exist is not a healthy unindexed root.

@@ -4,7 +4,7 @@ title: Move the tool-call guards and checks from Python hooks into the janitor m
 column: dev
 status: tasked
 created: 2026-12-23T10:29:57+0100
-updated: 2026-12-23T10:32:27+0100
+updated: 2026-12-23T21:32:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -60,3 +60,15 @@ Goal: a tool call starts no janitor process. Measured 2026-12-23 on this Mac ove
 ## Approval log
 
 - 2026-12-23T10:29:57+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Result 2026-12-23
+
+The guard group is built on branch feat/mods-migration in hooks/guards/: 2,026 of 2,026 recorded calls match the Python hooks; it refuses in an interactive, a headless and a background session and in their subagents. It is not wired in. Report: reports/mods-forge-agent/20261223_173400+0100-guards-mod.md.
+Decision: the upload pattern of the Python guard for curl never matches a host without http:// or https://, so a secret file piped to `curl -d @- host` passes. The mod fixes this: refuse it, with a test. This is a stricter rule than Python, on purpose.
+Open, for a fresh builder: that curl rule; the few invalid bunfig.toml and pnpm-workspace.yaml texts where the mod stays silent and Python denies (fix each one where Python is right); a second full mutant run (22 of 218 survived the first); a type check of the final code.
+
+## Notes 2026-12-23
+
+- False positive of the Bash guards: they refuse a here-document that only writes a test file with a guarded text in it (package manager and environment rules). Two builders met it and wrote the files with Write or Edit instead. The files hold the text as test data only. The owner allowed that way for test files on 2026-12-23 (below). The guard also refuses a shell command that writes a note with such a text quoted in it; that is outside the permission. A fix in the guard would judge the text of a here-document only when it goes to an interpreter, not when it goes to a file.
+- Open gap of the release-age guard: a version tag such as latest is not resolved for uv packages (the guards builder keeps the Python behaviour there). npm tags and scoped names are being added.
+- Owner decision 2026-12-23, verbatim: "yes you can do it in these cases". The question was whether agents may use Edit or Write for test files that hold dangerous-looking text when a Bash guard refuses to write them. Limits as asked: test files only, and every case is reported.

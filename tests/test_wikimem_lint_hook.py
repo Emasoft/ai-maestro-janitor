@@ -158,7 +158,7 @@ def test_the_message_says_validate_would_not_have_caught_it(tmp_path):
     """The author's mistake was trusting `validate`; the message must correct that belief."""
     p = _memory_page(tmp_path, BROKEN_PAGE)
     proc = _run_hook({"tool_name": "Edit", "tool_input": {"file_path": str(p)}})
-    assert "validate" in proc.stderr and "does not exist" in proc.stderr
+    assert "`memgrep validate` does NOT catch these" in proc.stderr and "checks the search index" in proc.stderr
 
 
 def test_a_clean_page_is_silent(tmp_path):
