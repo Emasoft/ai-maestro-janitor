@@ -4,7 +4,7 @@ title: Run the quiet heartbeat from a mod timer at zero model tokens
 column: todo
 status: tasked
 created: 2026-11-29T23:55:58+0100
-updated: 2026-12-23T10:32:24+0100
+updated: 2026-12-23T10:53:24+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -30,3 +30,25 @@ every cron fire is a billed model turn (96 a day per armed session at */15). Pro
 ## Approval log
 
 - 2026-11-29T23:55:58+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Design 2026-12-23 (replaces the proposal above)
+
+Count: 611 heartbeat turns in 24 hours in 16 projects on this Mac, each a paid model turn that mostly answers "janitor heartbeat".
+Who does what: the daemon runs `scripts/dispatch.py` for every open armed project at the cadence of that project. The mod of each session starts no program: it reads one result file on a timer.
+Session card: the daemon cannot see the session. The mod writes one small file per session with the project folder, session id, process id, armed state and the plugin options (a daemon process gets no CLAUDE_PLUGIN_OPTION values), and stamps it on each tick, as hooks/liveness already does. The daemon runs the dispatcher with those values and skips a card whose stamp is old or whose process is gone.
+One run per project: when several sessions are open in one project, the detectors run once. The session that worked last gets the result.
+Result file: the daemon writes the token lines and the drift lines of a fire as JSON, by atomic rename, with a rising number. The mod keeps the last number it handled.
+What the mod does with a result: quiet, nothing. Reload tokens, the harness-command mod already runs those commands. Resume, one prompt through the nudge mod, with its idle rules. Drift lines for the agent, one prompt when the session is idle, at most one waiting. Renew and self-disarm end with the cron.
+Security: a prompt from the mod names the janitor as the sender and carries findings as data. The bare-token protocol and its rule file are no longer needed for sessions with the mod.
+Prompt cache: today a fire also keeps the cache warm. That stays available as a switch that is off by default: one `$.model.fork` with a one-token answer shortly before the cache ends, only while work is open. The nudge already restarts sessions that have work.
+Rate limit: today a fire that arrives proves that the API answers again. The nudge mod sees the failed turn and the plan limits itself (`$.session.usage()`), so it takes that over.
+Change over: a session whose mod has written a card gets no cron at arm time and deletes an existing one. A session without the mod keeps the cron until Claude Code versions without mods are dropped.
+Needs: TRDD-I6FUQ4SD (the daemon reads session files) becomes part of this card. Order: after TRDD-A42NUWKO, TRDD-HYHUEHDK and TRDD-B5EPNXD9, because the session card is written by the session group.
+
+## Acceptance
+
+- [ ] An idle armed session uses no model tokens for the heartbeat over one hour, measured from the transcript
+- [ ] A detector finding made on purpose reaches the right session once, and a quiet fire reaches none
+- [ ] Two sessions in one project: detectors run once per cadence
+- [ ] The daemon stopped: the mod says so once and nothing else breaks
+- [ ] No session starts a janitor process on a timer, measured
