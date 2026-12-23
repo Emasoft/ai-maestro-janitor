@@ -18,7 +18,8 @@ test('a failed git check answers failed and writes the exit status, signal and g
     expect(written.length).toBe(1)
     expect(written[0]).toContain('exit status 128')
     expect(written[0]).toContain('signal null')
-    expect(written[0]).toContain('not a git repository')
+    // Only the start: the rest of the sentence differs between git versions.
+    expect(written[0]).toContain('stderr: fatal: ')
   } finally {
     stderr.mockRestore()
     rmSync(root, { recursive: true, force: true })

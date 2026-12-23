@@ -65,7 +65,7 @@ describe('call form: a secret name, then the value', () => {
     expect(redactJsonLine(nested).text).toBe(JSON.stringify({ command: `vi.stubEnv("API_KEY", "${HIDDEN}")` }))
   })
 
-  test('many calls whose value stops at the next call: eight times the text takes about eight times as long', { timeoutMs: 120000 }, () => {
+  test('many calls whose value stops at the next call: growth is linear', { timeoutMs: 120000 }, () => {
     // Each value holds a space, so none is hidden or skipped and every opening is walked: a walk that ran past its own quote would be quadratic.
     const unit = "f('token', 'ab "
     const t = measureLinear(text => redact(text).text.length, repeats => unit.repeat(repeats), 1000, 8000)
