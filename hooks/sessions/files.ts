@@ -118,14 +118,13 @@ export async function markdownBelow($: EngineInterface, root: string, skip: Read
   return found
 }
 
-/** How many notes a memory root holds. A link that leaves the root is a note of another scope. */
-export async function countNotes($: EngineInterface, root: string): Promise<number> {
+/** The notes of a memory root. A link that leaves the root is a note of another scope. */
+export async function notesBelow($: EngineInterface, root: string): Promise<string[]> {
   const notes = (await markdownBelow($, root, NOT_NOTES)).filter(entry => isNote(entry.path))
-  const links = notes.filter(entry => entry.isLink)
-  if (links.length === 0) return notes.length
+  if (!notes.some(entry => entry.isLink)) return notes.map(entry => entry.path)
   const realRoot = (await realPath($, root)) ?? root
-  const targets = await Promise.all(links.map(link => realPath($, link.path)))
-  return notes.length - targets.filter(target => target === null || !isInside(target, realRoot)).length
+  const targets = await Promise.all(notes.map(entry => (entry.isLink ? realPath($, entry.path) : realRoot)))
+  return notes.filter((_entry, i) => isInside(targets[i] ?? "", realRoot)).map(entry => entry.path)
 }
 
 /** A real repository, not an empty or half-made `.git`: git passes those by (scripts/lib/git_utils.py: is_repo_dir). */

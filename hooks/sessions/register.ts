@@ -1,6 +1,6 @@
 import type { EngineInterface, EventName, EventResult, Hook, PluginOptions, Register } from "claude-code"
 
-import { activeCards, boardLines, HEAD_BYTES, isCardFile, lookupFailed, MAX_CARDS, READ_ALL_UP_TO, SEARCH } from "./cards"
+import { activeCards, boardLines, HEAD_BYTES, isCardFile, lookupFailed, MAX_CARDS, SEARCH, searchedFields } from "./cards"
 import { appendText, entries, kindOf, markdownBelow, memoryBelow, notesBelow, readBytes, readText, realPath, removeFile, replaceFile } from "./files"
 import { CURSOR, LEDGER, surfaced, withFinding } from "./findings"
 import { ARMED, ARMED_LINE, CRON_CHECK, generation, INSTALL_LINE, isFreshLoad, KILL_SWITCH, needsArming, provenance, RELOAD, serverGeneration, SKILLS_RELOAD, stopReminder } from "./heartbeat"
@@ -18,7 +18,7 @@ import { DECLARED, declaration, OBSERVED, stampsForFile, stampsForSettings, watc
 //
 // Observe: classic.SessionStart, classic.SessionEnd, classic.ConfigChange, classic.FileChanged. Do: $.fs (the janitor's
 // state, memory and card files), $.vcs.detect (which repository a folder is in), $.settings.read (the enabled plugins),
-// $.process.run (`ps`, once per claude process, see commandLine; `git grep` over a board of many cards), $.ui.log (what
+// $.process.run (`ps`, once per claude process, see commandLine; `git grep`, once per card folder), $.ui.log (what
 // the person has to see).
 //
 // A session waits only for the text it is given. Everything else a start does runs from a timer after the handler has
@@ -108,8 +108,11 @@ async function armingLine($: EngineInterface, facts: Facts, notes: string[]): Pr
   return null
 }
 
-async function projectMemory($: EngineInterface, at: Places, notes: string[]): Promise<string | null> {
-  const copy = await $.vcs.detect({ path: at.projectDir })
+/** The repository a folder is in. Asked once for the project folder, which the memory and the board both start from. */
+type Lookup = ReturnType<EngineInterface["vcs"]["detect"]>
+
+async function projectMemory($: EngineInterface, at: Places, project: Lookup, notes: string[]): Promise<string | null> {
+  const copy = await project
   if (copy !== null) return `${copy.root}/.claude/project/memory`
   const below = await memoryBelow($, at.projectDir)
   if (below.note !== null) notes.push(below.note)
@@ -117,8 +120,8 @@ async function projectMemory($: EngineInterface, at: Places, notes: string[]): P
 }
 
 /** The memory roots that exist, each once. */
-async function memoryScopes($: EngineInterface, at: Places, notes: string[]): Promise<Scope[]> {
-  const project = await part(notes, "PROJECT memory lookup", () => projectMemory($, at, notes))
+async function memoryScopes($: EngineInterface, at: Places, lookup: Lookup, notes: string[]): Promise<Scope[]> {
+  const project = await part(notes, "PROJECT memory lookup", () => projectMemory($, at, lookup, notes))
   const scopes: Scope[] = []
   const seen = new Set<string>()
   for (const [name, root] of [["LOCAL", at.localMemory], ["PROJECT", project], ["USER", at.userMemory]] as const) {
@@ -163,31 +166,48 @@ async function cardFolder($: EngineInterface, projectDir: string, option: unknow
   return real !== null && realProject !== null && isInside(real, realProject) ? folder : null
 }
 
-/** The cards of a folder that can be in work. Hundreds of them are not read one by one while the session waits. */
-async function cardFiles($: EngineInterface, folder: string | null): Promise<string[]> {
-  if (folder === null) return []
-  const files = (await entries($, folder)).filter(entry => !entry.isDir && isCardFile(entry.name))
-  if (files.length <= READ_ALL_UP_TO) return files.map(entry => entry.path)
+/** A card file; `head` comes from the search alone until `isRead`. */
+type Card = { path: string; head: string; isRead: boolean }
+
+async function readHead($: EngineInterface, path: string): Promise<Card> {
+  const head = await $.fs.read(path, { offset: 0, length: HEAD_BYTES }).catch(() => "")
+  return { path, head, isRead: true }
+}
+
+/** The cards of a folder, by one search; without git each one is read. */
+async function cardsIn($: EngineInterface, folder: string | null): Promise<Card[]> {
+  if (folder === null || (await kindOf($, folder)) !== "dir") return []
   try {
     const { exitCode, stdout } = await $.process.run(SEARCH, { cwd: folder, timeoutMs: 5_000 })
-    // 0 is found, 1 is none. The search passes links by, so those are read.
+    // 0 is found, 1 is none.
     if (exitCode <= 1) {
-      const found = new Set(stdout.split("\0"))
-      return files.filter(entry => entry.isLink || found.has(entry.name)).map(entry => entry.path)
+      const found = [...searchedFields(stdout)].filter(([name]) => isCardFile(name)).sort(([a], [b]) => (a < b ? -1 : 1))
+      return found.map(([name, head]) => ({ path: `${folder}/${name}`, head, isRead: false }))
     }
   } catch {
-    // No git, or too slow: read them all.
+    // No git, or too slow.
   }
-  return files.map(entry => entry.path)
+  const files = (await entries($, folder)).filter(entry => !entry.isDir && isCardFile(entry.name))
+  return Promise.all(files.map(entry => readHead($, entry.path)))
+}
+
+/** The newest cards in work. A card that only the search has seen is read before it is named. */
+async function newestCards($: EngineInterface, cards: Card[]): Promise<string[]> {
+  for (;;) {
+    const top = activeCards(cards).slice(0, MAX_CARDS)
+    const unread = cards.filter(card => !card.isRead && top.includes(card.path))
+    if (unread.length === 0) return top
+    await Promise.all(unread.map(async card => Object.assign(card, await readHead($, card.path))))
+  }
 }
 
 /** The cards in work, of the working copy the session stands in and of the LOCAL board in its main checkout. */
-async function board($: EngineInterface, facts: Facts, cwd: string, option: unknown): Promise<string | null> {
+async function board($: EngineInterface, facts: Facts, cwd: string, project: Lookup, option: unknown): Promise<string | null> {
   let projectDir = cwd === "" ? facts.at.projectDir : cwd
   let mainRoot: string | null = projectDir
   let notice: string | null = null
   try {
-    const copy = await $.vcs.detect({ path: projectDir })
+    const copy = await (projectDir === facts.at.projectDir ? project : $.vcs.detect({ path: projectDir }))
     if (copy !== null) {
       projectDir = copy.root
       mainRoot = copy.mainRoot ?? copy.root
@@ -197,15 +217,7 @@ async function board($: EngineInterface, facts: Facts, cwd: string, option: unkn
     mainRoot = null
   }
   const folders = [mainRoot === null ? null : `${mainRoot}/.claude/local/design/tasks`, await cardFolder($, projectDir, option)]
-  const files = (await Promise.all(folders.map(folder => cardFiles($, folder)))).flat()
-  const heads = await Promise.all(files.map(async path => {
-    try {
-      return { path, head: await $.fs.read(path, { offset: 0, length: HEAD_BYTES }) }
-    } catch {
-      return { path, head: "" }
-    }
-  }))
-  const chosen = activeCards(heads).slice(0, MAX_CARDS)
+  const chosen = await newestCards($, (await Promise.all(folders.map(folder => cardsIn($, folder)))).flat())
   const cards = await Promise.all(chosen.map(async path => ({ path, text: await readText($, path) })))
   const text = cards.length === 0 ? null : boardLines(cards, projectDir, facts.at.home)
   return [notice, text].filter(line => line !== null).join("\n") || null
@@ -351,14 +363,15 @@ async function start($: EngineInterface, options: PluginOptions, e: SharedEvent<
   notes.push(`source=${facts.source}`)
   const talks = !facts.isBackground
   const tests = talks && !facts.isAgent && isOn(selfTests)
-  const scopes = memoryScopes($, facts.at, notes)
+  const project = $.vcs.detect({ path: at.projectDir })
+  const scopes = memoryScopes($, at, project, notes)
   const [cron, memory, findings, test, arming, cards] = await Promise.all([
     talks ? part(notes, "cron-liveness nudge", () => cronCheck($, facts)) : null,
     talks && isOn(options["memory_breadcrumb"]) ? part(notes, "memory breadcrumb", () => memoryLine($, scopes)) : null,
     talks ? part(notes, "findings inbox", () => inbox($, facts)) : null,
     tests ? part(notes, "harness self-test", () => selfTest($, facts)) : null,
     talks ? part(notes, "arming line", () => armingLine($, facts, notes)) : null,
-    part(notes, "card board", () => board($, facts, e.cwd, options["trdd_path"])),
+    part(notes, "card board", () => board($, facts, e.cwd, project, options["trdd_path"])),
   ])
   const drift = test === null || test.problem === null ? null : driftLine(test.problem)
   if (drift !== null) show($, drift)

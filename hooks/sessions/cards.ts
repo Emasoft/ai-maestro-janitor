@@ -10,13 +10,24 @@ export const HEAD_BYTES = 16_000
 const HEAD_CHARS = 4000
 const ACTIVE = new Set(["dev", "testing", "ai_review"])
 
-/** Up to here every card is read: that costs less than starting a program. */
-export const READ_ALL_UP_TO = 40
-/** One search for the cards that may be in work, run in their folder. It names too many rather than too few. */
-export const SEARCH = [
-  "git", "grep", "--no-index", "--text", "--files-with-matches", "--null", "--max-depth", "0",
-  "-E", "^(column|status):[^[:alnum:]]*(dev|testing|ai_review|in-progress)[^[:alnum:]]*$", "--", ".",
-]
+/**
+ * The fields of every card in a folder, printed as `<name>\0<line>`; run in that folder. Reading hundreds of cards, or
+ * only listing their folder, takes longer than this one program.
+ */
+export const SEARCH = ["git", "grep", "--no-index", "--text", "--null", "--max-depth", "0", "-E", "^(column|status|updated):", "--", "."]
+
+/**
+ * What the search says of each card, by file name. A field also counts here when it stands below the head of its card,
+ * so a card looks at least as active and as new as it is: read it before you trust it.
+ */
+export function searchedFields(stdout: string): Map<string, string> {
+  const fields = new Map<string, string>()
+  for (const line of stdout.split("\n")) {
+    const cut = line.indexOf("\0")
+    if (cut > 0) fields.set(line.slice(0, cut), `${fields.get(line.slice(0, cut)) ?? ""}${line.slice(cut + 1)}\n`)
+  }
+  return fields
+}
 
 export function isCardFile(name: string): boolean {
   return name.startsWith("TRDD-") && name.endsWith(".md")
