@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-23T22:13:50+0100
+updated: 2026-12-24T00:38:36+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -37,3 +37,4 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 - 2026-12-23T08:46:01+0100: OPEN DESIGN QUESTION from 411 and 437, for the main agent: a tracked hook that a person repaired by hand, with a reachable shield call, still reads as gate-state=unverified and makes ensure exit 3. Recognising it needs a rule that proves the call is reached on every successful path; until then the report stays strict. Also: the tests named in the closing notes of 411 and 437 are in the installed 3.13.2 copy, checked.
 - 2026-12-23T09:47:39+0100: 393 CLOSED (fixed in v3.13.3, test added). 419 DONE on this branch, card TRDD-HZUV1NCX, closes with the next release. 348: the question about old reports in a consumer project is answered; it stays open for item 5, the local design folder (TRDD-M5BRPISQ, ordered rollout with ai-maestro). Rust part: 521 unit and 255 integration tests pass, clippy clean; the proofs that each test fails without its fix are running.
 - 2026-12-23T22:13:47+0100: RELEASED 3.13.4 (tag v3.13.4, f2759d9f5) and installed here, memgrep included. The GitHub check CI on main is red: two memgrep options of 363 are missing in the spec. The local suite did not see it because it ran a memgrep binary three weeks old. Both are fixed on release/next-3.13.4 (cf4f5b069) and go out with the next release. A worker checks each fixed issue against the release and drafts the closing replies. The weekly audit was run once by hand: it updated issue 456 in place and opened no new one.
+- 2026-12-24T00:38:34+0100: 24 issues CLOSED with evidence after 3.13.4: 387 419 439 395 399 412 432 458 443 457 372 390 396 397 429 451 385 450 459 380 414 416 407 388. Progress replies on 18 that stay open. Per defect: reports/sonnet-worker/20261224_001023+0100-close-3134.md. Next package for release/next-3.13.4, two workers: memgrep 445 446 371 386 358 (move verb) 436 363 (flags in the harvest skill); Python and scanner 389 433 415 454 420 398 (rule text) 403 (test). 421 goes away with the Python prompt hook. Owner decisions: 405 and 438 with 444 409 408 (excluding files from the UBS step), 383 and 453 with the library adoption.
