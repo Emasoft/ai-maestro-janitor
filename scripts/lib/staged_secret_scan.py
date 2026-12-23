@@ -89,6 +89,8 @@ class Finding(NamedTuple):
     path: str
     line: int | None
     kind: str
+    # The scanner ran out of time before it could locate the lines (janitor#458); see _refuse_unfinished.
+    locate_timeout: bool = False
 
 
 class ScanResult(NamedTuple):
@@ -283,8 +285,29 @@ def _as_findings(records: list[dict[str, object]]) -> list[Finding]:
     out: list[Finding] = []
     for r in records:
         line = r.get("line")
-        out.append(Finding(str(r.get("path")), line if isinstance(line, int) else None, str(r.get("kind"))))
+        out.append(Finding(str(r.get("path")), line if isinstance(line, int) else None, str(r.get("kind")), r.get("locate_timeout") is True))
     return sorted(set(out), key=lambda f: (f.path, f.line or 0, f.kind))
+
+
+def _refuse_unfinished(findings: list[Finding], name: Callable[[Finding], str]) -> None:
+    """ScannerError when a blocking finding has no line only because the scanner ran out of time (janitor#458).
+
+    WHY an error and not a finding: without a line it cannot be compared with HEAD, so old values of a large file were
+    reported as a new secret on a loaded machine. The commit is still refused (the scan did not finish). Called after the
+    allow-list filter, so a `blob:` entry still clears such a hit. The located findings of the same run are listed in the
+    message, so raising hides none of them.
+    """
+    unfinished = sorted({name(f) for f in findings if f.locate_timeout})
+    if not unfinished:
+        return
+    message = (
+        "the scan could not finish: the time limit per file ran out before the lines of its hits were located, so they cannot "
+        "be compared with HEAD, in: " + ", ".join(unfinished) + ". Run the same git command again when the machine is less loaded."
+    )
+    others = [f"{name(f)}:{f.line} [{f.kind}]" for f in findings if not f.locate_timeout]
+    if others:
+        message += " Other findings of this run that also block: " + "; ".join(others)
+    raise ScannerError(message)
 
 
 def _lines(content: bytes) -> list[bytes]:
@@ -466,6 +489,8 @@ def _scan_blobs(
             continue
         new.append(f)
         entries.append("\t".join((*keys[-1], "REVIEW-ME")))
+    # A range tree path gets its commit and repo name; an index path is already the repo path.
+    _refuse_unfinished(new, lambda f: _name_in_range(f).path if shown(f.path) != f.path else f.path)
     return ScanResult(new, old, exempted, exempted_new, tuple(entries))
 
 
@@ -493,7 +518,9 @@ def scan_message(message_file: Path) -> list[Finding]:
     cut = text.find(_SCISSORS)
     if cut >= 0:
         text = text[:cut]
-    return [Finding(_MESSAGE_LABEL, f.line, f.kind) for f in _scan_tree({"message.txt": text})]
+    found = _scan_tree({"message.txt": text})
+    _refuse_unfinished(found, lambda f: _MESSAGE_LABEL)
+    return [Finding(_MESSAGE_LABEL, f.line, f.kind) for f in found]
 
 
 def scan_range(root: Path, rev_args: list[str]) -> ScanResult:

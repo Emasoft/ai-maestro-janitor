@@ -149,7 +149,8 @@ def test_one_instruction_when_the_pre_commit_is_absent(box: Box) -> None:
     text = _context(done)
     assert text.count("GATE-REPAIR-PROMPT") == 2  # one opening and one closing marker: ONE agent prompt
     assert "run_in_background true" in text
-    assert "ai-maestro-janitor:janitor-repair-agent" in text and "general-purpose" in text
+    # WHY absent: the repair agent takes tickets only and refuses this ticketless dispatch (janitor#399).
+    assert "subagent_type general-purpose" in text and "janitor-repair-agent" not in text
     assert str(box.repo.resolve()) in text
     assert f"{_ROOT}/scripts/shield_hook.py ensure --repo" in text
 

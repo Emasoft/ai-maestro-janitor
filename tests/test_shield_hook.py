@@ -1,6 +1,6 @@
 """Real-git, real-bun tests of the chained secret-shield pre-commit hook (TRDD-NYKNE7MY).
 
-No mock: every test builds a git repo in tmp_path, runs scripts/shield_hook.py as a child process, and commits with
+No mock unless a test says so: a test builds a git repo in tmp_path, runs scripts/shield_hook.py as a child process, and commits with
 real git, so the installed hook, the DATA-dir stub and the real scanner (scripts/shield_scan/scan.ts under bun) all run.
 The DATA dir, HOME and the global git config are the test own, so nothing is installed into the real repo or the real
 DATA dir. Every fake credential is generated at call time (tests/_fake_secrets.py), never written as a literal.
@@ -11,14 +11,18 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import pwd
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 import transcript_redact as tr
@@ -959,3 +963,165 @@ def test_a_successful_chained_hook_still_reaches_the_shield(box: Box) -> None:
     blocked = box.commit()
     assert blocked.returncode != 0 and "cfg.txt:1  [github-token]" in _out(blocked), _out(blocked)
     assert box.commits() == before
+
+# -- refusal pointers, UBS file list, UBS timeout and kill (janitor#394, #395, #405, #412, #432) --------
+
+
+def _fake_ubs(box: Box) -> Path:
+    """A `ubs` that records its arguments and passes, put in front of the hook PATH; returns the argument log."""
+    tools = box.base / "fake-tools"
+    tools.mkdir()
+    log = box.base / "ubs-args.log"
+    ubs = tools / "ubs"
+    ubs.write_text(f'#!/bin/sh\necho "$*" >> "{log}"\n', encoding="utf-8")
+    ubs.chmod(0o755)
+    box.extra_env[NO_PATH_PREFIX] = str(tools)
+    return log
+
+
+def _load_shield_hook(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    """scripts/shield_hook.py as a module; it imports arm_prepare from its own folder, which a child run gets as sys.path[0]."""
+    monkeypatch.syspath_prepend(str(HOOK_SCRIPT.parent))
+    spec = importlib.util.spec_from_file_location("shield_hook_under_test", HOOK_SCRIPT)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def test_an_extensionless_shell_script_is_handed_to_ubs(box: Box) -> None:
+    """janitor#432: a shebang script with no extension reaches UBS; an extensionless text file does not."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    log = _fake_ubs(box)
+    (box.repo / "bin").mkdir()
+    _stage(box, "bin/tool", "#!/usr/bin/env bash\necho hi\n")
+    _stage(box, "bin/notes", "plain text that mentions sh\n")
+    done = box.commit()
+    assert done.returncode == 0, _out(done)
+    args = log.read_text(encoding="utf-8")
+    assert "--files bin/tool " in args and "bin/notes" not in args, args
+
+
+@pytest.mark.parametrize("value", ["abc", "59", "3601"])
+def test_a_bad_ubs_timeout_in_git_config_refuses_the_commit(box: Box, value: str) -> None:
+    """janitor#405: a timeout that is not a whole number of seconds from 60 to 3600 refuses, naming the git config key."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    box.git(box.repo, "config", "janitor.precommitUbsTimeout", value)
+    _stage(box, "notes.txt", "plain\n")
+    before = box.commits()
+    blocked = box.commit()
+    assert blocked.returncode != 0, _out(blocked)
+    assert "janitor.precommitUbsTimeout" in _out(blocked) and "is not a whole number of seconds" in _out(blocked), _out(blocked)
+    # The refusal is raised, not returned: the hook must be named on that path too.
+    assert "refused by the hook" in _out(blocked), _out(blocked)
+    assert box.commits() == before
+
+
+def test_the_configured_ubs_timeout_reaches_the_wait_and_the_refusal_names_the_files(box: Box, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """janitor#405: the git config value is the wait given to UBS (900 when unset); a timeout refuses, naming files and key.
+
+    The UBS process is replaced: the shortest accepted limit is 60 s, too long to wait for in a test.
+    """
+    box.init()
+    _fake_ubs(box)  # only so that the PATH lookup finds a ubs
+    for key, value in box.env().items():
+        if key in ("HOME", "PATH", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", NO_PATH_PREFIX):
+            monkeypatch.setenv(key, value)
+    hook = _load_shield_hook(monkeypatch)
+    waits: list[float | None] = []
+
+    class SlowUbs:
+        returncode = 0
+
+        def __init__(self, argv: list[str], **kwargs: object) -> None:
+            pass
+
+        def communicate(self, timeout: float | None = None) -> tuple[str, None]:
+            waits.append(timeout)
+            if len(waits) == 1:
+                raise subprocess.TimeoutExpired("ubs", timeout or 0)
+            return "", None
+
+    fake = SimpleNamespace(
+        Popen=SlowUbs, run=subprocess.run, PIPE=subprocess.PIPE, STDOUT=subprocess.STDOUT,
+        TimeoutExpired=subprocess.TimeoutExpired, SubprocessError=subprocess.SubprocessError,
+    )
+    monkeypatch.setattr(hook, "subprocess", fake)
+    monkeypatch.setattr(hook, "_kill_tree", lambda proc: None)
+    (box.repo / "a.py").write_text(GOOD_PY, encoding="utf-8")
+    box.git(box.repo, "config", "janitor.precommitUbsTimeout", "1200")
+    assert hook._ubs_scan(box.repo, [("0" * 40, "a.py")]) == 1
+    assert waits == [1200, hook.KILL_WAIT_S]
+    err = capsys.readouterr().err
+    assert "did not finish in 1200s on: a.py" in err and "git config janitor.precommitUbsTimeout" in err, err
+    box.git(box.repo, "config", "--unset", "janitor.precommitUbsTimeout")
+    waits.clear()
+    assert hook._ubs_scan(box.repo, [("0" * 40, "a.py")]) == 1
+    assert waits[0] == 900
+
+
+# "kill" lets the cleanup signal the grandchild by its recorded PID even after it was re-parented.
+@pytest.mark.real_subprocess("ps", "kill", os.path.basename(sys.executable))
+def test_the_timeout_kill_reaches_a_child_in_its_own_process_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    """janitor#412: a grandchild that left the process group (as under `timeout`) is killed with the rest."""
+    hook = _load_shield_hook(monkeypatch)
+    child = (
+        "import subprocess, sys, time\n"
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], start_new_session=True, stdout=subprocess.DEVNULL)\n"
+        "print(p.pid, flush=True)\n"
+        "time.sleep(120)\n"
+    )
+    proc = subprocess.Popen([sys.executable, "-c", child], stdout=subprocess.PIPE, text=True, start_new_session=True)
+    assert proc.stdout is not None
+    escaped = int(proc.stdout.readline())
+    try:
+        assert os.getpgid(escaped) != os.getpgid(proc.pid)
+        hook._kill_tree(proc)
+        proc.communicate(timeout=60)
+        deadline = time.monotonic() + 60
+        while _alive(escaped):
+            assert time.monotonic() < deadline, f"the grandchild {escaped} survived the kill"
+            time.sleep(0.1)
+    finally:
+        if _alive(escaped):
+            os.kill(escaped, signal.SIGKILL)
+        proc.kill()
+        proc.communicate()
+
+
+def test_a_global_hooks_folder_is_announced_and_a_refusal_names_the_hook(box: Box) -> None:
+    """janitor#395: ensure says the folder comes from the global core.hooksPath; a refused commit names the hook and repo."""
+    box.init()
+    _fake_ubs(box)
+    box.git(box.repo, "config", "--global", "core.hooksPath", str(box.base / "global-hooks"))
+    done = box.hook("ensure")
+    assert done.returncode == 0, _out(done)
+    assert "comes from the global core.hooksPath" in done.stderr, _out(done)
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    blocked = box.commit()
+    assert blocked.returncode != 0, _out(blocked)
+    assert f"refused by the hook {box.hooks_dir() / 'pre-commit'} in repository {box.repo}" in _out(blocked), _out(blocked)
+
+
+def test_a_hooks_folder_inside_the_work_tree_warns_until_it_is_ignored(box: Box) -> None:
+    """janitor#394, #411: the hook holds an absolute home path, so an in-tree untracked folder gets a do-not-commit warning."""
+    box.init()
+    default = box.hook("install")
+    assert default.returncode == 0 and "do not commit" not in default.stderr, _out(default)
+    box.git(box.repo, "config", "core.hooksPath", str(box.repo / "my-hooks"))
+    in_tree = box.hook("install")
+    assert in_tree.returncode == 0 and "do not commit it" in in_tree.stderr, _out(in_tree)
+    with (box.repo / ".git" / "info" / "exclude").open("a", encoding="utf-8") as exclude:
+        exclude.write("my-hooks/\n")
+    ignored = box.hook("install")
+    assert ignored.returncode == 0 and "do not commit" not in ignored.stderr, _out(ignored)

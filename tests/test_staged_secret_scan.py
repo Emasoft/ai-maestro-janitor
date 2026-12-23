@@ -108,6 +108,29 @@ def test_new_secret_staged_blocks_with_file_line_kind_and_no_value(box: Box) -> 
     assert list(box.tmp.iterdir()) == []
 
 
+def test_a_hit_with_no_line_because_of_the_time_limit_is_an_unfinished_scan_that_still_blocks(
+    box: Box, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """janitor#458: a locate timeout exits 2 naming the file, never "secret in what this commit"; a blob: entry still clears it."""
+    box.stage("base.txt", "base\n")
+    box.git("commit", "-q", "-m", "base")
+    box.stage("big.js", "generated bundle\n")
+    marked = {"type": "finding", "path": "big.js", "line": None, "kind": KIND, "count": 1, "locate_timeout": True}
+    monkeypatch.setattr(scanner, "_run_scanner", lambda tree, findings_file: [marked])
+    monkeypatch.setenv("HOME", str(box.fakehome))
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(box.fakehome / ".gitconfig"))
+    monkeypatch.chdir(box.repo)
+
+    assert scanner.main([]) == 2
+    out = capsys.readouterr().out
+    assert "could not finish" in out and "big.js" in out
+    assert "secret in what this commit" not in out
+
+    oid = box.git("rev-parse", ":big.js").stdout.strip()
+    box.stage(".janitor-secret-allow", f"{KIND}\tbig.js\tblob:{oid}\treviewed fake\n")
+    assert scanner.main([]) == 0
+
+
 def test_clean_staged_file_passes(box: Box) -> None:
     """A staged file with no secret exits 0."""
     box.stage("a.md", "nothing here\n")
