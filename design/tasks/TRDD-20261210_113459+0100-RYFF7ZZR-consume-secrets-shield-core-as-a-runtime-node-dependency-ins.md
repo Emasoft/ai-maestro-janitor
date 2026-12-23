@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-23T13:25:04+0100
+updated: 2026-12-23T18:25:11+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -146,3 +146,4 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 ## Release candidates of v0.5.0
 
 2026-12-23: rc6 is rejected. Its author reports that redactJsonLine and redactText on a JSON line skip the rules after a first marker in a string with terminal codes, so a second value can stay visible (not yet reproduced here). Wait for rc7 with commit and sha256, then run the whole comparison again (kit in reports_dev/sonnet-worker/v050rc6/work). Accepted for the retest: a word glued to a token by a colour code may be hidden with it; the one announced miss is assignment-glued-to-a-token. Until a version passes, our own copy keeps its known gap: a token cut by a colour code stays readable.
+- 2026-12-23T18:25:09+0100: the library session reports that it compared our hooks/secret-shield at b2c37797b by names and kinds only (not rule bodies, not tests). Missing there were openKeyChars and the pass redactCallValues (janitor issue 443); both are ported with call-values.test.ts for rc7. It asks to be told of every rule added or changed in our copy before the switch. It also reports owner rulings given in its own session: library issue 17 design and build, issue 16 accept the limits. That is its report, not confirmed here. Our release branch has no shield change after b2c37797b.
