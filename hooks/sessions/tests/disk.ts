@@ -1,7 +1,7 @@
 // A disk in memory that answers $.fs in a test, with the rules the module relies on: a version that moves with every
 // write, a write that only lands at a version, a rename that replaces in one step, links that lead somewhere.
 
-type Node = { kind: "dir" } | { kind: "link"; to: string } | { kind: "file"; data: Uint8Array; version: number }
+type Node = { kind: "dir" } | { kind: "link"; to: string } | { kind: "file"; data: Uint8Array; version: number; mtimeMs: number }
 export type Tree = { files: Record<string, string>; dirs: string[]; links: Record<string, string> }
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text)
@@ -18,6 +18,8 @@ export class Disk {
   calls = 0
   /** Called before a call is answered; a returned text refuses the call. */
   refuse: (call: string, path: string) => string | null = () => null
+  /** The time a write leaves on a file. */
+  now: () => number = () => 0
   private clock = 1
 
   constructor(tree: Tree) {
@@ -33,9 +35,9 @@ export class Disk {
     for (let at = dir; at !== "/" && !this.nodes.has(at); at = parent(at)) this.nodes.set(at, { kind: "dir" })
   }
 
-  put(path: string, data: Uint8Array | string): void {
+  put(path: string, data: Uint8Array | string, mtimeMs = this.now()): void {
     this.mkdir(parent(path))
-    this.nodes.set(path, { kind: "file", data: typeof data === "string" ? encode(data) : data, version: (this.clock += 1) })
+    this.nodes.set(path, { kind: "file", data: typeof data === "string" ? encode(data) : data, version: (this.clock += 1), mtimeMs })
   }
 
   text(path: string): string | null {
@@ -113,7 +115,7 @@ export class Disk {
       return {
         kind: node?.kind === "file" || node?.kind === "dir" ? node.kind : "other",
         size: node?.kind === "file" ? node.data.length : 0,
-        mtimeMs: 0,
+        mtimeMs: node?.kind === "file" ? node.mtimeMs : 0,
         isLink: own.kind === "link",
         version: node?.kind === "file" ? node.version : 1,
         ...(e.resolve === true && node !== undefined ? { realPath: real } : {}),
@@ -125,7 +127,7 @@ export class Disk {
         name: path.slice(e.path.length + 1),
         kind: node.kind === "link" ? "other" : node.kind,
         size: node.kind === "file" ? node.data.length : 0,
-        mtimeMs: 0,
+        mtimeMs: node?.kind === "file" ? node.mtimeMs : 0,
         isLink: node.kind === "link",
       }))
     })

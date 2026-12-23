@@ -46,6 +46,7 @@ function world(on: any, c: { before: Tree } & Partial<Case>, below: object = {})
     gitFails: false,
   }
   const clock = mock.clock(on, { now: NOW * 1000 })
+  disk.now = () => clock.now()
   disk.answer(on)
   mock.env(on, { HOME: "/t/base", ...c.env })
   on("session.root", () => ({ value: "/t/project" }))
@@ -71,7 +72,7 @@ function world(on: any, c: { before: Tree } & Partial<Case>, below: object = {})
     w.logs.push({ text: e.text, to: e.to })
     return { value: undefined }
   })
-  for (const event of ["SessionStart", "SessionEnd", "ConfigChange", "FileChanged"]) on(`classic.${event}`, () => below)
+  for (const event of ["SessionStart", "UserPromptSubmit", "SessionEnd", "ConfigChange", "FileChanged"]) on(`classic.${event}`, () => below)
   return { ...w, w, clock }
 }
 
@@ -102,7 +103,9 @@ for (const c of CASES) {
     }
 
     const wanted = { ...c.expect.files }
-    // The one file difference: Python writes the pause store again at every session end, the module only to clear a pause.
+    // The proof that the module runs in this session has no counterpart in Python.
+    if (c.event === "SessionStart") wanted[`${STATE}/mod-alive/${c.payload["session_id"]}`] = String(NOW)
+    // The one other difference: Python writes the pause store again at every session end, the module only to clear a pause.
     if (!Object.keys(wanted).some(path => path.endsWith("/auto-commit.log"))) delete wanted[STORE]
     const after = disk.texts()
     const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(path => before[path] !== after[path])
@@ -205,6 +208,26 @@ test("without the search every card of a big board is read, with the same answer
   expect(read.size).toBe(60)
   expect(namesIn(answer.additionalContext[1])).toEqual(NEWEST)
 })
+
+test("a start and a prompt leave the proof that the module runs, and proofs older than 7 days go", PATIENT, async ($, on) => {
+  const { disk, clock } = world(on, { before: EMPTY }, { additionalContext: ["theirs"] })
+  const [mine, old, young] = ["5e55-0001", "old", "young"].map(id => `${STATE}/mod-alive/${id}`) as [string, string, string]
+  disk.put(old, "1", (NOW - 7 * 86_400 - 1) * 1000)
+  disk.put(young, "1", (NOW - 7 * 86_400 + 1) * 1000)
+  await ($ as any).classic.SessionStart(START)
+  await clock.settle()
+  expect([mine, old, young].map(path => disk.text(path))).toEqual([String(NOW), null, "1"])
+  await clock.advance(60_000)
+  expect(await ($ as any).classic.UserPromptSubmit({ session_id: "5e55-0001", prompt: "hi" })).toEqual({ additionalContext: ["theirs"] })
+  expect(disk.text(mine)).toBe(String(NOW + 60))
+})
+
+test("a session id that is no file name leaves no file", PATIENT, async ($, on) => {
+  const { disk } = world(on, { before: EMPTY })
+  for (const session_id of ["", "../../up", "a/b", "x".repeat(81)]) await ($ as any).classic.UserPromptSubmit({ session_id, prompt: "hi" })
+  expect(disk.changes).toEqual([])
+})
+
 test("one part that fails is logged and costs no other part", PATIENT, async ($, on) => {
   const { w, disk, clock } = world(on, { ...named("armed, startup"), claudeArgs: "claude -c" })
   w.settingsFail = "not today"
