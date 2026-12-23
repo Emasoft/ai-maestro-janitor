@@ -4,7 +4,7 @@ title: A janitor session that waits for a person holds the only slot and tickets
 column: testing
 status: tasked
 created: 2026-12-23T05:21:39+0100
-updated: 2026-12-23T05:21:39+0100
+updated: 2026-12-23T05:34:49+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,4 @@ Found on 2026-12-23 while closing TRDD-K5F7US68. In this project no memory chore
 ## Approval log
 
 - 2026-12-23T05:21:39+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-23T05:34:47+0100: CAUSE CORRECTED. The main cause is the order, not the waiting sessions. The daemon has launched memory chores only since 3.12.0 (acb1ae735); 3.11.1 ran on this host until 2026-12-20, so no memory launch could exist before. All 18 sessions launched since then were tickets, because a ticket always went first; when the daily cap of 8 was spent both lanes were deferred, which daemon.log.1 shows as two waiting lines per beat. A read-only run of memory_launch.due_records on this project returns five chores that could launch now. Of the 6 blocked sessions only T-RVZX688P clearly held the slot after its turn had ended; the others were frozen for hours (TRDD-F6LC853D). ADDED: when the two newest sessions both end blocked, the newest keeps the slot until the 3 h age limit, because blocked also covers an expired login and would otherwise start a session at every beat until the cap. OPEN: two beats of 2026-12-22 could not write memory-launched.json in agents-discipline and tldr-code (Operation not permitted); the cause is not known.
