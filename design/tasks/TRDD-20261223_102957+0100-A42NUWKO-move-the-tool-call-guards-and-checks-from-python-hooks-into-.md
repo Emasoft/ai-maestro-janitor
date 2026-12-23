@@ -4,7 +4,7 @@ title: Move the tool-call guards and checks from Python hooks into the janitor m
 column: dev
 status: tasked
 created: 2026-12-23T10:29:57+0100
-updated: 2026-12-23T21:32:38+0100
+updated: 2026-12-23T22:52:48+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -72,3 +72,4 @@ Open, for a fresh builder: that curl rule; the few invalid bunfig.toml and pnpm-
 - False positive of the Bash guards: they refuse a here-document that only writes a test file with a guarded text in it (package manager and environment rules). Two builders met it and wrote the files with Write or Edit instead. The files hold the text as test data only. The owner allowed that way for test files on 2026-12-23 (below). The guard also refuses a shell command that writes a note with such a text quoted in it; that is outside the permission. A fix in the guard would judge the text of a here-document only when it goes to an interpreter, not when it goes to a file.
 - Open gap of the release-age guard: a version tag such as latest is not resolved for uv packages (the guards builder keeps the Python behaviour there). npm tags and scoped names are being added.
 - Owner decision 2026-12-23, verbatim: "yes you can do it in these cases". The question was whether agents may use Edit or Write for test files that hold dangerous-looking text when a Bash guard refuses to write them. Limits as asked: test files only, and every case is reported.
+- The seven gaps are closed on feat/mods-migration, report reports/mods-forge-agent/20261223_220700+0100-guards-gaps.md. Random inputs: 24,000 rows, 797 differ from Python and are not listed cases, none weaker. The real Python hooks were asked for 2,297 of the rows (the 797 and 1,500 others): none weaker by decision; the texts were not compared, and the 98 cases changed on purpose were not part of it. The main agent read the curl, environment and memory rows of one run: each names a real secret, dump or page. The red runs are accepted. One accepted weaker case: a = [install] in bunfig.toml, which Bun reads as text. The rule for unreadable YAML files comes with the wiring (TRDD-WUIN2IGF).
