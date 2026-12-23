@@ -83,6 +83,9 @@ _UNMERGED = frozenset({"DD", "AU", "UD", "UA", "DU", "AA", "UU"})
 # Stop payload background task types that can still be writing files in this repo.
 _WRITER_TASK_TYPES = frozenset({"subagent", "workflow", "teammate"})
 _GIT_SHELL_RE = re.compile(r"(?:^|[\s;&|(`'\"])git(?:\s|$)|publish\.py")
+# A subagent that ended its turn to wait on its own shell resumes when that shell ends. Past this age its shell is
+# taken for a leftover (a dev server nobody stopped), or one forgotten shell would hold back every later checkpoint.
+_PAUSED_SUBAGENT_MAX_S = 2 * 3600
 # A hook or an outer git can leave these set; each would point our git at another repo or index.
 _GIT_ENV_DROP = (
     "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY",
@@ -537,6 +540,31 @@ def writer_tasks(payload: Any) -> list[str] | None:
     return found
 
 
+def paused_subagents(payload: Any, now: float) -> list[str]:
+    """Subagents waiting on a background shell they started (janitor#459). They resume and go on editing, but the task
+    list holds only the shell, with no owner, so the owner is read from the subagent transcripts: a Bash result there
+    names the shell's id. Advisory: anything unreadable counts as no owner."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("background_tasks"), list):
+        return []
+    shells = [t for t in payload["background_tasks"] if isinstance(t, dict) and str(t.get("type") or "").strip().lower() == "shell"]
+    needles = [f'"backgroundTaskId":{json.dumps(t["id"])}'.encode() for t in shells if isinstance(t.get("id"), str) and t["id"]]
+    transcript = payload.get("transcript_path")
+    if not needles or not isinstance(transcript, str) or not transcript:
+        return []
+    found: list[str] = []
+    try:
+        for path in sorted(Path(transcript).expanduser().with_suffix("").joinpath("subagents").rglob("*.jsonl")):
+            with contextlib.suppress(OSError):  # one file that vanished must not hide the others
+                if now - path.stat().st_mtime > _PAUSED_SUBAGENT_MAX_S:
+                    continue
+                with path.open("rb") as fh:
+                    if any(needle in line for line in fh for needle in needles):
+                        found.append(_clean(path.stem, 80))
+    except OSError:
+        pass
+    return found
+
+
 def live_pending_agents(project_dir: Path, now: float, window_s: int) -> list[str]:
     """Fallback when the payload has no task list: non-stopped pending-agents entries whose
     transcript moved within `window_s`. Advisory: a manifest fault returns []."""
@@ -593,6 +621,9 @@ def on_stop(raw_payload: str, *, spawn: Spawn | None = None, now: float | None =
             return _done(root, _skip(f"{len(live)} agent(s) may still be writing: {', '.join(live[:3])}"))
     elif writers:
         return _done(root, _skip(f"{len(writers)} background task(s) may still be writing: {', '.join(writers[:3])}"))
+    paused = paused_subagents(payload, t)
+    if paused:
+        return _done(root, _skip(f"{len(paused)} subagent(s) waiting on their own shell may still be writing: {', '.join(paused[:3])}"))
     session = _clean(payload.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID", ""), 80)
     argv = [exe("uv"), "run", "--script", "--quiet", str(CLI_PATH), "run", "--root", str(root), "--session", session]
     try:

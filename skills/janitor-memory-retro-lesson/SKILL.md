@@ -112,12 +112,12 @@ already in lesson form; only body ATOM markers count.
    vars are still alive here); `complete` runs right after:
 
    ```bash
-   uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
-   uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete --state-dir "$STATE_DIR"
+   uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" --claim-id "<CLAIM_ID>" "$REPORT_FILE"
+   uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR"
    ```
 
-   If `complete` exits 2 saying more than one claim is current, re-run it adding
-   `--chore retro-lesson --scope <the scope your claim step printed>`. A claim never
+   Put the id from your claim step's `CLAIM_ID=<id>` line in both (`<CLAIM_ID>`): each refuses
+   without it. Exit 2 = check that id; never close a claim you did not make. A claim never
    closed expires as MEMPASS-STALE-CLAIM after 6 h and the pass is re-dispatched.
    Then return ONLY: `[DONE] retro-lesson <scope>: N converted, M flagged. Report: <path>`.
 

@@ -629,6 +629,34 @@ def test_on_stop_skips_while_a_writer_may_still_be_writing(repo: Repo, monkeypat
     assert "background task(s) may still be writing" in repo.log()
 
 
+@pytest.mark.parametrize(
+    ("owner", "age_s", "status"),
+    [("subagents/agent-a1.jsonl", 0, "skipped"), ("subagents/agent-a1.jsonl", 3 * 3600, "launched"), ("", 0, "launched")],
+    ids=["subagent-shell", "leftover-shell", "main-session-shell"],
+)
+def test_on_stop_waits_for_a_subagent_paused_on_its_own_shell(
+    repo: Repo, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str, age_s: int, status: str
+) -> None:
+    """janitor#459: the task list holds only the test shell, so the checkpoint took the subagent's half-done edits."""
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(repo.root))
+    main = tmp_path / "session" / "S1.jsonl"
+    (main.parent / "S1" / "subagents").mkdir(parents=True)
+    main.write_text("{}\n", encoding="utf-8")
+    # The compact form Claude Code writes; another subagent only quotes the id, which must not make it the owner.
+    row = json.dumps({"toolUseResult": {"stdout": "", "backgroundTaskId": "b1"}}, separators=(",", ":"))
+    (main.parent / "S1" / "subagents" / "agent-other.jsonl").write_text(json.dumps({"text": row}) + "\n", encoding="utf-8")
+    holder = main.parent / "S1" / owner if owner else main
+    holder.write_text(row + "\n", encoding="utf-8")
+    os.utime(holder, (time.time() - age_s,) * 2)
+    spawned = Spawned()
+    task = {"type": "shell", "id": "b1", "command": "uv run pytest tests/test_x.py"}
+    out = ac.on_stop(_payload(transcript_path=str(main), background_tasks=[task]), spawn=spawned)
+    assert out.status == status, out.reason
+    assert len(spawned.calls) == (status == "launched")
+    if status == "skipped":
+        assert "agent-a1" in out.reason and "agent-other" not in out.reason
+
+
 def test_on_stop_without_a_task_list_falls_back_to_the_pending_agents(repo: Repo, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(repo.root))
     spawned = Spawned()
