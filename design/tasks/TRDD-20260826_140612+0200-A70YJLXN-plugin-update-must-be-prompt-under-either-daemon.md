@@ -3,7 +3,7 @@ trdd-id: A70YJLXN
 title: The janitor plugin must update as soon as a new version is detected under EITHER daemon
 column: blocked
 created: 2026-08-26T14:06:12+0200
-updated: 2026-12-23T07:27:54+0100
+updated: 2026-12-23T08:15:16+0100
 current-owner: janitor-main-session
 task-type: bugfix
 project-id: ai-maestro-janitor
@@ -483,6 +483,7 @@ this, because each actor is behaving correctly by its own contract.
 - 2026-12-22 (main agent) measured on this host under the JANITOR daemon, GitHub publish time to the daemon's updated=True line: 3.9.6 11 min 2 s, 3.9.7 25 s, 3.9.8 2 min 48 s, 3.10.0 2 min 54 s, 3.11.0 3 min, 3.11.1 5 min 33 s. FAILED for 3.12.0 and 3.13.0: 262 attempts on 2026-12-19 and 2026-12-20 reported success while the version stayed 3.11.1, about 23 h, because a release pushed from a side branch left origin's default branch, and so the marketplace, on the old version. Fixed in 8f87444f7 (publish moves the default branch) and 898aca364 (publish checks that the marketplace lists the new version); the retry loop is TRDD-2L6723F2. 3.9.9, 3.13.1 and 3.13.2 have no updated=True line, so the daemon did not install them; who did is not established. No automatic update has been observed since the fix: the 3.13.3 release is the next chance.
 - 2026-12-22 column to blocked (main agent). The open box asks for the latency under the ai-maestro SERVER. ~/.aimaestro/server-liveness.json was last written on 2026-11-03, so no server owns the chore on this host and the janitor daemon does the updates. The box can only be measured once the server runs again; it also needs the per-run server record of TRDD-S4CJ7CSY in the ai-maestro project. No janitor code is left to write here.
 - 2026-12-23T07:27:49+0100: OBSERVATION, does not tick box 2 (that box needs the ai-maestro server running). Release 3.13.3 was published at 07:00; the janitor daemon updated this machine by itself, log line 2026-12-23T07:10:06 installed=3.13.3 updated=True, about 9 minutes later, with no hand update.
+- 2026-12-23T08:15:08+0100: ADDITION to the observation of today: the update took two tries. 07:01:44 the marketplace refresh ended with TimeoutExpired after 31 s; at 07:06:31 it worked, the user-scope update was cut at its 120 s limit although it had written the install record at 07:08:46, and the local-scope one ended at 07:09:57. The host was near 100% busy, which is the likely cause, not proven.
 
 ## ⏵ STATE (earlier entries — the dated block above is authoritative)
 
