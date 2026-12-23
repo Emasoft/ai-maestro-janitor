@@ -473,10 +473,13 @@ def main() -> int:
         n = len(sigs)
         codes = {f.code for f in errors if f.code}
         remedy = _remedy_for(codes)
+        # janitor#446: an ERROR is not always a parse failure (a description floor is a content
+        # rule), so name the rules instead of claiming one.
+        rules = state.sanitize_for_drift_line(", ".join(sorted(codes))) or "unnamed"
         msg = (
-            f"[wikimem-syntax] {n} memory element(s) memgrep CANNOT parse (ERROR — "
-            f"recall-invisible or ambiguous). e.g. {example}. Run "
-            f"`uv run scripts/wikimem_syntax_lint.py` for the full list; {remedy}"
+            f"[wikimem-syntax] {n} ERROR finding(s) from memgrep lint (rules: {rules}). "
+            f"e.g. {example}. Run `uv run scripts/wikimem_syntax_lint.py` for the full list; "
+            f"{remedy}"
         )
         # Per-SET dedupe: the key is a hash of the whole ERROR set, so the line re-emits
         # ONLY when the set changes (a new break, or one fixed) — never on an unchanged corpus.

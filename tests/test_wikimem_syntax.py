@@ -120,6 +120,21 @@ def test_signatures_uses_basename_line_code():
     assert wsyntax._signatures(findings) == ["foo.md:12:atom-dup-id"]
 
 
+def test_drift_line_does_not_call_a_content_rule_a_parse_failure(monkeypatch, tmp_path, capsys):
+    """janitor#446: a description-floor ERROR is a content rule; the line names the rule."""
+    finding = lint.Finding("ERROR", "/abs/foo.md", 2, "too few phrases", "page-description-too-few-phrases")
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    monkeypatch.setattr(wsyntax.lint, "run_lint", lambda *a, **kw: (1, "", [finding]))
+    monkeypatch.setattr(wsyntax, "_file_tickets", lambda findings: 0)
+    monkeypatch.setattr(wsyntax, "_close_stale_tickets", lambda **kw: None)
+
+    assert wsyntax.main() == 0
+
+    out = capsys.readouterr().out
+    assert "CANNOT parse" not in out, out
+    assert "1 ERROR finding(s)" in out and "page-description-too-few-phrases" in out, out
+
+
 def test_main_prints_per_rule_remedy_for_cross_scope_only(tmp_path, monkeypatch, capsys):
     """End-to-end with the REAL linter: a corpus whose only ERROR is
     link-downward-cross-scope must print a drift line that does NOT tell the
