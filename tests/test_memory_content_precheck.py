@@ -1319,6 +1319,17 @@ def test_harvest_has_work_ignores_generated_names_and_subdirs(tmp_path, monkeypa
     assert mcp.harvest_has_work("LOCAL", tmp_path) is False
 
 
+def test_harvest_has_work_false_for_a_tier_less_merge_tombstone(tmp_path, monkeypatch):
+    """janitor#450: a consolidate tombstone without `node_type`/`tier` reads like a raw note,
+    but it holds only a pointer, so there is nothing to mirror."""
+    _isolate_gstate(monkeypatch, tmp_path)
+    (tmp_path / "retired.md").write_text(
+        "---\nname: retired\n---\n\nMerged into [[survivor]] on 2026-12-17.\n\n## Notes and lessons learned\n",
+        encoding="utf-8",
+    )
+    assert mcp.harvest_has_work("LOCAL", tmp_path) is False
+
+
 def test_harvest_has_work_false_on_empty_and_missing_dir(tmp_path, monkeypatch):
     """No candidates at all -> provably idle (empty dir and missing dir alike)."""
     _isolate_gstate(monkeypatch, tmp_path)

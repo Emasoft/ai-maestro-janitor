@@ -138,6 +138,12 @@ The refusal is page-granular, re-arms when the page's bytes change, and expires 
 
 Write the report under `<main-repo>/reports_dev/janitor-memory/<timestamp>-relocate.md`:
 candidates seen, the verdict per candidate (move/link/refuse) and its evidence, pages touched,
-and any refusals. Then close your claim (`complete --state-dir "$STATE_DIR" --chore relocate
---scope <scope>`) and return ONE line: what moved where, what linked, abstains — plus the
-report path.
+and any refusals. Then close your claim:
+
+```bash
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR" --report "<report path>"
+```
+
+Put the id from your claim step's `CLAIM_ID=<id>` line in place of `<CLAIM_ID>`: the command
+refuses without it, and you never close a claim you did not make. Return ONE line: what moved
+where, what linked, abstains — plus the report path.

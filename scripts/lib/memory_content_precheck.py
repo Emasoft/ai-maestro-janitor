@@ -1399,6 +1399,8 @@ def harvest_has_work(
             return True  # FAIL-OPEN (libs audit L-11): unreadable → not provably idle
         if memory_scopes.is_curated_wiki_page(text):
             continue  # already curated → not a buffer note
+        if is_merge_tombstone(text):
+            continue  # a pointer with no facts; without tier it read as a raw note and abstained every run (janitor#450)
         if not memory_settings.harvest_note_is_mirrored(scope, str(root), p.name, text):
             return True  # an un-mirrored (or edited-since-mirror) raw buffer note
     return False

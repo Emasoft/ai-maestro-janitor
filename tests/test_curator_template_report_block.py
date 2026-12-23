@@ -34,24 +34,22 @@ import sys
 
 def main() -> int:
     args = sys.argv[1:]
-    mode = os.environ.get("STUB_MODE", "chore-ok")
+    mode = os.environ.get("STUB_MODE", "ok")
     if not args:
         return 1
     cmd, rest = args[0], args[1:]
+    with open(os.path.join(os.environ["STUB_LOG_DIR"], "stub.log"), "a") as fh:
+        fh.write(" ".join(args) + "\\n")
     if cmd == "report-path":
-        has_chore = "--chore" in rest
         if mode == "none":
-            return 1
-        if mode == "chore-miss" and has_chore:
             return 1
         idx = rest.index("--state-dir") + 1
         state_dir = rest[idx]
         print(os.path.join(state_dir, "report.md"))
         return 0
     if cmd == "set-report":
-        with open(os.path.join(os.environ["STUB_LOG_DIR"], "stub.log"), "a") as fh:
-            fh.write(" ".join(args) + "\\n")
         return 0
+    return 1
     return 1
 
 
@@ -74,6 +72,7 @@ def _run(tmp_path: Path, *, stub_mode: str, precreate: bool, fill_placeholder: b
     if fill_placeholder:
         block = block.replace(PLACEHOLDER, HEADER_LINES)
     block = block.replace("PASS=consolidate", "PASS=repair", 1)
+    block = block.replace("CLAIM_ID=   ", "CLAIM_ID=1000000-abcd1234   ", 1)
 
     state_dir = tmp_path / ".janitor" / "state"
     state_dir.mkdir(parents=True)
@@ -108,25 +107,25 @@ def _run(tmp_path: Path, *, stub_mode: str, precreate: bool, fill_placeholder: b
     )
 
 
-def test_chore_ok_reads_back_precreated_report(tmp_path):
-    """report-path --chore succeeds first try: one report file, no retry stderr, one set-report call."""
-    result = _run(tmp_path, stub_mode="chore-ok", precreate=True, fill_placeholder=True)
+def test_reads_back_the_precreated_report_by_claim_id(tmp_path):
+    """One lookup, by this pass's claim id: one report file, and `set-report` names the same id."""
+    result = _run(tmp_path, stub_mode="ok", precreate=True, fill_placeholder=True)
     assert result.returncode == 0, result.stderr
-    assert "retrying without --chore" not in result.stderr
     report = tmp_path / ".janitor" / "state" / "report.md"
     assert report.is_file()
-    log = (tmp_path / "stub.log").read_text()
-    assert log.count("set-report") == 1
-    assert str(report) in log
+    calls = (tmp_path / "stub.log").read_text().splitlines()
+    assert [c.split()[0] for c in calls] == ["report-path", "set-report"]
+    assert all("--claim-id 1000000-abcd1234" in c for c in calls), calls
+    assert str(report) in calls[1]
 
 
-def test_chore_miss_retries_without_chore(tmp_path):
-    """report-path --chore fails but the bare retry finds the same claim: retry logged, one set-report."""
-    result = _run(tmp_path, stub_mode="chore-miss", precreate=True, fill_placeholder=True)
+def test_a_missed_read_back_never_asks_for_another_claims_report(tmp_path):
+    """janitor#385: a miss used to retry without a filter and took another pass's report."""
+    result = _run(tmp_path, stub_mode="none", precreate=False, fill_placeholder=True)
     assert result.returncode == 0, result.stderr
-    assert "retrying without --chore" in result.stderr
-    log = (tmp_path / "stub.log").read_text()
-    assert log.count("set-report") == 1
+    calls = (tmp_path / "stub.log").read_text().splitlines()
+    assert [c.split()[0] for c in calls] == ["report-path", "set-report"], calls
+
 
 
 def test_none_falls_back_to_created_file(tmp_path):

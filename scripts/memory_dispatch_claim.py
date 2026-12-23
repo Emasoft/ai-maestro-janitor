@@ -415,8 +415,19 @@ def _is_dead_header_only_claim(state_dir: Path, dispatch_id: str, stamped_at: in
     return _report_is_header_only(text)
 
 
+def claim_age_s(record: dict, *, now: int) -> int:
+    """Seconds since a CLAIMED record was claimed: from `claimed_at`, else `stamped_at` (a record
+    claimed before that field existed). janitor#385: the dispatch stamp can be days older than the
+    claim, which made a claim minutes old look dead."""
+    try:
+        since = int(record["claimed_at"])
+    except (KeyError, TypeError, ValueError):
+        since = int(record["stamped_at"])
+    return max(0, now - since)
+
+
 def claim_threshold_s(state_dir: Path, dispatch_id: str, record: dict, *, now: int, max_age_s: float = 0.0) -> float:
-    """Seconds a CLAIMED record must age before it stops blocking its chore.
+    """Seconds a CLAIMED record must age (`claim_age_s`) before it stops blocking its chore.
 
     Expiry (expire_stale_claims) and the dispatch deferral both use this one bound, so the two
     cannot drift apart (janitor#366 / TRDD-7RVC9T6V). The default is the cadence bound, never
@@ -430,7 +441,7 @@ def claim_threshold_s(state_dir: Path, dispatch_id: str, record: dict, *, now: i
     cadence_threshold = cadence_s * omm.factor_for_scope(str(record["scope"])) if math.isfinite(cadence_s) else math.inf
     default_s = max(max_age_s, cadence_threshold, _STALE_CLAIM_FLOOR_S)
     header_bound_s = max(max_age_s, _STALE_CLAIM_FLOOR_S)
-    if omm.pending_age_s(record, now=now) >= header_bound_s and _is_dead_header_only_claim(
+    if claim_age_s(record, now=now) >= header_bound_s and _is_dead_header_only_claim(
         state_dir, dispatch_id, int(record["stamped_at"])
     ):
         return header_bound_s
@@ -482,7 +493,7 @@ def _resolve_claim(
         return 2
     if len(matches) > 1:
         listing = ", ".join(m[0] for m in matches)
-        pick = "the positional dispatch_id" if cmd == "complete" else "--chore and --scope"
+        pick = "--claim-id"
         print(
             f"memory_dispatch_claim: {cmd}: multiple claims in flight ({listing}) — "
             f"pass {pick} to pick one",
@@ -575,6 +586,11 @@ def claim_one(
         except OSError:
             continue  # lost the race (or it vanished) — try the next candidate
         _retire_legacy_mirror(state_dir, payload.get("dispatch_id", ""))
+        # janitor#385: the claim's age counts from here, not from the dispatch stamp (an 8-day-old
+        # dispatch was expired minutes after its claim). Fail open: the age then reads `stamped_at`.
+        payload["claimed_at"] = now
+        if not _update_claimed_record(state_dir, path.name[len(PENDING_PREFIX) : -len(".json")], {"claimed_at": now}):
+            state.log_line("memory_dispatch_claim", f"could not record claimed_at on {target.name}")
         payload["claimed_path"] = str(target)
         return payload
     return None
@@ -624,19 +640,29 @@ def _resolve_report_path(report: str) -> str:
     return os.path.abspath(os.path.expanduser(report)) if report else report
 
 
-def _write_report_on_claimed(state_dir: Path, dispatch_id: str, report: str) -> bool:
-    """Atomically stamp `report` onto dispatch_id's CLAIMED record's `report` field.
-    Shared by `set-report` and the claim step's own skeleton-report bookkeeping
-    (TRDD-I8AAJ3PG) so there is exactly one place that knows how to do this atomically
-    (temp file in the same directory, then `os.replace`). Returns False on a vanished
-    record or a write failure; callers decide whether that is fatal (`set-report` is)
-    or fail-open (the claim step's own skeleton write is)."""
+def _record_by_id(state_dir: Path, dispatch_id: str) -> dict | None:
+    """The CLAIMED record of `dispatch_id`, else its EXPIRED one (a slow pass whose claim was
+    reclaimed still closes), else None."""
+    for prefix in (CLAIMED_PREFIX, EXPIRED_PREFIX):
+        try:
+            found = json.loads((state_dir / f"{prefix}{dispatch_id}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        return found if isinstance(found, dict) else None
+    return None
+
+
+def _update_claimed_record(state_dir: Path, dispatch_id: str, fields: dict) -> bool:
+    """Atomically set `fields` on dispatch_id's CLAIMED record (temp file in the same
+    directory, then `os.replace`), so there is exactly one place that rewrites one. Returns
+    False on a vanished record or a write failure; callers decide whether that is fatal
+    (`set-report` is) or fail-open (the claim step's own bookkeeping is)."""
     claimed_path = state_dir / f"{CLAIMED_PREFIX}{dispatch_id}.json"
     try:
         payload = json.loads(claimed_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
-    payload["report"] = _resolve_report_path(report)
+    payload.update(fields)
     tmp_path = claimed_path.with_name(claimed_path.name + ".tmp")
     try:
         tmp_path.write_text(json.dumps(payload), encoding="utf-8")
@@ -644,6 +670,11 @@ def _write_report_on_claimed(state_dir: Path, dispatch_id: str, report: str) -> 
     except OSError:
         return False
     return True
+
+
+def _write_report_on_claimed(state_dir: Path, dispatch_id: str, report: str) -> bool:
+    """Stamp `report`, absolutized now, onto dispatch_id's CLAIMED record (TRDD-I8AAJ3PG)."""
+    return _update_claimed_record(state_dir, dispatch_id, {"report": _resolve_report_path(report)})
 
 
 def complete_claim(
@@ -732,7 +763,7 @@ def expire_stale_claims(state_dir: Path, now: int, max_age_s: float) -> list[dic
     `max_age_s` is a caller-supplied additional floor (pass 0 to let each record's own
     chore decide).
     janitor#366 / TRDD-7RVC9T6V: a claim whose report is still only the claim-step skeleton
-    (`_report_is_header_only`) and whose stamp is past the 6 h floor is dead, so it expires at
+    (`_report_is_header_only`) and whose claim age is past the 6 h floor is dead, so it expires at
     the floor instead of at its cadence x factor. This rule reads the age and report of the
     claim itself, whatever root it names (`_read_claim_record`).
 
@@ -783,7 +814,7 @@ def expire_stale_claims(state_dir: Path, now: int, max_age_s: float) -> list[dic
             cadence_s = math.inf
         threshold = claim_threshold_s(state_dir, dispatch_id, payload, now=now, max_age_s=max_age_s)
 
-        age_s = omm.pending_age_s(payload, now=now)
+        age_s = claim_age_s(payload, now=now)
         if age_s < threshold:
             continue
 
@@ -820,57 +851,40 @@ def expire_stale_claims(state_dir: Path, now: int, max_age_s: float) -> list[dic
 
 
 def _run_set_report(argv: list[str]) -> int:
-    """`set-report <path> --state-dir <dir> [--chore <chore> --scope <scope>]` — records the
-    current pass's report path directly onto its CLAIMED record's `report` field, so a
-    later argument-less `complete` can pick it up. Exists because shell variables set in
-    one Bash tool call do not survive into the next one (2026-09-15 addendum) — a recipe
-    calls this right after computing its report path, in the SAME Bash call, so the value
-    is never lost to a later call's fresh shell.
+    """`set-report <path> --state-dir <dir> --claim-id <id>` — records the pass's report
+    path onto its CLAIMED record's `report` field, so a later `complete <id>` picks it up.
+    Exists because shell variables set in one Bash tool call do not survive into the next
+    one (2026-09-15 addendum) — a recipe calls this right after computing its report path,
+    in the SAME Bash call, so the value is never lost to a later call's fresh shell.
 
-    `--chore`/`--scope` are OPTIONAL, matching arg-less `complete` (janitor#242
-    MEMPASS-REPORT-MISSING, 2026-09-15): no chore skill defines a `$SCOPE` shell variable,
-    so a required `--scope` was always being called with an empty string, keying the report
-    to `(chore, "")` while `claim_one` claimed under `(chore, <real scope>)` — the report
-    was silently unfindable by `complete`. Passing neither flag resolves the single
-    in-flight claim via `_resolve_claim` (exit 2 if zero or multiple are in flight).
-    Passing exactly one of the two is always an error, as is an empty string for either —
-    a silently-empty scope is the exact bug this fixes, so it must fail loud, not fall
-    back.
+    `--claim-id` is REQUIRED (janitor#385): "the one claim in flight" may be another pass's.
+    `--chore`/`--scope` are still parsed, and unused, so a command written for the older
+    form gets the message below instead of an argparse usage error.
 
-    The atomic write itself lives in `_write_report_on_claimed` (shared with the claim
-    step's own skeleton-report bookkeeping, TRDD-I8AAJ3PG) — this function only resolves
-    which claim is being written to and turns a `False` into the right exit code."""
+    The atomic write itself lives in `_update_claimed_record` (shared with the claim step's
+    own bookkeeping, TRDD-I8AAJ3PG)."""
     ap = argparse.ArgumentParser(
         prog="memory_dispatch_claim.py set-report",
         description="Record the current pass's report path onto its CLAIMED record.",
     )
     ap.add_argument("path")
     ap.add_argument("--state-dir", required=True)
+    ap.add_argument("--claim-id", default="", help="the CLAIM_ID your claim step printed")
     ap.add_argument("--chore", default=None, choices=CHORES)
     ap.add_argument("--scope", default=None)
     args = ap.parse_args(argv)
-    state_dir = Path(args.state_dir)
 
-    if args.scope is not None and args.scope == "":
-        print("memory_dispatch_claim: set-report: empty --scope", file=sys.stderr)
-        return 2
-    if (args.chore is None) != (args.scope is None):
+    if not args.claim_id:
         print(
-            "memory_dispatch_claim: set-report: --chore and --scope must be given "
-            "together, or neither",
+            "memory_dispatch_claim: set-report: refused without a claim id — add "
+            "`--claim-id <CLAIM_ID>` with the CLAIM_ID=<id> your claim step printed",
             file=sys.stderr,
         )
         return 2
-
-    resolved = _resolve_claim(state_dir, "set-report", args.chore, args.scope)
-    if isinstance(resolved, int):
-        return resolved
-    dispatch_id, _payload = resolved
-
-    if not _write_report_on_claimed(state_dir, dispatch_id, args.path):
+    if not _write_report_on_claimed(Path(args.state_dir), args.claim_id, args.path):
         print(
-            f"memory_dispatch_claim: set-report: claim {dispatch_id} vanished before "
-            "the report could be recorded",
+            f"memory_dispatch_claim: set-report: claim {args.claim_id!r} is not in flight "
+            "— report not recorded",
             file=sys.stderr,
         )
         return 2
@@ -878,26 +892,17 @@ def _run_set_report(argv: list[str]) -> int:
 
 
 def _run_complete(argv: list[str]) -> int:
-    """`complete [<dispatch_id>] --state-dir <dir> [--report <path>] [--chore <c> --scope <s>]`
-    — the CLI surface for `complete_claim` (see its docstring for why a dispatch checks
-    itself in by id instead of the claim script inferring completion from a report
-    filename). `--report` is recorded as-is on the done record for provenance; its content
-    is never read.
+    """`complete <dispatch_id> --state-dir <dir> [--report <path>]` — the CLI surface for
+    `complete_claim` (see its docstring for why a dispatch checks itself in by id instead
+    of the claim script inferring completion from a report filename). `--report` is
+    recorded as-is on the done record for provenance; its content is never read.
 
-    `dispatch_id` and `--report` are OPTIONAL (2026-09-15 addendum): a skill recipe's
-    `claim` and `complete` steps can land in separate Bash tool calls, and shell
-    variables do not survive that boundary. When `dispatch_id` is omitted, `--chore`/
-    `--scope` must be given together or neither (mismatched pair is exit 2, same rule
-    `set-report` enforces): given both, `_resolve_claim` picks the one matching CLAIMED
-    record directly, and — for this explicit-flags form only — a claim already reclaimed
-    by `expire_stale_claims` is also accepted from the EXPIRED pool with a warning (the
-    M-i guarantee: a pass that reaches `complete` always closes cleanly); given neither,
-    `_resolve_claim` picks the single in-flight CLAIMED claim unambiguously (exit 2 if
-    zero or multiple are in flight). Passing `dispatch_id` explicitly works exactly as
-    before, deriving whichever of chore/scope/report is missing from the CLAIMED (or
-    EXPIRED) record itself. `--report`, when given, always wins over whatever the record
-    already carries — a one-line stderr note says so when the two disagree. An empty
-    `--scope` is always an error (exit 2) rather than a silent empty-string key."""
+    The id is REQUIRED (janitor#385): closing "the one claim in flight", or the one expired
+    record of a chore and scope, closed another pass's record. `--chore`/`--scope` are still
+    parsed, and unused, so a command written for the older form gets the message below
+    instead of an argparse usage error. The record may be CLAIMED or already EXPIRED: a
+    pass that finished can always close its own. `--report`, when given, wins over what the
+    record carries — a one-line stderr note says so when the two disagree."""
     ap = argparse.ArgumentParser(
         prog="memory_dispatch_claim.py complete",
         description="Mark a claimed memory-maintenance dispatch DONE, by dispatch_id.",
@@ -909,53 +914,16 @@ def _run_complete(argv: list[str]) -> int:
     ap.add_argument("--scope", default=None)
     args = ap.parse_args(argv)
     state_dir = Path(args.state_dir)
-
-    if args.scope is not None and args.scope == "":
-        print("memory_dispatch_claim: complete: empty --scope", file=sys.stderr)
-        return 2
-
     dispatch_id = args.dispatch_id
-    chore, scope = args.chore, args.scope
-    record_report = ""
+
     if not dispatch_id:
-        if (chore is None) != (scope is None):
-            print(
-                "memory_dispatch_claim: complete: --chore and --scope must be given "
-                "together, or neither, when no dispatch_id is given",
-                file=sys.stderr,
-            )
-            return 2
-        resolved = _resolve_claim(state_dir, "complete", chore, scope)
-        if isinstance(resolved, int):
-            if chore and scope:
-                expired = _matching_records(state_dir, EXPIRED_PREFIX, chore, scope)
-                if len(expired) != 1:
-                    return resolved
-                dispatch_id, payload = expired[0]
-                print(
-                    f"memory_dispatch_claim: complete: {dispatch_id} for {chore}/{scope} "
-                    "had already expired — closing it anyway",
-                    file=sys.stderr,
-                )
-            else:
-                return resolved
-        else:
-            dispatch_id, payload = resolved
-        chore, scope = chore or str(payload.get("intervention") or ""), scope or str(payload.get("scope") or "")
-        record_report = str(payload.get("report") or "")
-    else:
-        # explicit dispatch_id — derive whichever of chore/scope/report is missing from
-        # the CLAIMED record, or the EXPIRED one when the claim has since been reclaimed.
-        for prefix in (CLAIMED_PREFIX, EXPIRED_PREFIX):
-            try:
-                found = json.loads((state_dir / f"{prefix}{dispatch_id}.json").read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            if isinstance(found, dict):
-                chore = chore or str(found.get("intervention") or "") or None
-                scope = scope or str(found.get("scope") or "") or None
-                record_report = str(found.get("report") or "")
-            break
+        print(
+            "memory_dispatch_claim: complete: refused without a claim id — run "
+            "`complete <CLAIM_ID> --state-dir <dir>` with the CLAIM_ID=<id> your claim step printed",
+            file=sys.stderr,
+        )
+        return 2
+    record_report = str((_record_by_id(state_dir, dispatch_id) or {}).get("report") or "")
 
     report = args.report
     if report is not None and record_report and report != record_report:
@@ -990,21 +958,16 @@ def _run_complete(argv: list[str]) -> int:
     return 2
 
 def _run_report_path(argv: list[str]) -> int:
-    """`report-path --state-dir <dir> [--chore <chore>] [--scope <scope>]` — prints the
-    ONE in-flight claim's recorded `report` field, so a curator READS BACK the path
-    `claim` (or `set-report`) already wrote instead of retyping it (janitor#242
-    follow-up, 2026-09-16): a mistyped path used to abort the pass with the claim left
-    open, since a missing/garbled header match makes the claim indistinguishable from
-    an orphaned one.
+    """`report-path --state-dir <dir> [--claim-id <id>] [--chore <chore>] [--scope <scope>]` —
+    prints a claim's recorded `report` field, so a curator READS BACK the path `claim` (or
+    `set-report`) already wrote instead of retyping it (janitor#242 follow-up, 2026-09-16):
+    a mistyped path used to abort the pass with the claim left open, since a missing/garbled
+    header match makes the claim indistinguishable from an orphaned one.
 
-    `--chore` and `--scope` are OPTIONAL and INDEPENDENT here (2026-09-16 follow-up) —
-    unlike `set-report`/`complete`, which require them paired or absent, this verb lets
-    a curator narrow by `--chore` alone: it always knows its own chore (`$PASS` in the
-    agent template) but not necessarily a `--scope` shell variable at read-back time.
-    Under two simultaneous curators on one project (e.g. repair + consolidate), naming
-    `--chore` is what stops one from reading back the other's report path; omitting
-    both falls back to `_resolve_claim`'s single-in-flight-claim resolution (exit 1 if
-    zero or multiple are in flight). An empty string for either is always an error.
+    A curator passes `--claim-id` (janitor#385): it reads that record, claimed or expired,
+    and no other; `--chore`/`--scope` are then ignored. Without it, `--chore` and `--scope`
+    are OPTIONAL and INDEPENDENT and `_resolve_claim` picks the single matching CLAIMED
+    record, which may belong to another pass. An empty `--scope` is always an error.
 
     Prints ONLY the bare path on stdout, nothing else — a caller does
     `REPORT_FILE="$(... report-path ...)"`, so a second line would corrupt the captured
@@ -1013,9 +976,10 @@ def _run_report_path(argv: list[str]) -> int:
     of those is simply "no path to give"."""
     ap = argparse.ArgumentParser(
         prog="memory_dispatch_claim.py report-path",
-        description="Print the in-flight claim's recorded report path.",
+        description="Print a claim's recorded report path.",
     )
     ap.add_argument("--state-dir", required=True)
+    ap.add_argument("--claim-id", default=None, help="the CLAIM_ID your claim step printed")
     ap.add_argument("--chore", default=None, choices=CHORES)
     ap.add_argument("--scope", default=None)
     args = ap.parse_args(argv)
@@ -1025,10 +989,17 @@ def _run_report_path(argv: list[str]) -> int:
         print("memory_dispatch_claim: report-path: empty --scope", file=sys.stderr)
         return 1
 
-    resolved = _resolve_claim(state_dir, "report-path", args.chore, args.scope)
-    if isinstance(resolved, int):
-        return 1
-    _dispatch_id, payload = resolved
+    if args.claim_id is not None:
+        found = _record_by_id(state_dir, args.claim_id)
+        if found is None:
+            print(f"memory_dispatch_claim: report-path: no claim {args.claim_id!r}", file=sys.stderr)
+            return 1
+        payload = found
+    else:
+        resolved = _resolve_claim(state_dir, "report-path", args.chore, args.scope)
+        if isinstance(resolved, int):
+            return 1
+        _dispatch_id, payload = resolved
     report = str(payload.get("report") or "")
     if not report:
         print("memory_dispatch_claim: report-path: claim has no report field", file=sys.stderr)
@@ -1118,7 +1089,8 @@ def main() -> int:
         print(f"no claimable memory-maintenance dispatch in {state_dir}{hint}", file=sys.stderr)
         return 2
 
-    dispatch_id = payload.get("dispatch_id", "")
+    # The record's file name, not its `dispatch_id` field: that name is what `complete` looks up.
+    dispatch_id = Path(payload["claimed_path"]).name[len(CLAIMED_PREFIX) : -len(".json")]
     scope = payload.get("scope") or ""
     root = payload.get("root") or expected_state_dir.parent.parent
 
@@ -1206,21 +1178,14 @@ def main() -> int:
     # succeeds, needs no memory of a separate doc. `--peek` never claims, so it never
     # reaches this line.
     print("CLOSE YOUR CLAIM WHEN DONE (mandatory; an unclosed claim is reported as orphaned):")
+    # janitor#385: both commands name THIS claim's id. Never "the claim in flight": it can be another pass's.
     print(
         f'  uv run --script --quiet "$CLAUDE_PLUGIN_ROOT/scripts/memory_dispatch_claim.py" '
-        f'set-report --state-dir "{expected_state_dir}" "<your report file>"'
+        f'set-report --state-dir "{expected_state_dir}" --claim-id {dispatch_id} "<your report file>"'
     )
     print(
         f'  uv run --script --quiet "$CLAUDE_PLUGIN_ROOT/scripts/memory_dispatch_claim.py" '
-        f'complete --state-dir "{expected_state_dir}"'
-    )
-    print(
-        f'  (if complete exits 2 with "multiple claims in flight", add '
-        # `.get(key, "")` only substitutes on a MISSING key, not a `null` value — this
-        # file's own `_run_complete`/`_resolve_claim` already guard the same field with
-        # `or ""` (a payload with an explicit `"scope": null` would otherwise print the
-        # literal text "None" into a command the curator copy-pastes verbatim).
-        f'--chore {args.chore} --scope {scope})'
+        f'complete {dispatch_id} --state-dir "{expected_state_dir}"'
     )
     return 0
 

@@ -165,10 +165,10 @@ touched, phrases added, duplicates removed, and any refusals. End the report wit
 alive here); `complete` runs right after:
 
 ```bash
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" "$REPORT_FILE"
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete --state-dir "$STATE_DIR"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" set-report --state-dir "$STATE_DIR" --claim-id "<CLAIM_ID>" "$REPORT_FILE"
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_dispatch_claim.py" complete "<CLAIM_ID>" --state-dir "$STATE_DIR"
 ```
 
-If `complete` exits 2 saying more than one claim is in flight, re-run it adding `--chore enrich
---scope <the scope your claim step printed>`. Unclosed, it expires as MEMPASS-STALE-CLAIM after
-6h and re-dispatches.
+Put the id from your claim step's `CLAIM_ID=<id>` line in both (`<CLAIM_ID>`): each refuses
+without it. Exit 2 = check that id; never close a claim you did not make.
+Unclosed, the claim expires as MEMPASS-STALE-CLAIM after 6h and re-dispatches.

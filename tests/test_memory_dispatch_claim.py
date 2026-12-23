@@ -723,11 +723,8 @@ def test_claim_cli_prints_the_close_commands_but_peek_does_not(tmp_path):
     assert proc.returncode == 0, proc.stderr
     assert "CLOSE YOUR CLAIM WHEN DONE" in proc.stdout
     resolved = str(state_dir.resolve())
-    assert f'complete --state-dir "{resolved}"' in proc.stdout, proc.stdout
-    assert (
-        '(if complete exits 2 with "multiple claims in flight", add '
-        "--chore repair --scope LOCAL)" in proc.stdout
-    ), proc.stdout
+    assert f'complete 1000000-abcd1234 --state-dir "{resolved}"' in proc.stdout, proc.stdout
+    assert f'set-report --state-dir "{resolved}" --claim-id 1000000-abcd1234' in proc.stdout, proc.stdout
 
     _dispatch(state_dir, 2_000_000, "repair")
     proc2 = _run_cli(["--chore", "repair", "--state-dir", str(state_dir), "--peek"])
@@ -850,15 +847,15 @@ def test_claim_one_writes_no_marker_file(tmp_path):
 
 
 def test_set_report_writes_the_report_field_onto_the_claimed_record(tmp_path, monkeypatch):
-    """`set-report` with an EXPLICIT --chore/--scope naming a genuinely in-flight claim
-    writes the resolved report path straight onto that record's `report` field."""
+    """`set-report` naming a genuinely in-flight claim by id writes the resolved report
+    path straight onto that record's `report` field."""
     p = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
     other_cwd = tmp_path / "cwd"
     other_cwd.mkdir()
     monkeypatch.chdir(other_cwd)
 
     rc = mdc._run_set_report(
-        ["reports/x.md", "--state-dir", str(tmp_path), "--chore", "repair", "--scope", "LOCAL"]
+        ["reports/x.md", "--state-dir", str(tmp_path), "--claim-id", "1000000-abcd1234"]
     )
 
     assert rc == 0
@@ -866,10 +863,10 @@ def test_set_report_writes_the_report_field_onto_the_claimed_record(tmp_path, mo
     assert stored["report"] == str(other_cwd / "reports" / "x.md")
 
 
-def test_claim_then_argless_set_report_then_argless_complete_carries_the_report(tmp_path, monkeypatch):
-    """(a) The real recipe shape (janitor#242 MEMPASS-REPORT-MISSING): claim, then an
-    argument-less `set-report`, then an argument-less `complete` — the done record
-    carries the absolute report path and the claimed record is gone."""
+def test_claim_then_set_report_then_complete_carries_the_report(tmp_path, monkeypatch):
+    """(a) The real recipe shape (janitor#242 MEMPASS-REPORT-MISSING): claim, then
+    `set-report`, then `complete`, both by id — the done record carries the absolute
+    report path and the claimed record is gone."""
     monkeypatch.chdir(tmp_path)
     _dispatch(tmp_path, 1_000_000, "repair", scope="LOCAL")
     got = mdc.claim_one(tmp_path, "repair")
@@ -877,10 +874,10 @@ def test_claim_then_argless_set_report_then_argless_complete_carries_the_report(
     report = tmp_path / "report.md"
     report.write_text("notes\n", encoding="utf-8")
 
-    rc = mdc._run_set_report(["report.md", "--state-dir", str(tmp_path)])
+    rc = mdc._run_set_report(["report.md", "--state-dir", str(tmp_path), "--claim-id", got["dispatch_id"]])
     assert rc == 0
 
-    rc = mdc._run_complete(["--state-dir", str(tmp_path)])
+    rc = mdc._run_complete([got["dispatch_id"], "--state-dir", str(tmp_path)])
     assert rc == 0
     done = tmp_path / f"{mdc.DONE_PREFIX}{got['dispatch_id']}.json"
     assert done.is_file()
@@ -889,11 +886,9 @@ def test_claim_then_argless_set_report_then_argless_complete_carries_the_report(
     assert not (tmp_path / f"{mdc.CLAIMED_PREFIX}{got['dispatch_id']}.json").exists()
 
 
-def test_set_report_with_two_in_flight_claims_and_no_flags_exits_2(tmp_path):
-    """(b) Two curators in flight (different chore/scope) -> an argument-less
-    `set-report` refuses to guess which one the report belongs to."""
+def test_set_report_without_an_id_exits_2(tmp_path):
+    """(b) `set-report` never guesses which claim the report belongs to."""
     _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
-    _claimed(tmp_path, 1_000_001, "atomize", scope="PROJECT")
 
     rc = mdc._run_set_report(["report.md", "--state-dir", str(tmp_path)])
 
@@ -928,19 +923,14 @@ def test_complete_rejects_scope_without_chore(tmp_path):
     assert rc == 2
 
 
-def test_complete_falls_back_to_the_single_in_flight_claim(tmp_path):
-    """Exactly ONE claimed record on disk -> `complete --state-dir <dir>` alone finds it
-    unambiguously, no --chore/--scope needed."""
+def test_complete_without_id_refuses_even_with_one_claim_in_flight(tmp_path):
+    """janitor#385: "the only claim in flight" may be another pass's claim."""
     p = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
-    dispatch_id = p.name[len(mdc.CLAIMED_PREFIX):-len(".json")]
-    report = tmp_path / "report.md"
-    report.write_text("notes\n", encoding="utf-8")
 
-    rc = mdc._run_complete(["--state-dir", str(tmp_path), "--report", str(report)])
+    rc = mdc._run_complete(["--state-dir", str(tmp_path)])
 
-    assert rc == 0
-    done = tmp_path / f"{mdc.DONE_PREFIX}{dispatch_id}.json"
-    assert done.is_file()
+    assert rc == 2
+    assert p.is_file()
 
 
 def test_complete_with_no_id_and_no_claim_in_flight_exits_2(tmp_path):
@@ -950,10 +940,9 @@ def test_complete_with_no_id_and_no_claim_in_flight_exits_2(tmp_path):
     assert rc == 2
 
 
-def test_complete_with_two_in_flight_claims_requires_chore_and_scope(tmp_path):
-    """(b) TWO curators in flight on the same state_dir (different chore/scope) -> an
-    argument-less `complete` refuses ambiguity with exit 2 and a listing, rather than
-    guessing and closing the WRONG one's claim; explicit --chore/--scope resolves it."""
+def test_complete_with_two_in_flight_claims_closes_only_the_named_one(tmp_path):
+    """(b) TWO curators in flight on the same state_dir -> `complete <id>` closes that one
+    and leaves the other; the id-less form refuses."""
     p1 = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
     id1 = p1.name[len(mdc.CLAIMED_PREFIX):-len(".json")]
     p2 = _claimed(tmp_path, 1_000_001, "atomize", scope="PROJECT")
@@ -961,26 +950,24 @@ def test_complete_with_two_in_flight_claims_requires_chore_and_scope(tmp_path):
 
     proc = _run_cli(["complete", "--state-dir", str(tmp_path)])
     assert proc.returncode == 2
-    assert "multiple claims in flight" in proc.stderr
+    assert "CLAIM_ID" in proc.stderr
 
-    rc = mdc._run_complete(
-        ["--state-dir", str(tmp_path), "--chore", "atomize", "--scope", "PROJECT"]
-    )
+    rc = mdc._run_complete([id2, "--state-dir", str(tmp_path)])
     assert rc == 0
     assert (tmp_path / f"{mdc.DONE_PREFIX}{id2}.json").is_file()
     assert not (tmp_path / f"{mdc.DONE_PREFIX}{id1}.json").is_file()
 
 
 def test_complete_derives_report_from_the_claimed_record(tmp_path, monkeypatch):
-    """No `--report` given, dispatch_id given EXPLICITLY (no --chore/--scope) -> the
-    report `set-report` wrote onto the CLAIMED record is what gets closed with."""
+    """No `--report` given -> the report `set-report` wrote onto the CLAIMED record is
+    what gets closed with."""
     monkeypatch.chdir(tmp_path)
     p = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
     dispatch_id = p.name[len(mdc.CLAIMED_PREFIX):-len(".json")]
     report = tmp_path / "report.md"
     report.write_text("notes\n", encoding="utf-8")
     rc = mdc._run_set_report(
-        ["report.md", "--state-dir", str(tmp_path), "--chore", "repair", "--scope", "LOCAL"]
+        ["report.md", "--state-dir", str(tmp_path), "--claim-id", dispatch_id]
     )
     assert rc == 0
 
@@ -1012,7 +999,7 @@ def test_complete_explicit_report_overrides_the_recorded_one(tmp_path):
     p = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
     dispatch_id = p.name[len(mdc.CLAIMED_PREFIX):-len(".json")]
     rc = mdc._run_set_report(
-        ["/wrong/report.md", "--state-dir", str(tmp_path), "--chore", "repair", "--scope", "LOCAL"]
+        ["/wrong/report.md", "--state-dir", str(tmp_path), "--claim-id", dispatch_id]
     )
     assert rc == 0
     report = tmp_path / "report.md"
@@ -1028,10 +1015,8 @@ def test_complete_explicit_report_overrides_the_recorded_one(tmp_path):
 
 
 def test_complete_fast_path_survives_a_prior_completed_chore(tmp_path):
-    """Regression: after ONE chore+scope has already been claimed and completed, a
-    fresh claim of a DIFFERENT chore+scope must still be the ONLY claimed record on
-    disk — an argument-less `complete` must not see stale state and report a false
-    ambiguity."""
+    """Regression: after ONE chore+scope has already been claimed and completed, a fresh
+    claim of a DIFFERENT chore+scope still closes by its own id."""
     _dispatch(tmp_path, 1_000_000, "repair", scope="LOCAL")
     got1 = mdc.claim_one(tmp_path, "repair")
     assert got1 is not None
@@ -1045,11 +1030,76 @@ def test_complete_fast_path_survives_a_prior_completed_chore(tmp_path):
     report2 = tmp_path / "r2.md"
     report2.write_text("y\n", encoding="utf-8")
 
-    rc = mdc._run_complete(["--state-dir", str(tmp_path), "--report", str(report2)])
+    rc = mdc._run_complete([got2["dispatch_id"], "--state-dir", str(tmp_path), "--report", str(report2)])
 
     assert rc == 0
     done = tmp_path / f"{mdc.DONE_PREFIX}{got2['dispatch_id']}.json"
     assert done.is_file()
+
+
+# ---------------------------------------------------------------------------
+# janitor#385: a claim's age counts from the CLAIM, and the close step names the claim
+# id — never "the one claim in flight", which may be another pass's.
+# ---------------------------------------------------------------------------
+
+def test_an_old_dispatch_claimed_now_is_not_expired(tmp_path, monkeypatch):
+    """A dispatch stamped 8 days ago and claimed now is minutes old, not dead."""
+    _fixed_cadence(monkeypatch)
+    _dispatch(tmp_path, 1_000_000, "consolidate")
+    claimed_at = 1_000_000 + 706_571
+    got = mdc.claim_one(tmp_path, "consolidate", now=claimed_at)
+    assert got is not None
+
+    assert mdc.expire_stale_claims(tmp_path, now=claimed_at + 500, max_age_s=0) == []
+    record = json.loads((tmp_path / f"{mdc.CLAIMED_PREFIX}{got['dispatch_id']}.json").read_text(encoding="utf-8"))
+    assert record["claimed_at"] == claimed_at
+    assert record["stamped_at"] == 1_000_000  # provenance of the dispatch is untouched
+
+
+def test_an_old_claim_still_expires_by_its_claim_age(tmp_path, monkeypatch):
+    """The other direction: `claimed_at` must not make a claim immortal."""
+    _fixed_cadence(monkeypatch)
+    _dispatch(tmp_path, 1_000_000, "repair")
+    got = mdc.claim_one(tmp_path, "repair", now=2_000_000)
+    assert got is not None
+
+    acted = mdc.expire_stale_claims(tmp_path, now=2_000_000 + 30_000, max_age_s=0)
+
+    assert [(a["status"], a["age_s"]) for a in acted] == [("expired", 30_000)]
+
+
+def test_complete_without_an_id_never_touches_any_record(tmp_path):
+    """Another chore's claim in flight and an old expired record of the asked chore:
+    neither the id-less form nor the chore/scope form may close either one."""
+    other = _claimed(tmp_path, 1_000_000, "harvest", scope="PROJECT")
+    expired = tmp_path / f"{mdc.EXPIRED_PREFIX}900000-abcd1234.json"
+    expired.write_text(other.read_text(encoding="utf-8").replace("harvest", "consolidate"), encoding="utf-8")
+
+    assert mdc._run_complete(["--state-dir", str(tmp_path)]) == 2
+    assert mdc._run_complete(
+        ["--state-dir", str(tmp_path), "--chore", "consolidate", "--scope", "PROJECT"]
+    ) == 2
+    assert mdc._run_set_report(["report.md", "--state-dir", str(tmp_path)]) == 2
+    assert other.is_file() and expired.is_file()
+    assert "report" not in json.loads(other.read_text(encoding="utf-8"))
+    assert not list(tmp_path.glob(f"{mdc.DONE_PREFIX}*"))
+
+
+def test_report_path_by_claim_id_never_returns_another_claims_report(tmp_path, capsys):
+    """Own claim expired, a second claim of the SAME chore in flight: the id still reads
+    back this pass's own report."""
+    mine = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
+    theirs = _claimed(tmp_path, 2_000_000, "repair", scope="PROJECT")
+    for record, name in ((mine, "mine.md"), (theirs, "theirs.md")):
+        data = json.loads(record.read_text(encoding="utf-8"))
+        data["report"] = str(tmp_path / name)
+        record.write_text(json.dumps(data), encoding="utf-8")
+    mine.rename(tmp_path / f"{mdc.EXPIRED_PREFIX}1000000-abcd1234.json")
+
+    rc = mdc._run_report_path(["--state-dir", str(tmp_path), "--chore", "repair", "--claim-id", "1000000-abcd1234"])
+
+    assert rc == 0
+    assert capsys.readouterr().out.strip() == str(tmp_path / "mine.md")
 
 
 # ---------------------------------------------------------------------------
@@ -1058,11 +1108,10 @@ def test_complete_fast_path_survives_a_prior_completed_chore(tmp_path):
 # pool — CLAIMED or EXPIRED — its record currently sits in).
 # ---------------------------------------------------------------------------
 
-def test_expired_claim_can_still_be_completed_via_explicit_flags(tmp_path, monkeypatch):
-    """(d) claim expires (age exceeds cadence) -> explicit `set-report` still refuses
-    (it only ever targets a live CLAIMED record) but explicit `complete` succeeds
-    against the EXPIRED record, the done record is written, the expired record is
-    gone, and stderr notes the claim had already expired."""
+def test_expired_claim_can_still_be_completed_by_its_id(tmp_path, monkeypatch):
+    """(d) claim expires (age exceeds cadence) -> `set-report` still refuses (it only ever
+    targets a live CLAIMED record) but `complete <id>` succeeds against the EXPIRED record:
+    a pass that finished can always close its own record."""
     _fixed_cadence(monkeypatch)
     epoch = 1_000_000
     p = _claimed(tmp_path, epoch, "repair", scope="LOCAL")
@@ -1074,18 +1123,14 @@ def test_expired_claim_can_still_be_completed_via_explicit_flags(tmp_path, monke
     expired_path = tmp_path / f"{mdc.EXPIRED_PREFIX}{dead_id}.json"
     assert expired_path.is_file()
 
-    rc = mdc._run_set_report(
-        ["report.md", "--state-dir", str(tmp_path), "--chore", "repair", "--scope", "LOCAL"]
-    )
+    rc = mdc._run_set_report(["report.md", "--state-dir", str(tmp_path), "--claim-id", dead_id])
     assert rc == 2  # set-report only ever targets a live CLAIMED record
 
     report = tmp_path / "report.md"
     report.write_text("notes\n", encoding="utf-8")
-    proc = _run_cli(["complete", "--state-dir", str(tmp_path), "--chore", "repair",
-                      "--scope", "LOCAL", "--report", str(report)])
+    proc = _run_cli(["complete", dead_id, "--state-dir", str(tmp_path), "--report", str(report)])
 
     assert proc.returncode == 0, proc.stderr
-    assert "had already expired — closing it anyway" in proc.stderr
     assert not expired_path.exists()
     done = tmp_path / f"{mdc.DONE_PREFIX}{dead_id}.json"
     assert done.is_file()
@@ -1106,26 +1151,17 @@ def test_expired_claim_argless_complete_still_exits_2(tmp_path, monkeypatch):
     assert rc == 2
 
 
-def test_set_report_against_a_vanished_claim_exits_2(tmp_path, monkeypatch):
-    """(e) The resolved record disappears between resolution and the write (e.g. a
-    concurrent `complete` of the same id) -> `set-report` exits 2 rather than silently
-    recreating the record."""
+def test_set_report_against_a_vanished_claim_exits_2(tmp_path):
+    """(e) The named record is no longer claimed (e.g. a concurrent `complete` of the
+    same id) -> `set-report` exits 2 rather than silently recreating the record."""
     p = _claimed(tmp_path, 1_000_000, "repair", scope="LOCAL")
+    dispatch_id = p.name[len(mdc.CLAIMED_PREFIX):-len(".json")]
+    p.unlink()
 
-    real_resolve = mdc._resolve_claim
-
-    def _resolve_then_vanish(*a, **k):
-        result = real_resolve(*a, **k)
-        p.unlink()
-        return result
-
-    monkeypatch.setattr(mdc, "_resolve_claim", _resolve_then_vanish)
-
-    rc = mdc._run_set_report(
-        ["report.md", "--state-dir", str(tmp_path), "--chore", "repair", "--scope", "LOCAL"]
-    )
+    rc = mdc._run_set_report(["report.md", "--state-dir", str(tmp_path), "--claim-id", dispatch_id])
 
     assert rc == 2
+    assert not p.exists()
 
 
 def test_no_marker_files_are_ever_seeded_or_produced(tmp_path):
