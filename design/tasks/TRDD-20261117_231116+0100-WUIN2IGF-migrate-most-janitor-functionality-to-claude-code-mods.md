@@ -1,10 +1,10 @@
 ---
 trdd-id: WUIN2IGF
 title: Migrate most janitor functionality to Claude Code mods
-column: backburner
+column: dev
 status: tasked
 created: 2026-11-17T23:11:16+0100
-updated: 2026-11-17T23:11:16+0100
+updated: 2026-12-23T10:31:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-17T23:11:16+0100
+eht: [A42NUWKO, HYHUEHDK, B5EPNXD9, V69O716G, OM29HYP7]
 ---
 
 # Migrate most janitor functionality to Claude Code mods
@@ -46,3 +47,14 @@ Owner 2026-11-17: written now, handled later; the secrets-shield scanner (TRDD-B
 ## Approval log
 
 - 2026-11-17T23:11:16+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Owner order 2026-12-23 and decisions
+
+Owner 2026-12-23 (verbatim): "I told you to migrate all possible scripts into mods, so the janitor would reduce the external scripts to a minimum. But I still see a lot of calls to external scripts. I understand that the janitor daemon is a global process, so it does not depend on a specific claude instance, and cannot be a mod. But everything else you can migrate from scripts to mods, just do it."
+This replaces "written now, handled later": the migration starts now, on branch feat/mods-migration, and does not hold back the release of the finished fixes.
+Count on 2026-12-23: hooks.json starts 21 Python hooks. Over 24 hours release 3.13.3 started about 164,000 hook processes on this Mac (134,262 before tool calls, 23,069 after them, 3,920 for prompts, 2,656 at turn ends). The next release brings that to about 31,000. Goal of the migration: near zero.
+Decision: all 21 hooks move into the mod. Cards: TRDD-A42NUWKO (tool calls), TRDD-HYHUEHDK (prompts, turn ends, subagents), TRDD-B5EPNXD9 (session start and end, file watch).
+Decision: the heartbeat stops being a cron prompt. TRDD-OM29HYP7 covers it: the 79 detectors are Python scans of a project or of the machine, so the daemon runs them for every open project, and the mod of each session shows a finding and starts a turn only when there is work.
+Decision: skills that only run a script become mod commands and tools: TRDD-V69O716G.
+What stays outside a mod, with the reason: the daemon and what it runs (global, no session), memgrep (a Rust program that several projects use), the git commit hooks (git starts them, not Claude Code), and the release script (runs by hand).
+Order: tool calls first, because they are 96 percent of the process starts.

@@ -4,7 +4,7 @@ title: Run the quiet heartbeat from a mod timer at zero model tokens
 column: todo
 status: tasked
 created: 2026-11-29T23:55:58+0100
-updated: 2026-11-29T23:55:58+0100
+updated: 2026-12-23T10:30:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-29T23:55:58+0100
+parent-trdd: WUIN2IGF
 ---
 
 # Run the quiet heartbeat from a mod timer at zero model tokens
