@@ -10,6 +10,14 @@ export const HEAD_BYTES = 16_000
 const HEAD_CHARS = 4000
 const ACTIVE = new Set(["dev", "testing", "ai_review"])
 
+/** Up to here every card is read: that costs less than starting a program. */
+export const READ_ALL_UP_TO = 40
+/** One search for the cards that may be in work, run in their folder. It names too many rather than too few. */
+export const SEARCH = [
+  "git", "grep", "--no-index", "--text", "--files-with-matches", "--null", "--max-depth", "0",
+  "-E", "^(column|status):[^[:alnum:]]*(dev|testing|ai_review|in-progress)[^[:alnum:]]*$", "--", ".",
+]
+
 export function isCardFile(name: string): boolean {
   return name.startsWith("TRDD-") && name.endsWith(".md")
 }

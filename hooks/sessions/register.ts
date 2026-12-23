@@ -1,14 +1,14 @@
 import type { EngineInterface, EventName, EventResult, Hook, PluginOptions, Register } from "claude-code"
 
-import { activeCards, boardLines, HEAD_BYTES, isCardFile, lookupFailed, MAX_CARDS } from "./cards"
-import { appendText, countNotes, entries, kindOf, markdownBelow, memoryBelow, readBytes, readText, realPath, removeFile, replaceFile } from "./files"
+import { activeCards, boardLines, HEAD_BYTES, isCardFile, lookupFailed, MAX_CARDS, READ_ALL_UP_TO, SEARCH } from "./cards"
+import { appendText, entries, kindOf, markdownBelow, memoryBelow, notesBelow, readBytes, readText, realPath, removeFile, replaceFile } from "./files"
 import { CURSOR, LEDGER, surfaced, withFinding } from "./findings"
 import { ARMED, ARMED_LINE, CRON_CHECK, generation, INSTALL_LINE, isFreshLoad, KILL_SWITCH, needsArming, provenance, RELOAD, serverGeneration, SKILLS_RELOAD, stopReminder } from "./heartbeat"
 import { breadcrumb, overviewPage, overviewStub, withBridge, type Scope } from "./memory"
-import { baseName, isInside, normalized, places, type Places } from "./paths"
+import { baseName, isInside, places, type Places } from "./paths"
 import { withoutSession } from "./pauses"
 import { cacheFolder, enabledPlugins, newestVersion, snapshot } from "./plugins"
-import { localStamp, logLine, strip } from "./python"
+import { localStamp, logLine, strip, utf8 } from "./python"
 import { digest, driftLine, FINDING, SEEN, snapshotProblem } from "./selftest"
 import { identity, IDENTITY, recordedArgs, startsClaude } from "./terminal"
 import { DECLARED, declaration, OBSERVED, stampsForFile, stampsForSettings, watchedFiles } from "./watch"
@@ -18,7 +18,8 @@ import { DECLARED, declaration, OBSERVED, stampsForFile, stampsForSettings, watc
 //
 // Observe: classic.SessionStart, classic.SessionEnd, classic.ConfigChange, classic.FileChanged. Do: $.fs (the janitor's
 // state, memory and card files), $.vcs.detect (which repository a folder is in), $.settings.read (the enabled plugins),
-// $.process.run (`ps`, once per claude process, see commandLine), $.ui.log (what the person has to see).
+// $.process.run (`ps`, once per claude process, see commandLine; `git grep` over a board of many cards), $.ui.log (what
+// the person has to see).
 //
 // A session waits only for the text it is given. Everything else a start does runs from a timer after the handler has
 // answered. No part can take another one down: a part that fails is one line in session-start.log.
@@ -55,12 +56,15 @@ async function part<T>(notes: string[], what: string, run: () => Promise<T>): Pr
 }
 
 async function readPlaces($: EngineInterface): Promise<Places> {
-  return places((await $.env.get("HOME")) ?? "", await $.session.root(), {
-    controlDir: await $.env.get("JANITOR_CONTROL_DIR"),
-    globalStateDir: await $.env.get("JANITOR_GLOBAL_STATE_DIR"),
-    xdgStateHome: await $.env.get("XDG_STATE_HOME"),
-    autoCommitDir: await $.env.get("JANITOR_AUTO_COMMIT_DIR"),
-  })
+  const [home, projectDir, controlDir, globalStateDir, xdgStateHome, autoCommitDir] = await Promise.all([
+    $.env.get("HOME"),
+    $.session.root(),
+    $.env.get("JANITOR_CONTROL_DIR"),
+    $.env.get("JANITOR_GLOBAL_STATE_DIR"),
+    $.env.get("XDG_STATE_HOME"),
+    $.env.get("JANITOR_AUTO_COMMIT_DIR"),
+  ])
+  return places(home ?? "", projectDir, { controlDir, globalStateDir, xdgStateHome, autoCommitDir })
 }
 
 async function seconds($: EngineInterface): Promise<number> {
@@ -68,10 +72,10 @@ async function seconds($: EngineInterface): Promise<number> {
 }
 
 async function isAgentSession($: EngineInterface): Promise<boolean> {
-  for (const flag of [await $.env.get("AIMAESTRO_AGENT"), await $.env.get("THIS_IS_AIMAESTRO")]) {
-    if (["1", "true", "yes", "on"].includes(strip(flag ?? "").toLowerCase())) return true
-  }
-  return [await $.env.get("AMP_AGENT_ID"), await $.env.get("AID_AUTH")].some(id => strip(id ?? "") !== "")
+  const flags = await Promise.all([$.env.get("AIMAESTRO_AGENT"), $.env.get("THIS_IS_AIMAESTRO")])
+  if (flags.some(flag => ["1", "true", "yes", "on"].includes(strip(flag ?? "").toLowerCase()))) return true
+  const ids = await Promise.all([$.env.get("AMP_AGENT_ID"), $.env.get("AID_AUTH")])
+  return ids.some(id => strip(id ?? "") !== "")
 }
 
 /** The bodies of a machine-wide flag, newest place first. An unreadable flag is still set. */
@@ -128,7 +132,12 @@ async function memoryScopes($: EngineInterface, at: Places, notes: string[]): Pr
 
 async function memoryLine($: EngineInterface, scopes: Promise<Scope[]>): Promise<string | null> {
   const roots = await scopes
-  const counts = await Promise.all(roots.map(async scope => [scope.name, await countNotes($, scope.root)] as const))
+  const counts = await Promise.all(roots.map(async scope => {
+    const notes = await notesBelow($, scope.root)
+    // The entry page that bridgeMemory is about to write counts too: it is there by the time Claude looks.
+    const isSeeded = scope.name !== "PROJECT" && overviewPage(notes) === null
+    return [scope.name, notes.length + (isSeeded ? 1 : 0)] as const
+  }))
   return breadcrumb(new Map(counts), roots)
 }
 
@@ -146,13 +155,30 @@ async function selfTest($: EngineInterface, facts: Facts): Promise<{ problem: st
   return strip(last ?? "") === seen ? null : { problem, seen }
 }
 
-/** The folder of the project's cards, or null when the option names one outside the project. */
+/** The folder of the project's cards, or null when the option leads outside the project, by its spelling or by a link. */
 async function cardFolder($: EngineInterface, projectDir: string, option: unknown): Promise<string | null> {
   const set = typeof option === "string" && option !== "" ? option.replace(/\/+$/, "") : "design/tasks"
-  const folder = normalized(set.startsWith("/") ? set : `${projectDir}/${set}`)
-  if (!isInside(folder, normalized(projectDir))) return null
+  const folder = set.startsWith("/") ? set : `${projectDir}/${set}`
   const [real, realProject] = [await realPath($, folder), await realPath($, projectDir)]
   return real !== null && realProject !== null && isInside(real, realProject) ? folder : null
+}
+
+/** The cards of a folder that can be in work. Hundreds of them are not read one by one while the session waits. */
+async function cardFiles($: EngineInterface, folder: string | null): Promise<string[]> {
+  if (folder === null) return []
+  const files = (await entries($, folder)).filter(entry => !entry.isDir && isCardFile(entry.name))
+  if (files.length <= READ_ALL_UP_TO) return files.map(entry => entry.path)
+  try {
+    const { exitCode, stdout } = await $.process.run(SEARCH, { cwd: folder, timeoutMs: 5_000 })
+    // 0 is found, 1 is none. The search passes links by, so those are read.
+    if (exitCode <= 1) {
+      const found = new Set(stdout.split("\0"))
+      return files.filter(entry => entry.isLink || found.has(entry.name)).map(entry => entry.path)
+    }
+  } catch {
+    // No git, or too slow: read them all.
+  }
+  return files.map(entry => entry.path)
 }
 
 /** The cards in work, of the working copy the session stands in and of the LOCAL board in its main checkout. */
@@ -171,9 +197,8 @@ async function board($: EngineInterface, facts: Facts, cwd: string, option: unkn
     mainRoot = null
   }
   const folders = [mainRoot === null ? null : `${mainRoot}/.claude/local/design/tasks`, await cardFolder($, projectDir, option)]
-  const listed = await Promise.all(folders.map(folder => (folder === null ? [] : entries($, folder))))
-  const files = listed.flat().filter(entry => !entry.isDir && isCardFile(entry.name))
-  const heads = await Promise.all(files.map(async ({ path }) => {
+  const files = (await Promise.all(folders.map(folder => cardFiles($, folder)))).flat()
+  const heads = await Promise.all(files.map(async path => {
     try {
       return { path, head: await $.fs.read(path, { offset: 0, length: HEAD_BYTES }) }
     } catch {
@@ -211,7 +236,7 @@ async function snapshotPlugins($: EngineInterface, facts: Facts): Promise<void> 
 
 /**
  * How this claude process was started. Only `ps` knows it, and only while the process lives, so the daemon that brings a
- * dead session back cannot ask for it later. The one program this group starts.
+ * dead session back cannot ask for it later.
  */
 async function commandLine($: EngineInterface, pid: string): Promise<string | null> {
   for (const ps of ["/bin/ps", "/usr/bin/ps"]) {
@@ -245,10 +270,10 @@ async function bridgeMemory($: EngineInterface, facts: Facts, scope: Scope, note
   const memoryMd = `${scope.root}/MEMORY.md`
   if (page === null || (await kindOf($, memoryMd)) !== "file") return
   const { version } = await $.fs.stat(memoryMd)
+  // Text that is not UTF-8 would come back changed, so that file stays as it is.
   const bytes = await readBytes($, memoryMd)
-  if (bytes === null) return
-  // Text that is not UTF-8 throws here and the file stays as it is.
-  const added = withBridge(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes), scope.root, page)
+  const text = bytes === null ? null : utf8(bytes)
+  const added = text === null ? null : withBridge(text, scope.root, page)
   if (added !== null && (await replaceFile($, memoryMd, added, facts.sessionId, version))) {
     notes.push(`re-added the wikimem bridge line to ${scope.name} MEMORY.md`)
   }
@@ -312,20 +337,20 @@ function debug($: EngineInterface, what: string, err: unknown): void {
 }
 
 async function start($: EngineInterface, options: PluginOptions, e: SharedEvent<"classic.SessionStart">): Promise<{ context: string[]; watchPaths: string[] }> {
-  const facts: Facts = {
-    at: await readPlaces($),
-    sessionId: e.session_id,
-    nowS: await seconds($),
-    source: e.source,
-    isBackground: (await $.env.get("JANITOR_BG_SESSION")) === "1",
-    isAgent: await isAgentSession($),
-  }
+  const [at, nowS, background, isAgent, selfTests] = await Promise.all([
+    readPlaces($),
+    seconds($),
+    $.env.get("JANITOR_BG_SESSION"),
+    isAgentSession($),
+    $.env.get("CLAUDE_PLUGIN_OPTION_HARNESS_SELFTEST_ENABLED"),
+  ])
+  const facts: Facts = { at, sessionId: e.session_id, nowS, source: e.source, isBackground: background === "1", isAgent }
   const notes: string[] = []
   if (facts.isAgent) notes.push("harness thin mode (#J): outside-world writers skipped")
   if (facts.isBackground) notes.push("janitor background session: heartbeat/context steps skipped")
   notes.push(`source=${facts.source}`)
   const talks = !facts.isBackground
-  const tests = talks && !facts.isAgent && isOn(await $.env.get("CLAUDE_PLUGIN_OPTION_HARNESS_SELFTEST_ENABLED"))
+  const tests = talks && !facts.isAgent && isOn(selfTests)
   const scopes = memoryScopes($, facts.at, notes)
   const [cron, memory, findings, test, arming, cards] = await Promise.all([
     talks ? part(notes, "cron-liveness nudge", () => cronCheck($, facts)) : null,
@@ -338,9 +363,8 @@ async function start($: EngineInterface, options: PluginOptions, e: SharedEvent<
   const drift = test === null || test.problem === null ? null : driftLine(test.problem)
   if (drift !== null) show($, drift)
   if (arming?.forPerson === true) show($, arming.text)
-  $.clock.after(0, () => {
-    afterStart($, facts, { cron, findings, selfTest: test, scopes }, notes).catch((err: unknown) => debug($, "session start", err))
-  })
+  $.clock.after(0, () =>
+    afterStart($, facts, { cron, findings, selfTest: test, scopes }, notes).catch((err: unknown) => debug($, "session start", err)))
   const session = [cron, memory, findings?.text, drift, arming?.text].filter(line => typeof line === "string" && line !== "").join("\n")
   return { context: [session, cards ?? ""].filter(text => text !== ""), watchPaths: watchedFiles(facts.at.projectDir) }
 }
