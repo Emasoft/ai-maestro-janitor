@@ -4,7 +4,7 @@ title: uv start-up stalls can skip PreToolUse safety hooks
 column: human_review
 status: tasked
 created: 2026-10-18T09:32:34+0200
-updated: 2026-10-18T09:36:53+0200
+updated: 2026-12-23T09:33:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -28,6 +28,7 @@ Raised by the review of TRDD-Q4V1NDS8 (2026-10-18). Every janitor hook launches 
 
 - 2026-10-18T09:32:34+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-18T09:36:13+0200 — column → human_review by main-agent@ai-maestro-janitor. fail-open confirmed and measured; fixing it means failing closed on the owner's own tool calls during host stalls, which is the owner's trade-off
+- 2026-12-23T09:33:44+0100: FACT CHANGED: all guards now run in one hook (TRDD-HZUV1NCX), so there is one uv start per call instead of seven, and a stall skips all guards at once or none. Inside it a broken guard is reported and skipped, a hanging one is cut after 45 s with the earlier answers kept, and a deny ends the run at once. Step (ii) of the recommendation, a guard that exits 2 only on purpose, holds for the shared hook. The owner's choice about onFailure block stays open.
 
 ## Findings 2026-10-18
 
