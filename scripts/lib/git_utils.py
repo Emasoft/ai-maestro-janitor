@@ -10,6 +10,7 @@ from __future__ import annotations
 import errno
 import functools
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -379,8 +380,9 @@ def is_repo_dir(directory: str | os.PathLike[str]) -> bool:
 
     WHY not just "a `.git` exists": git ignores an empty or half-made `.git` folder and answers for the
     repository above it, so counting those reports repositories that are not there (janitor#387: 880 of
-    890 `.git` entries under one test folder). The rule is git's own: a `.git` FILE that points elsewhere
-    (submodule, linked worktree), or a folder with HEAD, objects/ and refs/.
+    890 `.git` entries under one test folder). The rule for a folder is git's own: a HEAD that names a branch
+    or a commit, objects/ and refs/. A `.git` FILE with a `gitdir:` pointer (submodule, linked worktree) counts
+    even when its target is gone: git stops there too and reports an error, it does not go further up.
 
     A `.git` that cannot be read counts as a repository: the callers warn about or list repositories, and
     a permission problem must not make a real one disappear.
@@ -390,7 +392,14 @@ def is_repo_dir(directory: str | os.PathLike[str]) -> bool:
         if stat.S_ISREG(os.stat(dot_git).st_mode):
             with open(dot_git, "rb") as handle:
                 return handle.read(7) == b"gitdir:"
-        os.lstat(os.path.join(dot_git, "HEAD"))  # lstat: HEAD may be a symlink to a branch with no commit yet
+        head = os.path.join(dot_git, "HEAD")
+        if os.path.islink(head):  # the old form of HEAD; its branch may have no commit yet
+            if not os.readlink(head).startswith("refs/"):
+                return False
+        else:
+            with open(head, encoding="ascii", errors="replace") as handle:
+                if not re.match(r"ref:\s*refs/|[0-9a-f]{40}", handle.read(256)):
+                    return False
         return all(stat.S_ISDIR(os.stat(os.path.join(dot_git, name)).st_mode) for name in ("objects", "refs"))
     except (FileNotFoundError, NotADirectoryError):
         return False

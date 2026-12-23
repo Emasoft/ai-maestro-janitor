@@ -68,6 +68,26 @@ def test_the_check_agrees_with_git_on_every_shape(workspace: Path) -> None:
         assert git_utils.is_repo_dir(folder) is want, name
 
 
+@pytest.mark.parametrize(
+    ("head", "want"),
+    [("", False), ("garbage\n", False), ("ref: refs/heads/none-yet\n", True), ("ref: other/place\n", False), ("0" * 39 + "1\n", True), ("0" * 39 + "\n", False)],
+)
+def test_the_content_of_head_decides_as_it_does_for_git(workspace: Path, head: str, want: bool) -> None:
+    folder = _init(workspace / "sub" / "head")
+    (folder / ".git" / "HEAD").write_text(head, encoding="utf-8")
+    assert _git_says(folder) is want
+    assert git_utils.is_repo_dir(folder) is want
+
+
+def test_a_pointer_to_a_missing_folder_counts_because_git_stops_there_too(workspace: Path) -> None:
+    lost = workspace / "sub" / "lost"
+    lost.mkdir()
+    (lost / ".git").write_text("gitdir: ../nowhere\n", encoding="utf-8")
+    done = subprocess.run([exe("git"), "-C", str(lost), "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=False)
+    assert done.returncode != 0, "git must not answer for the repository above"
+    assert git_utils.is_repo_dir(lost)
+
+
 def test_a_linked_worktree_is_a_repository_and_a_stray_git_file_is_not(tmp_path: Path) -> None:
     main = _init(tmp_path / "main")
     ident = ["-c", "user.name=t", "-c", "user.email=t@example.com"]
