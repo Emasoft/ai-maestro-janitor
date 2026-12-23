@@ -127,10 +127,9 @@ export async function memoryLint(io: Io, call: Call): Promise<Note> {
   // Errors only: a page with one is invisible to recall. Warnings are often old and many, and would be read past.
   const errors = lines(stdout).filter(line => line.startsWith("ERROR "))
   if (errors.length === 0) return {}
-  // To the debug log and not to Claude: the Python hook wrote it to stderr with exit 0, which Claude never reads.
-  return {
-    log: `[wikimem-lint] \`${file}\` has ${errors.length} ERROR-level finding(s) — the page is recall-INVISIBLE or ambiguous to memgrep until fixed. Fix them NOW, in this turn, `
-      + "while you still have the context:\n  " + errors.slice(0, 5).join("\n  ") + (errors.length > 5 ? `\n  … and ${errors.length - 5} more` : "")
-      + "\n  NOTE: `memgrep validate` does NOT catch these (it checks the search index, not the page rules) — only `memgrep lint` does.",
-  }
+  // Claude reads it, as it reads the other two notes. The Python hook wrote it to stderr with exit 0, which reaches nobody.
+  const text = `[wikimem-lint] \`${file}\` has ${errors.length} ERROR-level finding(s) — the page is recall-INVISIBLE or ambiguous to memgrep until fixed. Fix them NOW, in this turn, `
+    + "while you still have the context:\n  " + errors.slice(0, 5).join("\n  ") + (errors.length > 5 ? `\n  … and ${errors.length - 5} more` : "")
+    + "\n  NOTE: `memgrep validate` does NOT catch these (it checks the search index, not the page rules) — only `memgrep lint` does."
+  return { context: text, log: text }
 }
