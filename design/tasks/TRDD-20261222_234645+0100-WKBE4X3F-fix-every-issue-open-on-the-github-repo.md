@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-23T09:48:09+0100
+updated: 2026-12-23T22:13:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -36,3 +36,4 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 - 2026-12-23T07:27:49+0100: 387 REOPENED. The closing reply was wrong: four places in the released code counted any .git entry as a repository (nested-git-safety.py, identify_environment.py, fleet_status.py, memory_scopes.py). Fixed on this branch with git_utils.is_repo_dir; 7 tests pass, 6 of them fail with the old rule. 427 got a correction (how the library is installed is open on TRDD-RYFF7ZZR) and 411 and 437 an addition (a hook fixed by hand still reads as unverified). Groups A, S, B and C are committed and the released 3.13.3 is merged in.
 - 2026-12-23T08:46:01+0100: OPEN DESIGN QUESTION from 411 and 437, for the main agent: a tracked hook that a person repaired by hand, with a reachable shield call, still reads as gate-state=unverified and makes ensure exit 3. Recognising it needs a rule that proves the call is reached on every successful path; until then the report stays strict. Also: the tests named in the closing notes of 411 and 437 are in the installed 3.13.2 copy, checked.
 - 2026-12-23T09:47:39+0100: 393 CLOSED (fixed in v3.13.3, test added). 419 DONE on this branch, card TRDD-HZUV1NCX, closes with the next release. 348: the question about old reports in a consumer project is answered; it stays open for item 5, the local design folder (TRDD-M5BRPISQ, ordered rollout with ai-maestro). Rust part: 521 unit and 255 integration tests pass, clippy clean; the proofs that each test fails without its fix are running.
+- 2026-12-23T22:13:47+0100: RELEASED 3.13.4 (tag v3.13.4, f2759d9f5) and installed here, memgrep included. The GitHub check CI on main is red: two memgrep options of 363 are missing in the spec. The local suite did not see it because it ran a memgrep binary three weeks old. Both are fixed on release/next-3.13.4 (cf4f5b069) and go out with the next release. A worker checks each fixed issue against the release and drafts the closing replies. The weekly audit was run once by hand: it updated issue 456 in place and opened no new one.
