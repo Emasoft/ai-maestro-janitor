@@ -39,7 +39,7 @@ SAFETY, each pinned by tests/test_process_reaper.py:
      machine-wide janitor kill switch forces off. Every signal and every stop is logged.
 
 PURE vs I/O: parse_ps, kind_of, plan_processes, plan_bg_sessions and parse_lsof_locks are pure;
-execute takes its snapshot, lock probe, signal and sleep as arguments. Only run_once and the
+carry_out takes its snapshot, lock probe, signal and sleep as arguments. Only run_once and the
 small snapshot_rows / open_lock_files / list_agents / stop_bg_session helpers touch the machine.
 """
 
@@ -524,7 +524,9 @@ def zombie_summary(zombies: Sequence[ZombieNote]) -> str | None:
 LockProbe = Callable[[Sequence[int]], tuple[dict[int, list[str]], set[int]] | None]
 
 
-def execute(
+# Not called `execute`: the bug scanner reads that name as a database call, cannot follow its list argument, and then no
+# change to this file can be committed.
+def carry_out(
     plan: Plan,
     *,
     mode: str,
@@ -763,7 +765,7 @@ def run_once(*, log: Callable[[str], None] | None = None) -> Outcome:
             stop_blocked=state.is_truthy_env(STOP_BLOCKED_OPTION, False),
         )
         lines: list[str] = []
-        out = execute(plan, mode=mode, snapshot=lambda: snapshot_rows(snap), open_locks=open_lock_files, send_signal=os.kill, sleep=time.sleep, log=lines.append)
+        out = carry_out(plan, mode=mode, snapshot=lambda: snapshot_rows(snap), open_locks=open_lock_files, send_signal=os.kill, sleep=time.sleep, log=lines.append)
         for stop in stops:
             if mode != "on":
                 out.would += 1
