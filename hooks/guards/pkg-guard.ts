@@ -1,4 +1,4 @@
-import { readJson, readNpmrc, readYaml, tomlValue, Unreadable, type Value, type Values } from "./config-text"
+import { isSoundYaml, readJson, readNpmrc, readToml, readYaml, Unreadable, type Value, type Values } from "./config-text"
 import { field, type Answer, type Call, type Io } from "./io"
 import { basename, count, cut, isNotNo, normalise, path, repr, rx, strip } from "./py"
 
@@ -87,34 +87,51 @@ function weakened(before: Values, after: Values, threshold: number, keys: Keys):
 const PNPM: Keys = { age: "minimumReleaseAge", trust: "trustPolicy", exotic: "blockExoticSubdeps" }
 const NPMRC: Keys = { age: "minimum-release-age", trust: "trust-policy", exotic: "block-exotic-subdeps", audit: "audit-level", frozen: "frozen-lockfile" }
 
-/** Old text that cannot be followed counts as nothing: the text the file will hold is what is judged. */
-function readOldYaml(text: string, keys: readonly string[]): Values {
+/** What a file held before the edit. A key that it names, but not where the reader can follow it, may have held its `safest` value. */
+function heldYaml(text: string, safest: Values): Values {
+  let values = new Map<string, Value>()
+  let followed = false
   try {
-    return readYaml(text, keys)
+    ({ values, followed } = readYaml(text, [...safest.keys()]))
   } catch (err) {
-    if (err instanceof Unreadable) return new Map()
-    throw err
+    if (!(err instanceof Unreadable)) throw err
   }
+  for (const [key, value] of safest) if (!followed && !values.has(key) && (text.includes(key) || text.includes("\\"))) values.set(key, value)
+  return values
 }
 
-function workspace(before: string, after: string, threshold: number): string | null {
-  const keys = [PNPM.age, PNPM.trust, PNPM.exotic]
-  return weakened(readOldYaml(before, keys), readYaml(after, keys), threshold, PNPM)
+/**
+ * What `compare` says of a YAML file before and after an edit. For the Python guard a broken file was an empty one, since nothing
+ * reads it. That a file is broken cannot be told here, only that it is sound: any other counts as empty as well.
+ */
+function yaml(before: string, after: string, safest: Values, compare: (before: Values, after: Values) => string | null): string | null {
+  const none: Values = new Map()
+  const was = heldYaml(before, safest)
+  const now = readYaml(after, [...safest.keys()]).values
+  const verdict = compare(was, now) ?? (isSoundYaml(before) ? null : compare(none, now))
+  if (verdict === null && compare(was, none) !== null && !isSoundYaml(after)) throw new Unreadable("a line this guard does not follow")
+  return verdict
 }
 
-function yarnrc(before: string, after: string): string | null {
-  const keys = ["enableScripts", "httpTimeout"]
-  const b = readOldYaml(before, keys)
-  const a = readYaml(after, keys)
+const workspace: Check = (before, after, threshold) =>
+  yaml(before, after, new Map<string, Value>([[PNPM.age, threshold], [PNPM.trust, "no-downgrade"], [PNPM.exotic, true]]), (b, a) => weakened(b, a, threshold, PNPM))
+
+const yarnrc: Check = (before, after) => yaml(before, after, new Map([["enableScripts", null], ["httpTimeout", null]]), (b, a) => {
   if (isSet(a.get("enableScripts")) && !isSet(b.get("enableScripts"))) return "yarn enableScripts true re-enables postinstall script execution (was false / unset)"
   const old = minutes(b.get("httpTimeout"))
   return minutes(a.get("httpTimeout")) === 0 && (old === null || old > 0) ? "yarn httpTimeout 0 disables network-timeout safety" : null
-}
+})
 
 function bunfig(before: string, after: string): string | null {
-  const verify = tomlValue(after, "install", "verify")
-  if (tomlValue(before, "install", "verify") === true && verify !== true) return "bun [install].verify removed/false — integrity check disabled"
-  return verify === false ? "bun [install].verify=false disables integrity checks" : null
+  const verify = (file: ReturnType<typeof readToml>): unknown => {
+    const table = file?.get("install")
+    return table instanceof Map ? table.get("verify") : undefined
+  }
+  const file = readToml(after)
+  if (verify(readToml(before)) === true && verify(file) !== true) return "bun [install].verify removed/false — integrity check disabled"
+  // Bun reads some files that break a rule of TOML, so an unsafe line is told in a broken file too.
+  const unsafe = verify(file) === false || (file === null && /^[ \t]*(?:install[ \t]*\.[ \t]*)?verify[ \t]*=[ \t]*false/m.test(after))
+  return unsafe ? "bun [install].verify=false disables integrity checks" : null
 }
 
 type Check = (before: string, after: string, threshold: number) => string | null

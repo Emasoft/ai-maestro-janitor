@@ -113,17 +113,19 @@ const NOT_PRINTABLE = /[^\t\n\r\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufffd\u{10000}-\u
 const QUOTED = String.raw`"[^"\\]*"|'(?:[^']|'')*'`
 /** Text without quotes: no sign of YAML at its start, and in it neither a colon before a space nor a # after one. */
 const PLAIN = String.raw`(?:[^\s\-?:,[\]{}#&*!|>'"%@\x60=]|[-?:](?=[^\s\-]))(?:[^\s:]|:(?=\S)| +(?=[^\s#:]))*`
-const ITEM = String.raw`(?:${QUOTED}|[^\s\-?:,[\]{}#&*!|>'"%@\x60=][^\s:,[\]{}#]*)`
-const ENTRY = new RegExp(String.raw`^(?:"[^"\\]{0,900}"|'(?:[^']|''){0,900}'|(?!.{900})${PLAIN}|(?=.{900})(?!)) *:(?: +(.*))?$`)
+const ITEM = String.raw`(?:${QUOTED}|[^\s\-?:,[\]{}#&*!|>'"%@\x60=][^\s?:,[\]{}#]*)`
+/** A key and what follows it. A merge key and the end of a document are none, and a key ends within 1024 characters. */
+const ENTRY = new RegExp(String.raw`^(?!<<|\.\.\. |.{1000})(?:${QUOTED}|${PLAIN}) *:(?: +(.*))?$`)
 const ONE_LINE = new RegExp(String.raw`^(?:${QUOTED}|\{ *\}|\[ *(?:${ITEM}(?: *, *${ITEM})* *,? *)?\]|${PLAIN})(?: +#.*)? *$`)
 
 /**
  * Is this text shown to be one sound YAML mapping? Known are nested mappings and lists, values of one line and block texts;
- * whatever else stands in it, sound or not, is a no. A tab before a value is taken, as Bun's parser takes it.
+ * whatever else stands in it, sound or not, is a no.
  */
 export function isSoundYaml(text: string): boolean {
   if (NOT_PRINTABLE.test(text)) return false
-  const rows = text.replace(/^\ufeff/, "").split(YAML_LINE_END)
+  // PyYAML refuses a tab before a value. The parser of Bun reads this one, so the edit is let through.
+  const rows = text.replace(/^\ufeff/, "").replace(/^(minimumReleaseAge: *)\t(?=\d+$)/m, "$1").split(YAML_LINE_END)
   const blank = (row: string): boolean => /^ *(?:#.*)?$/.test(row)
   let r = 0
   /** The depth of the next row that holds something; -1 at the end. */

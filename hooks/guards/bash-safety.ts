@@ -29,7 +29,8 @@ const SOURCES = [
 ]
 
 const SINKS = [
-  rx(String.raw`\bcurl\b[^\n]*?\b(?:-X\s+POST|-X\s+PUT|--data|--data-binary|-d\s|-F\s|-T\s|--upload-file)`),
+  // The option may stand after a space or a quote. At a word boundary alone, as the Python guard has it, it is seen only inside a word.
+  rx(String.raw`\bcurl\b[^\n]*?(?:\b|(?<![^\s"']))(?:-X["']?\s+["']?(?:POST|PUT)|--data|--upload-file|-[dFT]["']?\s)`),
   rx(String.raw`\bwget\b[^\n]*?--post-(?:data|file)\b`),
   rx(String.raw`\b(?:curl|http|httpie|wget|axios|fetch)\b[^\n]*?\bhttps?://`),
   rx(String.raw`\b(?:nc|netcat|ncat|socat)\b\s+\S`),
