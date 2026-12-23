@@ -4,7 +4,7 @@ title: Move the tool-call guards and checks from Python hooks into the janitor m
 column: dev
 status: tasked
 created: 2026-12-23T10:29:57+0100
-updated: 2026-12-23T20:22:30+0100
+updated: 2026-12-23T21:32:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -71,3 +71,4 @@ Open, for a fresh builder: that curl rule; the few invalid bunfig.toml and pnpm-
 
 - False positive of the Bash guards: they refuse a here-document that only writes a test file with a guarded text in it (package manager and environment rules). Two builders met it and wrote the files with Write or Edit instead. The files hold the text as test data only. Whether that way is allowed is a question to the owner. A fix in the guard would judge the text of a here-document only when it goes to an interpreter, not when it goes to a file.
 - Open gap of the release-age guard: a version tag such as latest is not resolved for uv packages (the guards builder keeps the Python behaviour there). npm tags and scoped names are being added.
+- Owner decision 2026-12-23, verbatim: "yes you can do it in these cases". The question was whether agents may use Edit or Write for test files that hold dangerous-looking text when a Bash guard refuses to write them. Limits as asked: test files only, and every case is reported.
