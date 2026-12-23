@@ -381,8 +381,10 @@ _BULK_CHILD_KILL_GRACE_SEC = 120
 # it — a stuck workload would otherwise wedge the daemon forever.
 _WORKLOAD_TIMEOUT_SEC = 1800  # 30 min
 
-# How often to tick the heartbeat WHILE a workload is running.
-_WORKLOAD_HEARTBEAT_TICK_SEC = 10
+# How often to tick the heartbeat WHILE a workload is running. WHY 30 and not 10: a beat replaces two files, every
+# change costs the file watchers of the machine something (janitor#419), and a daemon counts as stuck only after
+# DEFAULT_DAEMON_STALE_SECONDS (1800 s) of silence, so three times fewer beats prove the same.
+_WORKLOAD_HEARTBEAT_TICK_SEC = 30
 
 # Pillar-1 subprocess retry (TRDD-7100178d Phase 4). A workload that exits
 # NON-ZERO (a crash / transient failure) is retried once immediately before

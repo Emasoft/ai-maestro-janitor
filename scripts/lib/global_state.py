@@ -36,12 +36,12 @@ import state
 from exe_path import exe  # noqa: E402
 
 # Heartbeat staleness window. The daemon writes daemon.heartbeat.ts on every
-# loop tick (≤ 60 s) AND every 10 s while a workload subprocess is running
+# loop tick (≤ 60 s) AND every 30 s while a workload subprocess is running
 # (_WORKLOAD_HEARTBEAT_TICK_SEC in daemon.py); if a session sees the ts older
 # than this, it treats the daemon as stuck even if its PID is still alive.
 # 1800 s (30 min) is the heartbeat-SILENCE bound, NOT a task-duration bound:
 # a single bulk refresh can legitimately run for many minutes (a real one was
-# measured at 1641 s / 27 min) yet ticks the heartbeat every 10 s the whole
+# measured at 1641 s / 27 min) yet ticks the heartbeat every 30 s the whole
 # time, so a healthy-but-slow workload never looks silent for 1800 s — which
 # is exactly why liveness keys on this heartbeat, not on per-task completion
 # stamps (those age past one cadence during a long run and would false-alarm).
