@@ -87,7 +87,7 @@ export function world(c: any) {
           return { exitCode: pid === "4242" ? 0 : 1, stdout: "", stderr: pid === "4242" ? "" : `kill: ${pid}: ${pid === "1" ? "Operation not permitted" : "No such process"}\n` }
         }
         if (argv[0] === "/usr/bin/tee") { addFile(argv[2]!, (files.get(argv[2]!) ?? "") + init?.stdin); return { exitCode: 0, stdout: "", stderr: "" } }
-        if (argv[0]!.endsWith("/memgrep")) return { exitCode: 3, stdout: c.printed ?? "", stderr: "" }
+        if (argv[0]!.endsWith("/memgrep") && files.has(argv[0]!)) return { exitCode: 3, stdout: c.printed ?? "", stderr: "" }
         throw new Error(`no such program: ${argv[0]}`)
       },
     },
@@ -95,7 +95,9 @@ export function world(c: any) {
       fetch: async (url: string) => {
         asked.push(url)
         const [family, ...rest] = url.startsWith(REGISTRY) ? url.slice(REGISTRY.length).split("/") : [""]
-        const answer = decode((registry as any)[family!], [])?.[rest.join("/")]
+        // The recorded registry has the address the Python guard asked for the latest gem; the mod asks the one that exists.
+        const [table, key] = family === "gem-latest" ? ["rubygems", `${rest[0]}/versions/latest.json`] : [family!, rest.join("/")]
+        const answer = decode((registry as any)[table], [])?.[key]
         return { status: answer ? 200 : 404, ok: answer !== undefined, headers: {}, text: JSON.stringify(answer ?? {}) }
       },
     },

@@ -122,7 +122,12 @@ async function versionOf($: EngineInterface, path: string): Promise<number> {
 /** True once this session holds the lock; false when the wait ran out, and the change goes on without it. */
 async function takeLock($: EngineInterface, lock: string): Promise<boolean> {
   for (let i = 0; i < LOCK_TRIES; i++) {
-    if ((await $.fs.write(lock, instance, { ifVersion: 0 })).isSet) return true
+    try {
+      if ((await $.fs.write(lock, instance, { ifVersion: 0 })).isSet) return true
+    } catch (err) {
+      // Busy: another session is at it. Anything else (a folder that takes no file) no wait can help.
+      if (!/ELOCKED|EBUSY/.test(String(err))) return false
+    }
     const held = await fileMark($, lock)
     if (held !== null && (await $.clock.now()) - held.mtimeMs > LOCK_STALE_MS) await removeFile($, lock)
     else await $.clock.sleep(LOCK_WAIT_MS)
@@ -202,13 +207,14 @@ export async function findProgram($: EngineInterface, name: string, home: string
 }
 
 const GIT_ENV = { GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0" }
+const GIT_TIMEOUT_MS = 5_000
 
 /** The output of a read-only git command, or null when it failed. Never takes index.lock (janitor#245). */
 export async function gitRead($: EngineInterface, git: string, args: readonly string[], options: { stdin?: string; okCodes?: readonly number[] } = {}): Promise<string | null> {
   try {
     // Through env: a git that $.process.run starts itself gets core.hooksPath=/dev/null from the engine, and the
     // gate check asks for exactly that path. Only commands that read, and start no hook, may come here.
-    const result = await $.process.run(["/usr/bin/env", git, ...args], { env: GIT_ENV, ...(options.stdin === undefined ? {} : { stdin: options.stdin }) })
+    const result = await $.process.run(["/usr/bin/env", git, ...args], { env: GIT_ENV, timeoutMs: GIT_TIMEOUT_MS, ...(options.stdin === undefined ? {} : { stdin: options.stdin }) })
     return (options.okCodes ?? [0]).includes(result.exitCode) ? result.stdout : null
   } catch {
     return null
