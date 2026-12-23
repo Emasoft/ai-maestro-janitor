@@ -57,6 +57,12 @@ const SED_IN_PLACE = rx(String.raw`\bsed\b[^\n|;&]*?\s-i\b`)
 const PERL_IN_PLACE = rx(String.raw`\bperl\b[^\n|;&]*?\s-(?:pi|p|i)\b`)
 // Quotes are not read here, so `echo 'a; rm memory/p.md'` is denied. That is the safe side.
 const SEGMENT = rx(String.raw`&&|\|\||(?<!>)\||;|\n`)
+/** "&" that ends a command, not the one of `2>&1`, `&>file` or `\&`. */
+const BACKGROUND = rx(String.raw`(?<![<>&\\])&(?![&>])`, "g")
+/** Programs that run the command after them, and the words a shell allows before one. */
+const WRAPPERS = ["sudo", "env", "command", "exec", "nohup", "time", "builtin"]
+const OPENERS = ["{", "!", "if", "then", "else", "elif", "while", "until", "do"]
+const ASSIGNMENT = rx(String.raw`^[A-Za-z_]\w*=`)
 const COPIES = ["cp", "rsync", "install"]
 const REMOVES = ["rm", "unlink", "shred", "rmdir"]
 
@@ -71,17 +77,26 @@ const operands = (tokens: readonly string[]): string[] => tokens.filter(token =>
 
 export const isMemoryPage = (file: string): boolean => file !== "" && isPage(path(file))
 
-function gitRestores(tokens: readonly string[]): boolean {
-  const at = tokens.indexOf("git")
-  if (at === -1) return false
-  const verb = tokens.slice(at + 1).find(token => !token.startsWith("-"))
-  return verb !== undefined && RESTORES.includes(verb)
+/** Where the command of a segment stands: `sudo -n rm p`, `A=1 rm p` and `do rm p` all run rm. */
+function commandAt(tokens: readonly string[]): number {
+  const last = tokens.length - 1
+  let at = 0
+  while (at < last) {
+    if (WRAPPERS.includes(tokens[at]!)) {
+      at++
+      while (at < last && tokens[at]!.startsWith("-")) at += ["-u", "-g"].includes(tokens[at]!) ? 2 : 1
+    } else if (OPENERS.includes(tokens[at]!) || ASSIGNMENT.test(tokens[at]!)) at++
+    else break
+  }
+  return Math.min(at, last)
 }
 
 function segmentWrites(segment: string): boolean {
   const tokens = splitSpaces(strip(segment))
-  // What may write a page: git putting back a committed one, memgrep itself, the janitor's safe-delete.
-  if (gitRestores(tokens) || tokens[0]!.endsWith("memgrep") || segment.includes("safe_delete.py")) return false
+  const at = commandAt(tokens)
+  // What may write a page: memgrep, and git putting back a committed one. Each must be the command: as a word after `rm page`
+  // it excused the removal. The janitor's safe-delete needs no excuse, since no rule below knows its name.
+  if (tokens[0]!.endsWith("memgrep") || (tokens[at] === "git" && RESTORES.includes(operands(tokens.slice(at + 1))[0] ?? ""))) return false
 
   for (const m of segment.matchAll(REDIRECT)) {
     const target = m[1]!
@@ -92,8 +107,8 @@ function segmentWrites(segment: string): boolean {
   if (tee !== -1 && operands(tokens.slice(tee + 1)).some(isMemory)) return true
   if ((SED_IN_PLACE.test(segment) || PERL_IN_PLACE.test(segment)) && tokens.some(isMemory)) return true
 
-  const command = tokens[0]!
-  const rest = tokens.slice(1)
+  const command = tokens[at]!
+  const rest = tokens.slice(at + 1)
   const names = operands(rest)
   if (COPIES.includes(command)) {
     const to = unquote(names[names.length - 1] ?? "")
@@ -150,9 +165,25 @@ export function withoutQuotedBodies(command: string): string {
   return out.join("\n")
 }
 
+/**
+ * A segment, whole, and what stands between its "&" signs. One inside a quoted word is text (`--desc "Q&A"`); where a quote
+ * stays open, as in a text over several lines, that cannot be told and each one cuts.
+ */
+function parts(segment: string): string[] {
+  const closed = outsideQuotes(segment)
+  const out = [segment]
+  let from = 0
+  for (const { index } of segment.matchAll(BACKGROUND)) {
+    if (closed && !outsideQuotes(segment.slice(0, index))) continue
+    out.push(segment.slice(from, index))
+    from = index + 1
+  }
+  return from === 0 ? out : [...out, segment.slice(from)]
+}
+
 /** Each command of the line is judged alone: `git checkout x && rm memory/p.md` is not excused by its first half. */
 export const writesMemory = (command: string): boolean =>
-  withoutQuotedBodies(command).split(SEGMENT).some(segment => strip(segment) !== "" && segmentWrites(segment))
+  withoutQuotedBodies(command).split(SEGMENT).flatMap(parts).some(part => strip(part) !== "" && segmentWrites(part))
 
 export async function wikimemPath(io: Io, call: Call): Promise<Answer> {
   const bash = call.tool === "Bash"
