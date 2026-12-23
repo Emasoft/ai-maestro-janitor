@@ -50,8 +50,22 @@ def _assert_one_line(proc: subprocess.CompletedProcess[str], name: str, tmp_path
     assert str(tmp_path) not in proc.stderr, proc.stderr
 
 
+def _slow_probe(pid: int) -> str:
+    """Name the fleet-scan probe that now takes half of its own limit or more (fleet_scan.py: ps 10 s, lsof 8 s), or ""."""
+    for limit, cmd in ((10, ["ps", "-eo", "pid=,tty=,command="]), (8, ["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"])):
+        start = time.monotonic()
+        try:
+            subprocess.run(cmd, capture_output=True, check=False, timeout=limit)
+        except subprocess.TimeoutExpired:
+            return f"{cmd[0]} gave no answer within its {limit} s limit"
+        took = time.monotonic() - start
+        if took >= limit / 2:
+            return f"{cmd[0]} took {took:.1f} s of its {limit} s limit"
+    return ""
+
+
 @contextmanager
-def _fake_claude_session(tmp_path: Path, project: Path) -> Iterator[None]:
+def _fake_claude_session(tmp_path: Path, project: Path) -> Iterator[int]:
     """A live process the fleet scan reads as a claude session (a `/share/claude/versions/` launcher path) with cwd `project`.
 
     Not named `claude`: the suite sandbox denies that binary name by default."""
@@ -59,9 +73,9 @@ def _fake_claude_session(tmp_path: Path, project: Path) -> Iterator[None]:
     link_dir.mkdir(parents=True)
     link = link_dir / "2.0.0"
     shutil.copy("/bin/sleep", link)  # a tmp-resolved binary: the suite sandbox auto-allows it, a symlink to /bin/sleep it denies
-    proc = subprocess.Popen([str(link), "300"], cwd=project)
+    proc = subprocess.Popen([str(link), "900"], cwd=project)  # longer than all the scans: at 300 s it could end before the last one
     try:
-        yield
+        yield proc.pid
     finally:
         proc.kill()
         proc.wait()
@@ -111,10 +125,11 @@ def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_wo
     # loop: `_fake_claude_session` mkdirs without exist_ok, so re-entering it would raise.
     scan_missed = True
     proc: subprocess.CompletedProcess[str] | None = None
-    with _fake_claude_session(tmp_path, project):
+    with _fake_claude_session(tmp_path, project) as fake_pid:
         # Up to 6 scans, none started after 300 s: on 2026-12-22 a host at 100% CPU missed both of the 2 allowed before and blocked
         # a release. A missed scan only means the check could not start; the check itself is unchanged and runs once.
         give_up = time.monotonic() + 300
+        slow_probe = ""
         for _attempt in range(6):
             if _attempt > 0 and time.monotonic() > give_up:
                 break
@@ -125,7 +140,12 @@ def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_wo
             scan_missed = proc.returncode == 0 and "running claude instance(s)" not in proc.stdout
             if not scan_missed:
                 break
+            slow_probe = _slow_probe(fake_pid) or slow_probe
     assert proc is not None
+    if scan_missed and slow_probe:
+        # Every scan missed and the probe it depends on is measurably too slow here: the check cannot start on this host now.
+        # A scan that misses with fast probes still fails below, so a broken scan is never skipped.
+        pytest.skip(f"the host is too busy for the fleet scan: {slow_probe}")
     assert not scan_missed, (
         "precondition failed: the fleet scan never saw the fake claude session "
         f"(ps/lsof probe timed out or was denied), so no git call was made. stdout: {proc.stdout!r}"
