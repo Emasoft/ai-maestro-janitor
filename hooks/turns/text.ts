@@ -97,6 +97,12 @@ export function localStamp(epochMs: number): string {
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}T${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}${zone}`
 }
 
+/** hashlib.sha256(text.encode()).hexdigest() */
+export async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("")
+}
+
 /** The yes/no rule of state.is_truthy_env, for an option or an environment value; unset or blank is `fallback`. */
 export function truthy(value: unknown, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback

@@ -18,6 +18,8 @@ Files in the folder:
                  <key>.json.tmp.<id>), then rename. A newer request replaces the older one. At most 8192 bytes.
                    {"version": 1, "root": "<real root>", "session": "<session id or empty>",
                     "requested_at": <epoch SECONDS, number>}
+                 A request that replaces one still waiting keeps its requested_at. Otherwise a session that ends a
+                 turn every few minutes would never see the limit of 600 seconds below pass.
                  Refused, removed and logged by the daemon: another version, a root that does not match the file
                  name, a link, a file of another user, a value of another type.
   <key>.running  the daemon took the request. Never write or remove it.

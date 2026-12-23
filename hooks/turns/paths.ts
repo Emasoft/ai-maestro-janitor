@@ -38,11 +38,11 @@ export function globalStateDir(env: StateEnv, { home, data }: Place): string {
   return env.xdgStateHome ? `${expand(env.xdgStateHome, home)}/janitor` : `${data}/global-state`
 }
 
+/** global_state.control_dir */
+export const controlDir = (env: StateEnv, { home }: Place): string => (env.controlDir ? expand(env.controlDir, home) : `${home}/.claude/janitor-control`)
+
 /** The two places the machine-wide stop can be set (global_state.kill_switch_present). */
-export const killSwitches = (env: StateEnv, { home, data, ...rest }: Place): string[] => [
-  `${env.controlDir ? expand(env.controlDir, home) : `${home}/.claude/janitor-control`}/kill-switch.flag`,
-  `${globalStateDir(env, { home, data, ...rest })}/kill-switch.flag`,
-]
+export const killSwitches = (env: StateEnv, at: Place): string[] => [`${controlDir(env, at)}/kill-switch.flag`, `${globalStateDir(env, at)}/kill-switch.flag`]
 
 /** The folder and every folder above it, nearest first. */
 export function upwards(folder: string): string[] {

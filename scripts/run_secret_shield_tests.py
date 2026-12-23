@@ -64,17 +64,28 @@ _DEFAULT_TIMEOUT_SEC = 300
 # measured 2026-12-22 on Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
 # janitor-mods 28 is its exact count (one file, hooks/tests/janitor-mods.test.ts, measured 2026-12-22 on
 # Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
-_MIN_PASSED = {"secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 40, "harness-command": 29, "janitor-mods": 28}
+# guards N, turns N and sessions N are exact counts too (measured 2026-12-23 on Claude Code 2.1.354, TRDD-WUIN2IGF).
+_MIN_PASSED = {
+    "secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 40, "harness-command": 29, "janitor-mods": 28,
+    "guards": 1, "turns": 1, "sessions": 1,
+}
 
-# hooks/janitor-mods.ts is one file that loads two mods, not a hooks/<mod> folder (TRDD-O6ZCSAK6). Its run
-# assembles that file, the two mods it may import and hooks/tests, and nothing else of hooks/: an import that
-# reaches another mod then fails to load here too.
-# WHY the tests of the two mods are left out of it: they simulate minutes of clock second by second, and in the
-# one run with both mods ticking, 7 of the 33 nudge tests hit the 5 s per-test limit of the kit (2026-12-22).
-# The cause was not measured: a loaded host is likely, a real slowdown from two mods is not ruled out.
-# They run against their own register.ts, under their own names above.
+# hooks/janitor-mods.ts is one file that loads five groups, not a hooks/<mod> folder (TRDD-O6ZCSAK6, TRDD-WUIN2IGF).
+# Its run assembles that file, the five groups it may import and its own test of hooks/tests, and nothing else of
+# hooks/: an import that reaches another mod then fails to load here too.
+# WHY the tests of the groups are left out of it: those of nudge and harness-command simulate minutes of clock second by
+# second, and in the one run with both ticking, 7 of the 33 nudge tests hit the 5 s per-test limit of the kit
+# (2026-12-22). The cause was not measured: a loaded host is likely, a real slowdown from two mods is not ruled out.
+# Those of guards, turns and sessions check every file and program of one group, and in the entry another group writes
+# beside it. All run against their own register.ts, under their own names above.
 _ENTRY_MOD = "janitor-mods"
-_ENTRY_MODS = ("nudge", "harness-command")
+_ENTRY_MODS = ("nudge", "harness-command", "guards", "turns", "sessions")
+# The groups --with-mod-tests runs once more through the entry.
+_RERUN_IN_ENTRY = ("nudge", "harness-command")
+# Groups whose tests are hooks/tests/<group>*, not hooks/<group>/tests.
+_TESTS_IN_SHARED_FOLDER = ("guards", "turns")
+# Groups compared with what their Python hooks answered: tests/fixtures/mod-parity/<group>.
+_RECORDED_MODS = ("guards", "turns", "sessions")
 
 _PASS_RE = re.compile(r"^\s*(\d+) pass\s*$", re.MULTILINE)
 _FAIL_RE = re.compile(r"^\s*(\d+) fail\s*$", re.MULTILINE)
@@ -236,23 +247,31 @@ def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path, with_mod_tests: bool
     shutil.copy2(_PLUGIN_JSON, tmp / ".claude-plugin" / "plugin.json")
     hooks = tmp / "hooks"
     hooks.mkdir()
+    ignore_junk = shutil.ignore_patterns(".DS_Store")
     if mod == _ENTRY_MOD:
         entry = f"./{mod}.ts"
         shutil.copy2(mod_dir / f"{mod}.ts", hooks / f"{mod}.ts")
-        skipped = (".DS_Store",) if with_mod_tests else (".DS_Store", "tests")
         for folder in _ENTRY_MODS:
-            shutil.copytree(mod_dir / folder, hooks / folder, ignore=shutil.ignore_patterns(*skipped))
-        shutil.copytree(mod_dir / "tests", hooks / "tests", ignore=shutil.ignore_patterns(".DS_Store"))
-        tests_dir = hooks  # the whole folder, so the copied tests of the two mods are expected too
+            with_tests = with_mod_tests and folder in _RERUN_IN_ENTRY
+            shutil.copytree(mod_dir / folder, hooks / folder, ignore=ignore_junk if with_tests else shutil.ignore_patterns(".DS_Store", "tests"))
+        shared_tests = mod_dir / "tests"
     else:
         entry = f"./{mod}/register.ts"
-        shutil.copytree(mod_dir, hooks / mod, ignore=shutil.ignore_patterns(".DS_Store"))
-        tests_dir = hooks / mod / "tests"
+        shutil.copytree(mod_dir, hooks / mod, ignore=ignore_junk)
+        shared_tests = _REPO / "hooks" / "tests"
+    if mod == _ENTRY_MOD or mod in _TESTS_IN_SHARED_FOLDER:
+        (hooks / "tests").mkdir()
+        for file in sorted(shared_tests.glob(f"{mod}*")):
+            shutil.copy2(file, hooks / "tests" / file.name)
+    if mod in _RECORDED_MODS:
+        # The tests import the recording by its path from the repo root.
+        recorded = Path("tests") / "fixtures" / "mod-parity" / mod
+        shutil.copytree(_REPO / recorded, tmp / recorded, ignore=ignore_junk)
     (hooks / "hooks.json").write_text(f'{{"modules": ["{entry}"]}}\n', encoding="utf-8")
     # WHY computed from the copy, never a hardcoded list: a renamed or added test file is checked
     # automatically, and a stale list would fail on the first rename.
     # WHY hooks/<mod>/tests/load/*.load.ts are deliberately uncollected: `claude plugin test` runs only *.test.ts and *.test.tsx, so the ReDoS load probe stays out of the gate's count; the load harness (tests/harness/redos_load_harness.py, TRDD-OD5Z90YL) copies probe.load.ts to probe.test.ts in its own assembly.
-    return sorted(f.relative_to(tmp).as_posix() for pattern in ("*.test.ts", "*.test.tsx") for f in tests_dir.rglob(pattern))
+    return sorted(f.relative_to(tmp).as_posix() for pattern in ("*.test.ts", "*.test.tsx") for f in hooks.rglob(pattern))
 
 
 def _results_by_file(output: str) -> dict[str, tuple[int, list[str]]]:
@@ -332,7 +351,7 @@ def main(argv: list[str]) -> int:
     if args.with_mod_tests and mod != _ENTRY_MOD:
         parser.error(f"--with-mod-tests needs --mod {_ENTRY_MOD}")
     # Every suite of that run counts, or a mod suite that was not collected would stay above the floor of the entry.
-    min_passed = _MIN_PASSED[mod] + (sum(_MIN_PASSED[name] for name in _ENTRY_MODS) if args.with_mod_tests else 0)
+    min_passed = _MIN_PASSED[mod] + (sum(_MIN_PASSED[name] for name in _RERUN_IN_ENTRY) if args.with_mod_tests else 0)
 
     # WHY fail closed on a missing binary: the tests cannot run without it, and "skipped" would let a
     # release ship an untested mod — exactly the gap this script closes.

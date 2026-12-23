@@ -288,6 +288,114 @@ test("git that gives no answer in time leaves the decision to the worker", async
   expect(w.started[0]?.log).toBe(`${PROJECT}/.janitor/logs/auto-commit-worker.log`)
 })
 
+// ---------------------------------------------------------------- the commit request (scripts/lib/commit_requests.py)
+
+const CONTROL = `${HOME}/.claude/janitor-control`
+const REQUESTS = `${HOME}/.claude/plugins/data/${DATA_DIR_NAME}/global-state/commit-requests`
+// commit_requests.request_key("/p")
+const KEY = "00d74baf14ea415c"
+const STATUS = ["--literal-pathspecs", "-C", PROJECT, "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all", "--ignore-submodules=all"]
+const REQUEST_FILE = `${REQUESTS}/${KEY}.json`
+const ENDING = { ...SESSION, stop_hook_active: false, background_tasks: [] }
+
+/** A repository with one changed file, and a daemon that gave a sign of life `beatAge` seconds ago (null: none). */
+function repository(on: any, { beatAge = 5 as number | null, files = {}, env = {}, status = "## main\0 M a.txt\0" } = {}) {
+  const beat = beatAge === null ? {} : { [`${CONTROL}/commit-requests.last-run.ts`]: String(NOW - beatAge) }
+  const made = world(on, { ...REPO, [`${STATE}/x`]: "", ...beat, ...files }, env)
+  made.w.git = [{ args: STATUS, exitCode: 0, stdout: status }]
+  on("classic.Stop", () => ({}))
+  const request = (path = REQUEST_FILE) => { const text = made.w.at(path)?.text; return text === undefined ? null : JSON.parse(text) }
+  return { ...made, request }
+}
+const waitingSince = (requested_at: number, session = SESSION.session_id) => JSON.stringify({ version: 1, root: PROJECT, session, requested_at })
+
+test("a change to commit becomes one request file, written in one step, and no program starts", async ($, on) => {
+  const { w, request } = repository(on)
+  await $.classic.Stop(ENDING)
+  expect(request()).toEqual({ version: 1, root: PROJECT, session: "abcdefgh-1", requested_at: NOW })
+  expect(w.started).toEqual([])
+  expect(w.direct).toEqual([])
+  expect([...w.files.keys()].filter(path => path.startsWith(`${REQUESTS}/`))).toEqual([REQUEST_FILE])
+  expect(w.processes.length).toBe(1)
+})
+
+test("the request goes where the daemon looks: the folders follow the variables Python reads", async ($, on) => {
+  const { w, request } = repository(on, { beatAge: null, files: { "/c/commit-requests.last-run.ts": String(NOW) }, env: { JANITOR_CONTROL_DIR: "/c", JANITOR_GLOBAL_STATE_DIR: "/g" } })
+  await $.classic.Stop(ENDING)
+  expect(request(`/g/commit-requests/${KEY}.json`)?.root).toBe(PROJECT)
+  expect(w.started).toEqual([])
+})
+
+test("a newer request replaces the one that waits, and keeps the time since when nobody took it", async ($, on) => {
+  const { w, request } = repository(on, { files: { [REQUEST_FILE]: waitingSince(NOW - 600, "older") } })
+  await $.classic.Stop(ENDING)
+  expect(request()).toEqual({ version: 1, root: PROJECT, session: "abcdefgh-1", requested_at: NOW - 600 })
+  expect(w.started).toEqual([])
+})
+
+test("a daemon that takes nothing is found out although a turn ends every few minutes", async ($, on) => {
+  const { w, clock, request } = repository(on)
+  for (const minute of [0, 4, 8]) {
+    await clock.set((NOW + minute * 60) * 1000)
+    w.put(`${CONTROL}/commit-requests.last-run.ts`, { text: String(NOW + minute * 60) })
+    await $.classic.Stop(ENDING)
+    expect([request()?.requested_at, w.started.length]).toEqual([NOW, 0])
+  }
+  await clock.set((NOW + 12 * 60) * 1000)
+  w.put(`${CONTROL}/commit-requests.last-run.ts`, { text: String(NOW + 12 * 60) })
+  await $.classic.Stop(ENDING)
+  expect([request(), w.started.length]).toEqual([null, 1])
+})
+
+for (const [why, setting, left] of [
+  ["no daemon", { beatAge: null }, null],
+  ["a daemon silent for three minutes", { beatAge: 180 }, null],
+  ["a sign of life from the future", { beatAge: -180 }, null],
+  ["a sign of life that is no time", { beatAge: null, files: { [`${CONTROL}/commit-requests.last-run.ts`]: "soon" } }, null],
+  ["a daemon that was refused this folder", { files: { [`${REQUESTS}/${KEY}.denied`]: JSON.stringify({ version: 1, root_hash: KEY, denied_at: NOW - 3599 }) } }, null],
+  ["a refusal that does not say when", { files: { [`${REQUESTS}/${KEY}.denied`]: "{" } }, null],
+  ["a request nobody took for ten minutes", { files: { [REQUEST_FILE]: waitingSince(NOW - 601) } }, null],
+  ["a request that does not say when", { files: { [REQUEST_FILE]: "{}" } }, null],
+  ["no daemon, and a request that waits", { beatAge: null, files: { [REQUEST_FILE]: waitingSince(NOW - 60) } }, waitingSince(NOW - 60)],
+] as const) {
+  test(`the worker commits: ${why}`, async ($, on) => {
+    const { w } = repository(on, setting as any)
+    await $.classic.Stop(ENDING)
+    expect(w.started.map(({ argv }) => argv.slice(1, 4))).toEqual([["run", "--script", "--quiet"]])
+    expect(w.at(REQUEST_FILE)?.text ?? null).toBe(left)
+  })
+}
+
+test("a refusal older than an hour is asked about again", async ($, on) => {
+  const { w, request } = repository(on, { files: { [`${REQUESTS}/${KEY}.denied`]: JSON.stringify({ denied_at: NOW - 3600 }) } })
+  await $.classic.Stop(ENDING)
+  expect([request()?.requested_at, w.started.length]).toEqual([NOW, 0])
+})
+
+test("the worker commits where the daemon would refuse the folder or the request cannot be written", async ($, on) => {
+  const { w, request } = repository(on)
+  for (const spoil of [
+    () => { for (const path of [...w.files.keys()]) if (path.startsWith(`${PROJECT}/.janitor`)) w.files.delete(path) },
+    () => { w.files.delete(`${PROJECT}/.janitor`); w.put("/elsewhere", { dir: true }); w.put(`${PROJECT}/.janitor`, { link: "/elsewhere" }) },
+    () => { w.files.delete(`${PROJECT}/.janitor`); w.put(`${PROJECT}/.janitor`, { dir: true }); w.refuse = (op, path) => op === "rename" && path === REQUEST_FILE },
+  ]) {
+    spoil()
+    w.started = []
+    await $.classic.Stop(ENDING)
+    expect([request(), w.started.length]).toEqual([null, 1])
+  }
+  expect(w.debug.filter(line => line.includes("commit request failed")).length).toBe(1)
+})
+
+for (const [what, status] of [["a clean tree", "## main\0"], ["only new files", "## main\0?? new.txt\0"]] as const) {
+  test(`nothing to commit, no request: ${what}`, async ($, on) => {
+    const { w, request } = repository(on, { status })
+    await $.classic.Stop(ENDING)
+    expect([request(), w.started.length]).toEqual([null, 0])
+    expect(w.at(`${PROJECT}/.janitor/logs/auto-commit.log`)?.text).toContain("nothing to commit")
+  })
+}
+
 test("the stop goes on with the answer from below", async ($, on) => {
   world(on, REPO)
   on("classic.Stop", () => ({ block: "review first" }))
