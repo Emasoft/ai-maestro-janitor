@@ -46,135 +46,251 @@ function plain(word: string): Value {
   return word
 }
 
+const YAML_LINE_END = /\r\n?|[\n\x85\u2028\u2029]/
+/** Without the blanks of YAML around it. Any other space, such as a no-break space, belongs to the value. */
+const trim = (text: string): string => text.replace(/^[ \t]+|[ \t]+$/g, "")
+
 function scalar(raw: string): Value {
-  const s = strip(raw)
-  const quoted = /^(?:"([^"\\]*)"|'((?:[^']|'')*)')(?:\s+#.*)?$/.exec(s)
+  const s = trim(raw)
+  const quoted = /^(?:"([^"\\]*)"|'((?:[^']|'')*)')(?:[ \t]+#.*)?$/.exec(s)
   if (quoted !== null) return quoted[1] ?? quoted[2]!.replaceAll("''", "'")
-  const bare = strip(s.replace(/(?:^|\s)#.*$/, ""))
-  if (/^(?:\{\s*\}|\[\s*\])$/.test(bare)) return { items: 0 }
+  const bare = trim(s.replace(/(?:^|[ \t])#.*$/, ""))
+  if (/^(?:\{[ \t]*\}|\[[ \t]*\])$/.test(bare)) return { items: 0 }
   if (/^[{[]/.test(bare)) return { items: 1 }
   if (/^["'&*!|>%@`]/.test(bare)) throw new Unreadable("a value this guard does not follow")
   return plain(bare)
 }
 
-/** Those of `keys` that stand at the top of a YAML file. */
-export function readYaml(text: string, keys: readonly string[]): Values {
+/**
+ * Those of `keys` that stand at the top of a YAML file. A row that is no key at that depth is passed over, and `followed` is
+ * false then: the row may belong to a text over several lines, or the file is broken or no mapping.
+ */
+export function readYaml(text: string, keys: readonly string[]): { values: Map<string, Value>; followed: boolean } {
   const out = new Map<string, Value>()
+  let followed = true
   // An escape inside a quoted key can spell any name.
-  if (!keys.some(key => text.includes(key)) && !text.includes("\\")) return out
-  const isBlank = (row: string): boolean => /^\s*(?:#.*)?$/.test(row)
+  if (!keys.some(key => text.includes(key)) && !text.includes("\\")) return { values: out, followed }
+  const isBlank = (row: string): boolean => /^[ \t]*(?:#.*)?$/.test(row)
   const depth = (row: string): number => /^ */.exec(row)![0].length
-  const rows = text.replace(/^\ufeff/, "").split(/\r\n?|[\n\x85\u2028\u2029]/)
+  const rows = text.replace(/^\ufeff/, "").split(YAML_LINE_END)
   let top = -1
   let started = false
   for (let r = 0; r < rows.length;) {
     const row = rows[r++]!
     if (isBlank(row) || (top === -1 && !started && row.startsWith("%"))) continue
-    if (/^\.\.\.(?:\s|$)/.test(row)) break
-    if (/^---(?:\s|$)/.test(row)) {
-      if (started || top !== -1) return new Map() // a second document: no parser of these tools takes the file
+    if (/^\.\.\.(?:[ \t]|$)/.test(row)) break
+    if (/^---(?:[ \t]|$)/.test(row)) {
+      if (started || top !== -1) return { values: new Map(), followed: true } // a second document: no parser of these tools takes the file
       if (!isBlank(row.slice(3))) throw new Unreadable("a value on the --- line")
       started = true
       continue
     }
     if (top === -1) top = depth(row)
-    if (depth(row) !== top) return new Map() // no valid YAML
+    if (depth(row) !== top || /^(?:-(?:[ \t]|$)|\[)/.test(row.slice(top))) { followed = false; continue }
     const line = row.slice(top)
-    if (/^(?:-(?:\s|$)|\[)/.test(line)) return new Map() // a list
-    if (/^(?:[{&*!]|\?(?:\s|$)|<<\s*:|"[^"]*\\)/.test(line)) throw new Unreadable("a key this guard does not follow")
-    const m = /^(?:"([^"]*)"|'((?:[^']|'')*)'|(.*?))\s*:(?=\s|$)(.*)$/.exec(line)
-    if (m === null) return new Map()
+    if (/^(?:[{&*!]|\?(?:[ \t]|$)|<<[ \t]*:|"[^"]*\\)/.test(line)) throw new Unreadable("a key this guard does not follow")
+    const m = /^(?:"([^"]*)"|'((?:[^']|'')*)'|(.*?))[ \t]*:(?=[ \t]|$)(.*)$/.exec(line)
+    if (m === null) { followed = false; continue }
     const key = m[1] ?? m[2]?.replaceAll("''", "'") ?? m[3]!
     // Deeper lines belong to this key; a list may stand at the key's own depth.
     const under: string[] = []
     while (r < rows.length && (isBlank(rows[r]!) || depth(rows[r]!) > top || (isBlank(m[4]!) && /^-(?:\s|$)/.test(rows[r]!.slice(top))))) {
-      if (!isBlank(rows[r]!)) under.push(strip(rows[r]!))
+      if (!isBlank(rows[r]!)) under.push(trim(rows[r]!))
       r++
     }
     if (!keys.includes(key)) continue
     if (under.length === 0) out.set(key, scalar(m[4]!))
     else if (!isBlank(m[4]!)) throw new Unreadable("a value over several lines")
-    else if (/^-(?:\s|$)/.test(under[0]!) || /^[^"'].*?:(?:\s|$)/.test(under[0]!)) out.set(key, { items: 1 })
+    else if (/^-(?:[ \t]|$)/.test(under[0]!) || /^[^"'].*?:(?:[ \t]|$)/.test(under[0]!)) out.set(key, { items: 1 })
     else if (under.length === 1) out.set(key, scalar(under[0]!))
     else throw new Unreadable("a value over several lines")
   }
-  return out
+  return { values: out, followed }
 }
 
-const TOML_WORD = String.raw`(?:[A-Za-z0-9_-]+|"[^"\n]*"|'[^'\n]*')`
-const TOML_KEY = String.raw`[ \t]*(${TOML_WORD}(?:[ \t]*\.[ \t]*${TOML_WORD})*)[ \t]*`
-const DIGITS = String.raw`\d(?:_?\d)*`
-const TOML_SCALAR = [
-  String.raw`"(?:[^"\\\n]|\\.)*"|'[^'\n]*'`,
-  String.raw`\d{4}-\d\d-\d\d(?:[Tt ]\d\d:\d\d:\d\d(?:\.\d+)?(?:[Zz]|[+-]\d\d:\d\d)?)?|\d\d:\d\d:\d\d(?:\.\d+)?`,
-  String.raw`[+-]?(?:0x[\dA-Fa-f_]+|0o[0-7_]+|0b[01_]+|inf|nan|(?:${DIGITS}(?:\.(?:${DIGITS})?)?|\.${DIGITS})(?:[eE][+-]?${DIGITS})?)`,
-  String.raw`[A-Za-z_$][\w$-]*`, // no TOML, but Bun reads `a = [install]` as a list with that text, and it is Bun that reads the file
-].join("|")
-/** A key, a scalar, a sign, or anything else. */
-const TOML_PARTS = new RegExp(String.raw`${TOML_KEY}(?==)|(${TOML_SCALAR})(?=[\s,=\[\]{}]|$)|([,=\[\]{}])|\S`, "g")
-
-/** Is this text one value and nothing more? */
-function isTomlValue(text: string): boolean {
-  let shape = ""
-  for (const [, key, scalar, sign] of text.matchAll(TOML_PARTS)) {
-    if (key === undefined && scalar === undefined && sign === undefined) return false
-    shape += sign ?? (scalar === undefined ? "k" : "v")
-  }
-  // A list or a table of values is a value: from the inside out, until one is left.
-  for (;;) {
-    const less = shape.replace(/\[(?:v(?:,v)*,?)?\]|\{(?:k=v(?:,k=v)*,?)?\}/g, "v")
-    if (less === shape) return shape === "v"
-    shape = less
-  }
-}
+/** No character that YAML allows in a file. */
+const NOT_PRINTABLE = /[^\t\n\r\x20-\x7e\x85\xa0-\ud7ff\ue000-\ufffd\u{10000}-\u{10ffff}]/u
+const QUOTED = String.raw`"[^"\\]*"|'(?:[^']|'')*'`
+/** Text without quotes: no sign of YAML at its start, and in it neither a colon before a space nor a # after one. */
+const PLAIN = String.raw`(?:[^\s\-?:,[\]{}#&*!|>'"%@\x60=]|[-?:](?=[^\s\-]))(?:[^\s:]|:(?=\S)| +(?=[^\s#:]))*`
+const ITEM = String.raw`(?:${QUOTED}|[^\s\-?:,[\]{}#&*!|>'"%@\x60=][^\s:,[\]{}#]*)`
+const ENTRY = new RegExp(String.raw`^(?:"[^"\\]{0,900}"|'(?:[^']|''){0,900}'|(?!.{900})${PLAIN}|(?=.{900})(?!)) *:(?: +(.*))?$`)
+const ONE_LINE = new RegExp(String.raw`^(?:${QUOTED}|\{ *\}|\[ *(?:${ITEM}(?: *, *${ITEM})* *,? *)?\]|${PLAIN})(?: +#.*)? *$`)
 
 /**
- * The value of `key` in `table` of a TOML file, spelled `[table]`, `table.key = ...` or `table = { key = ... }`.
- * A file with a line that is no TOML has no values at all, as for the program that reads it.
+ * Is this text shown to be one sound YAML mapping? Known are nested mappings and lists, values of one line and block texts;
+ * whatever else stands in it, sound or not, is a no. A tab before a value is taken, as Bun's parser takes it.
  */
-export function tomlValue(text: string, table: string, key: string): Value | undefined {
-  // From left to right, so a comment mark inside a string and a quote inside a comment stay what they are.
-  const clean = text.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*/g, found => found[0] === "#" ? "" : /^(?:"""|''')/.test(found) ? '""' : found)
-  const header = new RegExp(String.raw`^[ \t]*(\[\[?)${TOML_KEY}(\]\]?)[ \t]*$`)
-  const entry = new RegExp(String.raw`^${TOML_KEY}=[ \t]*(\S.*)$`)
-  const inline = new RegExp(String.raw`^\{(?:.*?,)?[ \t]*["']?${key}["']?[ \t]*=[ \t]*([^,}]*)`)
-  const names = (path: string): string => (path.match(new RegExp(TOML_WORD, "g")) ?? []).map(part => part.replace(/^(["'])(.*)\1$/, "$2")).join("\0")
-  const read = (value: string): Value => /^true[ \t]*$/.test(value) ? true : /^false[ \t]*$/.test(value) ? false : value
-  const brackets = (value: string): number => [...value.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "")].reduce((n, c) => n + ("[{".includes(c) ? 1 : "]}".includes(c) ? -1 : 0), 0)
-  const seen = new Set<string>()
-  let at = ""
-  let value = ""
-  let open = 0 // brackets of a value that runs over several lines
-  let broken = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) // no control character may stand anywhere, but a tab and a line end
-  let out: Value | undefined
-  for (const line of clean.split(/\r?\n/)) {
-    if (open > 0) {
-      value += "\n" + line
-      open += brackets(line)
-    } else {
-      if (/^[ \t]*$/.test(line)) continue
-      const head = header.exec(line)
-      if (head !== null && head[1]!.length === head[3]!.length) {
-        const list = head[1] === "[["
-        if (list) seen.clear() // each entry of a list of tables has the same keys again
-        at = names(head[2]!) + (list ? "\0[]\0" : "\0")
-        continue
-      }
-      const found = entry.exec(line)
-      if (found === null) return undefined
-      const name = at + names(found[1]!)
-      if (seen.has(name)) broken = true // no key may stand twice
-      seen.add(name)
-      value = found[2]!
-      open = brackets(value)
-      const hit = name === `${table}\0${key}` ? value : name === table ? inline.exec(value)?.[1] : undefined
-      if (hit !== undefined) {
-        if (out !== undefined) return undefined
-        out = read(hit)
+export function isSoundYaml(text: string): boolean {
+  if (NOT_PRINTABLE.test(text)) return false
+  const rows = text.replace(/^\ufeff/, "").split(YAML_LINE_END)
+  const blank = (row: string): boolean => /^ *(?:#.*)?$/.test(row)
+  let r = 0
+  /** The depth of the next row that holds something; -1 at the end. */
+  const next = (): number => { while (r < rows.length && blank(rows[r]!)) r++; return r < rows.length ? /^ */.exec(rows[r]!)![0].length : -1 }
+  const dash = (depth: number): boolean => /^-(?: |$)/.test(rows[r]!.slice(depth))
+  /** What stands behind a key or a dash at `depth`, and the rows that belong to it. */
+  const value = (rest: string, depth: number, afterKey: boolean): boolean => {
+    r++
+    if (/^(?:#.*)?$/.test(rest)) {
+      const under = next()
+      return under > depth ? block(under) : under !== depth || !afterKey || !dash(depth) || block(depth)
+    }
+    if (!/^[|>][+-]? *$/.test(rest)) return ONE_LINE.test(rest)
+    const start = r
+    while (r < rows.length && (/^ *$/.test(rows[r]!) || /^ */.exec(rows[r]!)![0].length > depth)) r++
+    const texts = rows.slice(start, r).map(row => ({ depth: /^ */.exec(row)![0].length, empty: /^ *$/.test(row) }))
+    const first = texts.find(row => !row.empty)?.depth ?? 0
+    return texts.every(row => row.empty ? row.depth <= first : row.depth >= first)
+  }
+  const block = (depth: number): boolean => {
+    const list = dash(depth)
+    while (next() === depth) {
+      const line = rows[r]!.slice(depth)
+      if (dash(depth) !== list) return list // the list under a key may stand at the depth of the key
+      if (list) {
+        const rest = line.slice(1).replace(/^ +/, "")
+        const inner = depth + line.length - rest.length
+        if (ENTRY.test(rest) || /^-(?: |$)/.test(rest)) {
+          rows[r] = " ".repeat(inner) + rest
+          if (!block(inner)) return false
+        } else if (!value(rest, depth, false)) return false
+      } else {
+        const entry = ENTRY.exec(line)
+        if (entry === null || !value(entry[1] ?? "", depth, true)) return false
       }
     }
-    if (open <= 0 && !isTomlValue(value)) broken = true
+    return next() < depth
   }
-  // Bun reads a few files that are no TOML, so an unsafe value is told even when it stands in a broken one.
-  return open > 0 || (broken && out !== false) ? undefined : out
+  if (next() !== -1 && /^--- *(?: #.*)?$/.test(rows[r]!)) r++
+  const depth = next()
+  return depth !== -1 && !dash(depth) && block(depth) && next() === -1
+}
+
+type Table = Map<string, unknown>
+class BrokenToml extends Error {}
+const ESCAPE = String.raw`\\(?:[btnfr"\\]|u(?![dD][89a-fA-F])[0-9A-Fa-f]{4}|U(?:0000(?![dD][89a-fA-F])|000[1-9A-Fa-f]|0010)[0-9A-Fa-f]{4})`
+const BASIC = new RegExp(String.raw`"((?:[^"\\\n]|${ESCAPE})*)"`, "y")
+const LITERAL = /'([^'\n]*)'/y
+const LONG_TEXT = new RegExp(String.raw`"""(?:(?!""")(?:[^\\]|${ESCAPE}|\\[ \t]*\n))*"""(?:"{0,2})|'''[\s\S]*?'''(?:'{0,2})`, "y")
+const DATE = /(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])(?:[Tt ](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)?)?/y
+const NUMBER = /(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?|0(?:x[\dA-Fa-f](?:_?[\dA-Fa-f])*|b[01](?:_?[01])*|o[0-7](?:_?[0-7])*)|[+-]?(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?|[+-]?(?:inf|nan)/y
+const LETTERS: Readonly<Record<string, string>> = { b: "\b", t: "\t", n: "\n", f: "\f", r: "\r" }
+const unescape = (text: string): string => text.replace(/\\(?:U(.{8})|u(.{4})|(.))/g, (_, long, short, one) => one === undefined ? String.fromCodePoint(parseInt(long ?? short, 16)) : LETTERS[one] ?? one)
+
+/**
+ * A TOML file, or null when it breaks a rule of TOML anywhere: the rules are those of Python's tomllib. One form more is taken,
+ * a list of one bare word: Bun, for which the file is written, reads `a = [install]` as a list of that text.
+ */
+export function readToml(source: string): Table | null {
+  const text = source.replaceAll("\r\n", "\n")
+  if (/[\x00-\x08\x0b-\x1f\x7f]/.test(text)) return null
+  let at = 0
+  let depth = 0
+  const root: Table = new Map()
+  let current = root
+  const declared = new Set<unknown>() // tables with a header of their own, which no other line may open again
+  const closed = new Set<unknown>() // tables in braces, to which nothing may be added
+  let dotted: Table[] = [] // tables opened by a dotted key: they count as declared from the next header on
+  const take = (pattern: RegExp): RegExpExecArray | null => {
+    pattern.lastIndex = at
+    const m = pattern.exec(text)
+    if (m !== null) at = pattern.lastIndex
+    return m
+  }
+  const fail = (): never => { throw new BrokenToml() }
+  const need = (pattern: RegExp): RegExpExecArray => take(pattern) ?? fail()
+
+  function keys(): string[] {
+    const out: string[] = []
+    do {
+      take(/[ \t]*/y)
+      const basic = take(BASIC)
+      out.push(basic !== null ? unescape(basic[1]!) : take(LITERAL)?.[1] ?? need(/[A-Za-z0-9_-]+/y)[0])
+      take(/[ \t]*/y)
+    } while (take(/\./y) !== null)
+    return out
+  }
+  function value(): unknown {
+    if (++depth > 100) fail()
+    let out: unknown = "a value"
+    const word = take(/true|false/y)
+    if (word !== null) out = word[0] === "true"
+    else if (take(/\[[ \t]*install[ \t]*\]/y) !== null) out = "a list"
+    else if (take(/\[/y) !== null) {
+      const gap = /(?:[ \t\n]|#[^\n]*)*/y
+      take(gap)
+      while (take(/\]/y) === null) {
+        value()
+        take(gap)
+        if (take(/,/y) === null) { need(/\]/y); break }
+        take(gap)
+      }
+    } else if (take(/\{[ \t]*/y) !== null) {
+      const table: Table = new Map()
+      if (take(/\}/y) === null) do assign(table); while (need(/[ \t]*([,}])[ \t]*/y)[1] === ",")
+      closed.add(table)
+      out = table
+    } else if ((take(LONG_TEXT) ?? take(BASIC) ?? take(LITERAL)) === null) {
+      const date = take(DATE)
+      if (date === null) need(NUMBER)
+      else {
+        const [year, month, day] = date.slice(1, 4).map(Number)
+        if (year === 0 || new Date(Date.UTC(year! + 400, month! - 1, day)).getUTCDate() !== day) fail()
+      }
+    }
+    depth--
+    return out
+  }
+  function assign(into: Table): void {
+    const path = keys()
+    need(/=[ \t]*/y)
+    const found = value()
+    let holder = into
+    for (const key of path.slice(0, -1)) {
+      const there = holder.get(key) ?? new Map()
+      if (!(there instanceof Map) || declared.has(there) || closed.has(there)) fail()
+      holder.set(key, there)
+      holder = there as Table
+      dotted.push(holder)
+    }
+    if (holder.has(path[path.length - 1]!)) fail()
+    holder.set(path[path.length - 1]!, found)
+  }
+  function header(): void {
+    const list = take(/\[\[/y) !== null
+    if (!list) need(/\[/y)
+    for (const table of dotted) declared.add(table)
+    dotted = []
+    const path = keys()
+    let holder = root
+    for (const key of path.slice(0, -1)) {
+      let there = holder.get(key) ?? new Map()
+      holder.set(key, there)
+      if (Array.isArray(there)) there = there[there.length - 1]
+      if (!(there instanceof Map) || closed.has(there)) fail()
+      holder = there as Table
+    }
+    const last = path[path.length - 1]!
+    const there = holder.get(last) ?? (list ? [] : new Map())
+    holder.set(last, there)
+    if (list ? !Array.isArray(there) : !(there instanceof Map) || declared.has(there) || closed.has(there)) fail()
+    current = list ? new Map() : there as Table
+    if (list) (there as Table[]).push(current)
+    else declared.add(current)
+    need(list ? /\]\]/y : /\]/y)
+  }
+
+  try {
+    for (;;) {
+      take(/[ \t\n]*/y)
+      if (at === text.length) return root
+      if (text[at] === "[") header()
+      else if (text[at] !== "#") assign(current)
+      need(/[ \t]*(?:#[^\n]*)?(?=\n|$)/y)
+    }
+  } catch (err) {
+    if (err instanceof BrokenToml) return null
+    throw err
+  }
 }
