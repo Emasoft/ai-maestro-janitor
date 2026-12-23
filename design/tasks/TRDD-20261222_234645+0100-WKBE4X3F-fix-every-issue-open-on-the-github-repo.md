@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-23T02:16:05+0100
+updated: 2026-12-23T02:58:48+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -28,3 +28,4 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 - 2026-12-22T23:46:45+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-23 correction: issue 443 does not loosen the secret scan. It reports a miss (a secret passed as a call argument), so its fix tightens the scan and needs no owner decision. Only 402 and 410 wait for the owner.
 2026-12-23 triage done by reading only, nothing reproduced (97 issues, reports *-issues-triage-A-precommit-shield, -B-tickets-findings, -C-memory, -D-rest in reports/sonnet-worker). Already fixed in v3.12.0 to v3.13.2 by that reading, to be closed after a check of each fix: 342 361 373 375 376 377 379 381 391 392 394 398 400 404 413 415 417 418 421 426 436 448; 393 is complete only from 3.13.3 on, 449 needs a check in real use. 398, 413 and 436 also need a new memgrep build on each machine. Duplicates: 359 360 369 401 425 440 of 456, 411 of 394, 434 of 421, 435 of 370, 437 of 400, 438 of 409, 439 and 441 of 405, 455 of 444. In work now on release/next-3.13.4, one worker per file set: A (commit hook) 395 399 405 412 432 458; S (secret shield) 443 457 453 383 454; B (tickets and detectors) 372 389 390 396 397 429 433 451; C (memory chores) 385 450 403 386 358 446. Next: Rust package (380 445 358 414 386 416 371 407 388 363 420, 422 write side), then 354 459 456 419 348. Owner decisions, asked one at a time: 444, 402, 408, 409, 410, 428, 430, 431, then 362 363 374 442 and the ledger carding of 370 422 423 424.
+2026-12-23 correction of the lists above. Missing there: 387 (not code: close, and carry its dedupe requirement to MDAVP9AU), 406 (not code: adopt the library, RYFF7ZZR), 427 (reply with how the janitor uses the library), 447 (unclear: why ast-grep got EPERM), 452 (unclear: no path over 120 s found). 379 and 404 are fixed as reported, but both keep an owner question (one agent is still launched for a human-only finding; for 404 also the idle measure and whether ESC should be sent), so they are not closed before that answer. 383 453 and 457 are shared with the shield library. Package A (commit hook) is coded, not tested.

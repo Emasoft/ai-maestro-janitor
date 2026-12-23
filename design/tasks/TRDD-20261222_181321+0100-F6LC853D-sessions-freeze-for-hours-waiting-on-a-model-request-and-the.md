@@ -4,7 +4,7 @@ title: Sessions freeze for hours waiting on a model request and the idle nudge n
 column: dev
 status: tasked
 created: 2026-12-22T18:13:21+0100
-updated: 2026-12-22T23:46:42+0100
+updated: 2026-12-23T03:00:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -38,3 +38,4 @@ PLAN: a. settings_ensurer adds CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS
 2026-12-22 next build: all owner sessions run in Herdr, which the janitor does not support. A daemon chore will use the hc command (ls, get, read, interrupt, send). First version: act only on a session whose screen shows the usage-limit wait after the account changed, never on a busy session without that text (a long build looks the same), never over a draft, never on a permission prompt, never with --force; start in report-only mode.
 2026-12-22 recovery chore built, commit f2f5c2511 on feat/herdr-recovery, default report-only. Its three test files pass (55, 13, 43); 3 of 32 condition-removal checks confirmed, 29 still to run. The detector finds the wait on the real reminzer screen captured today. Not proven on a real frozen session: the account-change test, the stop key and the send. Before mode on: check in real logs whether a retry writes a new api-request record, because that would hide an earlier switch.
 2026-12-22 owner (verbatim): 'the most important nudge is the one that happens as soon as the agent becomes idle.' Then: 'no, let's just wait some 20 seconds of time after it becomes idle, before nudging it. sometimes a main agent resume the work by itself.' And: 'of course if it has resumed working, the nudging will not necessary anymore.' Done in 4aa8f4152 and corrected in 7b97fd7da (work is the length of the turn, not the time since the last nudge); both are in the 3.13.3 release run. Two edge cases of missed or doubled idle events are fixed on release/next-3.13.4.
+2026-12-23: the checks that remove one safety condition at a time from the Herdr recovery are PAUSED at 5 of 32 confirmed (agent and live tonight, 3 before). They were stopped by the main agent to leave the CPU to release 3.13.3 and nothing restarts them by itself. Restart after the release: python3 reports_dev/sonnet-worker/herdr_runs.py mutations, with no release running. The recovery stays in report mode until they are done.
