@@ -27,11 +27,11 @@ const RECORDED: Record<string, { cases: any[]; texts: string[] }> = {
 }
 
 for (const [hook, { cases, texts }] of Object.entries(RECORDED)) {
-  test(`${hook}: the mod answers every recorded call as the Python hook did`, { timeoutMs: 120_000 }, async () => {
-    const { differs, spoke } = await differences(hook, cases, texts)
+  test(`${hook}: every recorded call gets the answer of the Python hook, or the one guards-intended.ts puts in its place`, { timeoutMs: 120_000 }, async () => {
+    const { differs, spoke, cases: count } = await differences(hook, cases, texts)
     expect(differs.slice(0, 5)).toEqual([])
-    // The guard speaks in some cases and stays silent in others, or the recording proves nothing.
-    expect(spoke > 0 && spoke < cases.length).toBe(true)
+    // Python speaks in some cases and stays silent in others, or the recording proves nothing.
+    expect(spoke > 0 && spoke < count).toBe(true)
   })
 }
 
@@ -121,36 +121,4 @@ test("the sanitizer judges the output another hook made, and its own replaces bo
   expect("updatedMCPToolOutput" in r).toBe(false)
   expect(r.additionalContext).toEqual(["n"])
   expect(await guardsPostToolUse(world({}).$, e, async () => ({ updatedMCPToolOutput: "fine" }), {})).toEqual({ updatedMCPToolOutput: "fine" })
-})
-
-test("release-age reads the end of a large answer, and a small one whole where the registry refuses the range", async () => {
-  const fresh = "2027-01-15T07:50:00.000Z"
-  const pad = "\"versions\":{" + "x".repeat(50)
-  const answers: Record<string, string> = {
-    "https://registry.npmjs.org/big tail": `${pad}"readme":"a \\"time\\":{ b","time":{"created":"2020-01-01T00:00:00Z","9.0.0":"${fresh}"},"users":{}}`,
-    "https://registry.npmjs.org/big head": `{"_id":"big","dist-tags":{"next":"9.1.0","latest":"9.0.0"},"versions":{`,
-    "https://pypi.org/pypi/big/json tail": `"releases":{"1":[{"upload_time_iso_8601":"2020-01-01T00:00:00Z"}]},"urls":[{"size":1,"upload_time_iso_8601":"${fresh}"}],"vulnerabilities":[]}`,
-    "https://pypi.org/pypi/big/2.0/json": JSON.stringify({ urls: [{ upload_time_iso_8601: fresh }] }),
-    "https://pypi.org/pypi/small/json": JSON.stringify({ urls: [{ upload_time_iso_8601: fresh }], releases: {} }),
-    "https://rubygems.org/api/v1/versions/gem/latest.json": JSON.stringify({ version: "3" }),
-    "https://rubygems.org/api/v2/rubygems/gem/versions/3.json": JSON.stringify({ version_created_at: fresh }),
-  }
-  const warned = async (command: string): Promise<string> => {
-    const w = world({})
-    w.$.http.fetch = async (url: string, init: any) => {
-      const range: string | undefined = init.headers.Range
-      const text = answers[url + (range === undefined ? "" : range.startsWith("bytes=-") ? " tail" : " head")]
-      return { ok: text !== undefined, status: text === undefined ? 416 : 206, headers: {}, text: text ?? "" }
-    }
-    const r: any = await guardsPreToolUse(w.$, bash(command), async () => ({}), {})
-    return (r.additionalContext ?? []).join()
-  }
-  expect(await warned("npm install big")).toContain("big (latest) was published ~10 min ago")
-  expect(await warned("npm install big@9.0.0")).toContain("big 9.0.0 was published ~10 min ago")
-  expect(await warned("npm install big@8.0.0")).toBe("")
-  expect(await warned("pip install big")).toContain("big (latest) was published ~10 min ago")
-  expect(await warned("pip install big==2.0")).toContain("big 2.0 was published ~10 min ago")
-  expect(await warned("pip install small")).toContain("small (latest) was published ~10 min ago")
-  expect(await warned("gem install gem")).toContain("gem (latest) was published ~10 min ago")
-  expect(await warned("npm install absent")).toBe("")
 })

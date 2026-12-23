@@ -1,7 +1,9 @@
+import { gaps } from "../../tests/fixtures/mod-parity/guards/gaps"
 import { registry } from "../../tests/fixtures/mod-parity/guards/registry"
 import { GUARDS, judge } from "../guards/logic"
 import { guardsPostToolUse, guardsPreToolUse, ioOf, meter } from "../guards/register"
 import { newMeter } from "../guards/token-budget"
+import { CHANGES, type Says } from "./guards-intended"
 
 // Replays a call recorded from the Python hooks (tests/fixtures/mod-parity/guards) through the handlers of
 // hooks/guards/register.ts, over a fake `$` that holds the recorded files, options, clock, registry and processes.
@@ -100,7 +102,7 @@ export function world(c: any) {
         const [family, ...rest] = url.startsWith(REGISTRY) ? url.slice(REGISTRY.length).split("/") : [""]
         // The recorded registry has the address the Python guard asked for the latest gem; the mod asks the one that exists.
         const [table, key] = family === "gem-latest" ? ["rubygems", `${rest[0]}/versions/latest.json`] : [family!, rest.join("/")]
-        const answer = decode((registry as any)[table], [])?.[key]
+        const answer = c.answers?.[table!]?.[key!] ?? decode((registry as any)[table!], [])?.[key!]
         return { status: answer ? 200 : 404, ok: answer !== undefined, headers: {}, text: JSON.stringify(answer ?? {}) }
       },
     },
@@ -108,14 +110,91 @@ export function world(c: any) {
   return { $: $ as any, files, logs, ran, asked }
 }
 
-const said = (r: { decision?: unknown; reason?: unknown; context?: string[] }) => ({ decision: r.decision, reason: r.reason, context: r.context?.length ? r.context.join("\n") : undefined })
+type Heard = { decision?: unknown; reason?: unknown; context?: unknown }
+const said = (r: { decision?: unknown; reason?: unknown; context?: string[] }): Heard => ({ decision: r.decision, reason: r.reason, context: r.context?.length ? r.context.join("\n") : undefined })
 const wanted = (a: any) => ({ decision: a?.decision, reason: a?.reason, context: a?.context })
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
-/** What differs between the mod and the recorded answers of one Python hook: one line for each case that differs. */
-export async function differences(hook: string, cases: readonly any[], texts: readonly string[]): Promise<{ differs: string[]; spoke: number }> {
+/** What the mod must say in place of the recorded answer, when guards-intended.ts lists the case. */
+function intended(hook: string, c: any): { key: string; says: Says } | undefined {
+  for (const { hook: own, cases = {} } of CHANGES) {
+    const key = own === hook ? [c.input.command, c.name].find(k => k !== undefined && k in cases) : undefined
+    if (key !== undefined) return { key, says: cases[key] as Says }
+  }
+  return undefined
+}
+function holds(got: Heard, says: Says): boolean {
+  if (says === null) return got.decision === undefined && got.context === undefined
+  const [kind, text] = Object.entries(says)[0]!
+  return kind === "note" ? got.decision === undefined && String(got.context).includes(text) : got.decision === kind && String(got.reason).includes(text)
+}
+/** The answer of all guards once that of one is `now` and no longer `was`: a deny wins, questions and notes are joined. */
+function together(now: Heard, was: Heard, all: Heard): Heard {
+  if (same(was, all) || now.decision === "deny") return now
+  if (all.decision === "deny") return all
+  const join = (...parts: unknown[]): string | undefined => parts.filter(part => part !== undefined).join("\n") || undefined
+  return { decision: now.decision ?? all.decision, reason: join(now.reason, all.reason), context: join(all.context, now.context) }
+}
+
+/** The audit line holds the local time and its offset. The machine of a test has one zone; these are three, UTC among them. */
+async function auditTimes(): Promise<string[]> {
   const differs: string[] = []
+  const real = Date.prototype.getTimezoneOffset
+  try {
+    for (const [west, stamp] of [[0, "2027-01-15T08:00:00+0000"], [-330, "2027-01-15T13:30:00+0530"], [210, "2027-01-15T04:30:00-0330"]] as const) {
+      Date.prototype.getTimezoneOffset = () => west
+      const w = world({ env: { JANITOR_GLOBAL_STATE_DIR: `${BASE}/state` } })
+      await guardsPreToolUse(w.$, { tool: "Bash", tool_use_id: "t1", command: "corepack disable" } as any, async () => ({}), {})
+      const line = w.files.get(`${BASE}/state/pkg-manager-guard.log`)
+      if (!line?.startsWith(`[${stamp}] `)) differs.push(`audit time, ${west} minutes west: got ${line}, want ${stamp}`)
+    }
+  } finally {
+    Date.prototype.getTimezoneOffset = real
+  }
+  return differs
+}
+
+/** Release-age reads the end of a large answer, its start for the tags, and a small one whole where the registry refuses the range. */
+async function largeAnswers(): Promise<string[]> {
+  const fresh = "2027-01-15T07:50:00.000Z"
+  const answers: Record<string, string> = {
+    "https://registry.npmjs.org/big tail": `"versions":{${"x".repeat(50)}"readme":"a \\"time\\":{ b","time":{"created":"2020-01-01T00:00:00Z","9.0.0":"${fresh}","9.1.0":"${fresh}"},"users":{}}`,
+    "https://registry.npmjs.org/big head": `{"_id":"big","dist-tags":{"next":"9.1.0","latest":"9.0.0"},"versions":{`,
+    "https://pypi.org/pypi/big/json tail": `"releases":{"1":[{"upload_time_iso_8601":"2020-01-01T00:00:00Z"}]},"urls":[{"size":1,"upload_time_iso_8601":"${fresh}"}],"vulnerabilities":[]}`,
+    "https://pypi.org/pypi/big/2.0/json": JSON.stringify({ urls: [{ upload_time_iso_8601: fresh }] }),
+    "https://pypi.org/pypi/small/json": JSON.stringify({ urls: [{ upload_time_iso_8601: fresh }], releases: {} }),
+    "https://rubygems.org/api/v1/versions/gem/latest.json": JSON.stringify({ version: "3" }),
+    "https://rubygems.org/api/v2/rubygems/gem/versions/3.json": JSON.stringify({ version_created_at: fresh }),
+  }
+  const wants: Record<string, string> = {
+    "npm install big": "big (latest)", "npm install big{AT}9.0.0": "big 9.0.0", "npm install big{AT}next": "big next", "npm install big{AT}8.0.0": "", "npm install absent": "",
+    "pip install big": "big (latest)", "pip install big==2.0": "big 2.0", "pip install small": "small (latest)", "gem install gem": "gem (latest)",
+  }
+  const differs: string[] = []
+  for (const [command, found] of Object.entries(wants)) {
+    const w = world({})
+    w.$.http.fetch = async (url: string, init: any) => {
+      const range: string | undefined = init.headers.Range
+      const text = answers[url + (range === undefined ? "" : range.startsWith("bytes=-") ? " tail" : " head")]
+      return { ok: text !== undefined, status: text === undefined ? 416 : 206, headers: {}, text: text ?? "" }
+    }
+    const r: any = await guardsPreToolUse(w.$, { tool: "Bash", tool_use_id: "t1", command: decode(command, []) } as any, async () => ({}), {})
+    const got = (r.additionalContext ?? []).join()
+    if (found === "" ? got !== "" : !got.includes(`: ${found} was published ~10 min ago`)) differs.push(`large answer: ${command}: got ${got || "nothing"}`)
+  }
+  return differs
+}
+
+/** What the mod does that no answer of Python can be recorded for. */
+const OWN: Record<string, () => Promise<string[]>> = { "pre-tool-pkg-guard": auditTimes, "pre-tool-release-age-guard": largeAnswers }
+
+/** What differs from the recorded answers, or from the list of intended changes: one line for each. `changed` counts the cases of that list. */
+export async function differences(hook: string, recorded: readonly any[], texts: readonly string[]): Promise<{ differs: string[]; spoke: number; changed: number; cases: number }> {
+  const cases = [...recorded, ...(gaps[hook] ?? [])]
+  const differs: string[] = []
+  const met = new Set<string>()
   let spoke = 0
+  let changed = 0
   for (const raw of cases) {
     const c = decode({ input: {}, ...raw }, texts)
     const what = `${c.name ?? ""} ${c.tool} ${JSON.stringify(c.input).slice(0, 200)} ${JSON.stringify(c.env ?? {})}`
@@ -129,11 +208,19 @@ export async function differences(hook: string, cases: readonly any[], texts: re
     if (guard.length > 0) {
       const broken: string[] = []
       const alone = world(c)
-      tell("guard", said(await judge(ioOf(alone.$, {}), { tool: c.tool, input: c.input }, start(), (name, err) => broken.push(`${name}: ${err}`), guard)), wanted(c.own))
+      const own = said(await judge(ioOf(alone.$, {}), { tool: c.tool, input: c.input }, start(), (name, err) => broken.push(`${name}: ${err}`), guard))
+      const change = intended(hook, c)
+      if (change === undefined) tell("guard", own, wanted(c.own))
+      else {
+        met.add(change.key)
+        changed++
+        if (!holds(own, change.says)) tell("intended", own, change.says)
+        else if (same(own, wanted(c.own))) differs.push(`listed, but as Python: ${what}`)
+      }
       Object.assign(meter, start())
       const w = world(c)
       const r: any = await guardsPreToolUse(w.$, { ...c.input, tool: c.tool, tool_use_id: "t1" } as any, async () => ({}), {})
-      tell("all guards", said({ decision: r.deny !== undefined ? "deny" : r.ask !== undefined ? "ask" : undefined, reason: r.deny ?? r.ask, context: r.additionalContext }), wanted(c.all))
+      tell("all guards", said({ decision: r.deny !== undefined ? "deny" : r.ask !== undefined ? "ask" : undefined, reason: r.deny ?? r.ask, context: r.additionalContext }), change === undefined ? wanted(c.all) : together(own, wanted(c.own), wanted(c.all)))
       if (broken.length + w.logs.length > 0) differs.push(`threw: ${what} ${[...broken, ...w.logs].join("; ")}`)
       continue
     }
@@ -147,7 +234,11 @@ export async function differences(hook: string, cases: readonly any[], texts: re
       if (w.logs.length > 0) differs.push(`threw: ${what} ${w.logs.join("; ")}`)
       continue
     }
-    tell("check", { context: r.additionalContext?.join("\n"), output: r.updatedToolOutput, log: w.logs.join("\n") || undefined }, { context: c.own?.context, output: c.own?.output, log: c.own?.stderr })
+    const python = CHANGES.find(one => one.hook === hook && one.every)?.every?.(c.own ?? {}) ?? c.own
+    if (!same(python, c.own ?? {})) changed++
+    tell("check", { context: r.additionalContext?.join("\n"), output: r.updatedToolOutput, log: w.logs.join("\n") || undefined }, { context: python?.context, output: python?.output, log: python?.stderr })
   }
-  return { differs, spoke }
+  for (const key of CHANGES.filter(one => one.hook === hook).flatMap(one => Object.keys(one.cases ?? {}))) if (!met.has(key)) differs.push(`no such case: ${JSON.stringify(key)}`)
+  differs.push(...(await OWN[hook]?.()) ?? [])
+  return { differs, spoke, changed, cases: cases.length }
 }

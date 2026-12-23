@@ -825,6 +825,9 @@ def pytest_configure(config: pytest.Config) -> None:
     (proj / ".janitor" / "state").mkdir(parents=True, exist_ok=True)
     os.environ["CLAUDE_PROJECT_DIR"] = str(proj)
     os.environ.pop("XDG_STATE_HOME", None)
+    # A daemon started by a test scans the REAL processes, so this chore would install and remove rules in the real
+    # projects of the machine (TRDD-HYHUEHDK). The tests of the chore itself switch it on with stubbed roots.
+    os.environ["CLAUDE_PLUGIN_OPTION_SESSION_UPKEEP_ENABLED"] = "0"
     _setup_session_keychain()  # session-default temp keychain — no test touches the login keychain
     # S1e LAST: the env above is now fake, so anything still resolving a REAL protected path is
     # by definition escaping its boundary — and from here on the write itself is refused.

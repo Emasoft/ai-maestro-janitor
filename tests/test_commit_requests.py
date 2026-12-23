@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -419,3 +420,43 @@ def test_a_failing_step_waits_for_the_next_beat(daemon: Any) -> None:
     fake.stepped.clear()
     thread.poll()
     assert not fake.stepped.is_set()
+
+
+def test_main_starts_and_stops_the_thread(daemon: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real main(), with only the two thread tasks and nothing that looks at this machine."""
+    started: list[str] = []
+    fake = _FakeRunner()
+
+    def step() -> None:
+        fake.stepped.set()
+        daemon.gs.set_kill_switch("test")  # ends the main loop
+
+    class NoThread:
+        def __init__(self, *_a: Any, **_k: Any) -> None: ...
+        def start(self) -> None: ...
+        def shutdown(self, _timeout: float) -> None: ...
+        def set_tick_yielded(self, _yielded: bool) -> None: ...
+
+    class Tick(NoThread):
+        def __init__(self, task: Any) -> None:
+            started.append(task.name)
+
+        def set_yielded(self, _yielded: bool) -> None: ...
+
+    tasks = [daemon.Task("commit-requests", 60, step, own_thread=True), daemon.Task("oauth-rotator-tick", 60, step, own_thread=True)]
+    monkeypatch.setattr(daemon, "_build_tasks", lambda: tasks)
+    monkeypatch.setattr(daemon, "_commit_runner", fake)
+    monkeypatch.setattr(daemon, "_RotatorTickThread", Tick)
+    for name in ("_RotatorAlertThread", "_ProcessSizeWatchThread", "_OverrunWatchThread"):
+        monkeypatch.setattr(daemon, name, NoThread)
+    for name in ("_setup_os_keepalive", "_uninstall_os_keepalive", "task_fleet_stop", "_repair_tool_path"):
+        monkeypatch.setattr(daemon, name, lambda: None)
+    monkeypatch.setenv("JANITOR_LOG_DIR", str(daemon.gs.global_state_dir()))
+    handlers = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+    try:
+        assert daemon.main() == 0
+    finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+    assert fake.stepped.is_set() and started == ["oauth-rotator-tick"]
+    assert not [t for t in threading.enumerate() if t.name == "commit-requests"]

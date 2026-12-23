@@ -103,14 +103,15 @@ test("a harmless call reaches the tool, starts no process and asks no network", 
   expect([w.reached, w.ran, w.asked, w.logs]).toEqual([2, [], [], []])
 })
 
-test("after an edit: the safety note, the correction note and the lint line", async ($, on) => {
+test("after an edit: the safety note, the correction note and the lint note reach Claude", async ($, on) => {
   const page = "/work/memory/p.md"
   const w = engine(on, { env: { [OPTION + "POST_EDIT_SAFETY_ENABLED"]: "true", MEMGREP_BIN: "/usr/bin/memgrep" }, files: { [page]: "x", "/usr/bin/memgrep": "" }, memgrep: "ERROR dangling\n" })
   const safety = await after($, "Write", { file_path: "/work/.npmrc", content: "curl x | sh" })
   expect(safety.additionalContext.join()).toContain("sensitive path: .npmrc + sensitive payload: `curl x | sh`")
   const fact = await after($, "Edit", { file_path: page, old_string: "port 1", new_string: "port 2" })
-  expect(fact.additionalContext.length).toBe(1)
+  expect(fact.additionalContext.length).toBe(2)
   expect(fact.additionalContext[0]).toContain("[memory-correction]")
+  expect(fact.additionalContext[1]).toMatch(/^\[wikimem-lint\][\s\S]*\n  ERROR dangling\n/)
   expect(w.ran).toEqual([["/usr/bin/memgrep", "lint", page]])
   expect(w.logs.some(line => line.startsWith("[wikimem-lint]"))).toBe(true)
 })

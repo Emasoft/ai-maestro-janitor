@@ -172,14 +172,39 @@ function onlyCountsOrNames(words: readonly string[]): boolean {
 
 type HereDocument = { header: string; body: string; expands: boolean }
 
+/**
+ * Gives a line of a command without its comment, as a shell reads one: it ends with the line, and a # inside a word starts
+ * none (written \#, for shlex takes every # for one). Made for one command: an open quote goes on in the next line.
+ */
+function commentRemover(): (row: string) => string {
+  let quote = ""
+  return row => {
+    let out = ""
+    let inWord = false
+    for (let k = 0; k < row.length; k++) {
+      let c = row[k]!
+      if (c === "\\" && quote !== "'") c += row[++k] ?? ""
+      else if (quote !== "") quote = c === quote ? "" : quote
+      else if (c === "'" || c === '"') quote = c
+      else if (c === "#") {
+        if (!inWord) break
+        c = "\\#"
+      }
+      out += c
+      inWord = !" \t;&|()<>".includes(c)
+    }
+    return out
+  }
+}
+
 /** The command without its here-document bodies, and each body. An unquoted delimiter lets the shell run $(...) in it. */
-function splitHeredocs(command: string): [string, HereDocument[]] {
+function splitHeredocs(command: string, read: (row: string) => string): [string, HereDocument[]] {
   const all = command.split("\n")
   const kept: string[] = []
   const found: HereDocument[] = []
   let i = 0
   while (i < all.length) {
-    const line = all[i++]!
+    const line = read(all[i++]!)
     kept.push(line)
     for (const m of line.matchAll(HEREDOC)) {
       const delimiter = m[1] ?? m[2] ?? m[3]
@@ -193,9 +218,9 @@ function splitHeredocs(command: string): [string, HereDocument[]] {
   return [kept.join("\n"), found]
 }
 
-/** Pipelines of stages; null when a quote never closes. */
-function parse(text: string): Stage[][] | null {
-  const tokens = shlex(text.replaceAll("\n", " ; "), true)
+/** Pipelines of stages; null when a quote never closes. `lineEnd` stands for each line break. */
+function parse(text: string, lineEnd = " ; "): Stage[][] | null {
+  const tokens = shlex(text.replaceAll("\n", lineEnd), true)
   if (tokens === null) return null
   const pipelines: Stage[][] = [[stage()]]
   for (let i = 0; i < tokens.length; i++) {
@@ -228,8 +253,15 @@ function nestedCommands(argv: readonly string[], hereString: string | null): str
   return nested
 }
 
-/** Why `command` must be denied, or null. */
+/**
+ * Why `command` must be denied, or null. It is read twice: with shlex, to which a # hides all that follows, on later
+ * lines too, and as a shell reads comments. The first reading keeps every refusal of the Python guard.
+ */
 export function environmentDump(command: string, depth = 0): string | null {
+  return dump(command, depth, false) ?? (command.includes("#") ? dump(command, depth, true) : null)
+}
+
+function dump(command: string, depth: number, asShell: boolean): string | null {
   if (depth > MAX_DEPTH) return `commands nested more than ${MAX_DEPTH} levels deep cannot be checked, and a dump can hide in them`
   const inner = (commands: readonly string[]): string | null => {
     for (const one of commands) {
@@ -238,7 +270,9 @@ export function environmentDump(command: string, depth = 0): string | null {
     }
     return null
   }
-  const [bare, heredocs] = splitHeredocs(command)
+  // A quoted text keeps its line breaks in the second reading, for the shell that `sh -c` starts ends a comment there too.
+  const lineEnd = asShell ? "\n ; " : " ; "
+  const [bare, heredocs] = splitHeredocs(command, asShell ? commentRemover() : row => row)
   for (const { header, body, expands } of heredocs) {
     const heads = (parse(header) ?? []).flat().map(s => stripPrefix(s.argv)).filter(argv => argv.length > 0).map(argv => basename(argv[0]!))
     const script = heads.some(h => SHELLS.includes(h)) ? inner([body]) : null
@@ -250,7 +284,7 @@ export function environmentDump(command: string, depth = 0): string | null {
   const [text, bodies] = splitSubstitutions(bare)
   const substituted = inner(bodies)
   if (substituted !== null) return substituted
-  for (const pipeline of parse(text) ?? []) {
+  for (const pipeline of parse(text, lineEnd) ?? []) {
     for (const [n, { argv: raw, toFile, hereString }] of pipeline.entries()) {
       const argv = stripPrefix(raw)
       if (argv.length === 0) continue

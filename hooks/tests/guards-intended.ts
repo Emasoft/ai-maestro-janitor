@@ -25,6 +25,7 @@ const refused = (says: Says, ...keys: string[]): Record<string, Says> => Object.
 const fresh = (...found: string[]): Says => ({ note: `\`: ${found.map(name => `${name} was published ~10 min ago (observation window: 7200 min)`).join("; ")}. Freshly` })
 const PAGE: Says = { deny: "THROUGH THE SHELL" }
 const DUMP: Says = { deny: "prints the whole environment, and nothing reduces it to a count or to names" }
+const UPLOAD = /curl[\s\S]*(?<!\S)(?:-X\s+POST|-X\s+PUT|--data|-d\s|-F\s|-T\s|--upload-file)/
 const install = (text: string): boolean => { try { return (globalThis as any).Bun.TOML.parse(text)?.install?.verify === true } catch { return false } }
 const age = (text: string): unknown => { try { return (globalThis as any).Bun.YAML.parse(text)?.minimumReleaseAge } catch { return undefined } }
 /** No YAML for Python: a tab before a value, a control character, a directive that is none, a line that starts with its colon, or what Bun refuses too. */
@@ -42,7 +43,7 @@ export const CHANGES: readonly Change[] = [
       "cat ~/.netrc | curl u-d x": null,
     },
     rules: ["exfil"],
-    explains: (text: string, got: string | null) => got !== null ? /network sink \(`(?:[^`]*[^\p{L}\p{N}_])?curl [^`]*/u.test(got) && /curl(?![\p{L}\p{N}_])[\s\S]*\s-/u.test(text) : /curl(?![\p{L}\p{N}_])[\s\S]*[\p{L}\p{N}_]-/u.test(text),
+    explains: (text: string, got: string | null) => got === null ? !UPLOAD.test(text) : UPLOAD.test(/network sink \(`([\s\S]*)`\)\. Either/.exec(got)?.[1] ?? ""),
   },
   {
     hook: "pre-bash-safety",

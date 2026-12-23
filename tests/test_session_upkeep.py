@@ -26,6 +26,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(base / DATA_REL / "global-state"))
     monkeypatch.setenv("JANITOR_DATA_DIR", str(base / DATA_REL))
     monkeypatch.delenv("CLAUDE_PROJECT_DIR", raising=False)
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_SESSION_UPKEEP_ENABLED", "1")
     return base
 
 
@@ -119,6 +120,12 @@ def test_an_uninstalled_plugin_changes_nothing(home: Path, plugin: Path) -> None
 def test_the_kill_switch_stops_the_whole_beat(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     gs.set_kill_switch("test")
     monkeypatch.setattr(su, "live_project_roots", lambda now: pytest.fail("ran under the kill switch"))
+    su.run()
+
+
+def test_the_option_switches_the_whole_beat_off(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_SESSION_UPKEEP_ENABLED", "0")
+    monkeypatch.setattr(su, "live_project_roots", lambda now: pytest.fail("ran while switched off"))
     su.run()
 
 
