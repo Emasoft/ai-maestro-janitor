@@ -1198,7 +1198,8 @@ def _isolate_rotator_paths(request: pytest.FixtureRequest, monkeypatch: pytest.M
 # The user-mem search e2e tests (lib AND hook) exec the real memgrep. F13 changed the
 # `find` CLI contract (a literal `-` query reads the query from STDIN), so a STALE
 # installed binary on PATH would fail them — the tests MUST run the binary built from
-# THIS tree: prebuilt target/ first, cargo build next, PATH only as a last resort.
+# THIS tree: a prebuilt target/ that is not older than the sources first, cargo build next,
+# PATH only as a last resort.
 
 _MEMGREP_CRATE_DIR = Path(__file__).resolve().parent.parent / "scripts" / "memgrep"
 
@@ -1223,13 +1224,24 @@ def _memgrep_runs(path: str | Path) -> bool:
         return False
 
 
+def memgrep_is_current(binary: Path, crate: Path = _MEMGREP_CRATE_DIR) -> bool:
+    """No source file of the crate is newer than `binary`.
+
+    WHY: release 3.13.4 was tested with a binary built three weeks earlier, so the check that the
+    spec names every option passed here and failed on GitHub, which builds from the sources.
+    """
+    built = binary.stat().st_mtime
+    sources = [*(crate / "src").rglob("*.rs"), crate / "Cargo.toml", crate / "Cargo.lock"]
+    return all(source.stat().st_mtime <= built for source in sources if source.is_file())
+
+
 def find_or_build_memgrep() -> str | None:
     """A `memgrep` matching THIS tree's sources, or None (callers then skip)."""
     import subprocess as _subprocess
 
     for rel in ("target/release/memgrep", "target/debug/memgrep"):
         cand = _MEMGREP_CRATE_DIR / rel
-        if cand.is_file() and os.access(cand, os.X_OK) and _memgrep_runs(cand):
+        if cand.is_file() and os.access(cand, os.X_OK) and memgrep_is_current(cand) and _memgrep_runs(cand):
             return str(cand)
     cargo = shutil.which("cargo")
     if cargo:
