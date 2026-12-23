@@ -1,7 +1,7 @@
 import type { EngineInterface, EventName, EventResult, Hook, PluginOptions, Register } from "claude-code"
 
 import { activeCards, boardLines, HEAD_BYTES, isCardFile, lookupFailed, MAX_CARDS, SEARCH, searchedFields } from "./cards"
-import { appendText, entries, kindOf, markdownBelow, memoryBelow, notesBelow, readBytes, readText, realPath, removeFile, replaceFile } from "./files"
+import { appendText, entries, kindOf, markdownBelow, memoryBelow, notesBelow, readBytes, readText, realPath, removeFile, removeOlder, replaceFile } from "./files"
 import { CURSOR, LEDGER, surfaced, withFinding } from "./findings"
 import { ARMED, ARMED_LINE, CRON_CHECK, generation, INSTALL_LINE, isFreshLoad, KILL_SWITCH, needsArming, provenance, RELOAD, serverGeneration, SKILLS_RELOAD, stopReminder } from "./heartbeat"
 import { breadcrumb, overviewPage, overviewStub, withBridge, type Scope } from "./memory"
@@ -16,16 +16,19 @@ import { DECLARED, declaration, OBSERVED, stampsForFile, stampsForSettings, watc
 // Session start, session end, settings change and watched file change (TRDD-B5EPNXD9), from the classic events: they
 // fire again after /clear, a resume and a compaction, where session.start does not.
 //
-// Observe: classic.SessionStart, classic.SessionEnd, classic.ConfigChange, classic.FileChanged. Do: $.fs (the janitor's
-// state, memory and card files), $.vcs.detect (which repository a folder is in), $.settings.read (the enabled plugins),
-// $.process.run (`ps`, once per claude process, see commandLine; `git grep`, once per card folder), $.ui.log (what
-// the person has to see).
+// Observe: classic.SessionStart, classic.SessionEnd, classic.ConfigChange, classic.FileChanged, and
+// classic.UserPromptSubmit for the proof that this module runs (stampAlive). Do: $.fs (the janitor's state, memory and
+// card files), $.vcs.detect (which repository a folder is in), $.settings.read (the enabled plugins), $.process.run
+// (`ps`, once per claude process, see commandLine; `git grep`, once per card folder), $.ui.log (what the person has
+// to see).
 //
 // A session waits only for the text it is given. Everything else a start does runs from a timer after the handler has
 // answered. No part can take another one down: a part that fails is one line in session-start.log.
 
 const LOG_LIMIT = 1_048_576
 const CRON_STAMP = "cron-liveness-nudged.session"
+const ALIVE = "mod-alive"
+const ALIVE_KEPT_S = 7 * 86_400
 
 type SharedEvent<N extends EventName> = Parameters<Hook<N>>[1]
 type SharedResult<N extends EventName> = Promise<EventResult<N>>
@@ -225,6 +228,14 @@ async function board($: EngineInterface, facts: Facts, cwd: string, project: Loo
 
 // ---------- What a session start leaves on disk ----------
 
+/**
+ * Proof that this module runs in the session. The janitor's guards are in the module, and where Claude Code does not load
+ * it nothing else would say so: the heartbeat looks for this file (scripts/dispatch.py, _phase_mod_missing).
+ */
+async function stampAlive($: EngineInterface, at: Places, sessionId: string, nowS: number): Promise<void> {
+  if (/^[\w-]{1,80}$/.test(sessionId)) await replaceFile($, `${at.stateDir}/${ALIVE}/${sessionId}`, String(nowS), sessionId)
+}
+
 /** The reload numbers of this moment: a new process already runs what they announce. */
 async function acknowledgeReloads($: EngineInterface, facts: Facts): Promise<void> {
   const signal = strip((await $.env.get("JANITOR_AIMAESTRO_PLUGINS_UPDATED_FILE")) ?? "") || `${facts.at.home}/.aimaestro/state/plugins-updated.json`
@@ -309,6 +320,10 @@ async function afterStart($: EngineInterface, facts: Facts, said: Said, notes: s
   const put = (name: string, text: string): Promise<boolean> => replaceFile($, `${stateDir}/${name}`, text, facts.sessionId)
   const { findings, selfTest: test } = said
   await Promise.all([
+    part(notes, "alive stamp", async () => {
+      await stampAlive($, facts.at, facts.sessionId, facts.nowS)
+      await removeOlder($, `${stateDir}/${ALIVE}`, (facts.nowS - ALIVE_KEPT_S) * 1000)
+    }),
     part(notes, "watch declaration", () => put(DECLARED, declaration(watchedFiles(facts.at.projectDir), facts.nowS))),
     said.cron !== null && facts.sessionId !== "" && part(notes, "cron-liveness nudge", () => put(CRON_STAMP, facts.sessionId)),
     findings !== null && part(notes, "findings cursor", () => put(CURSOR, findings.cursor)),
@@ -427,6 +442,13 @@ export async function sessionsSessionStart($: EngineInterface, options: PluginOp
   }
 }
 
+/** After a reload of the plugins there is no session start, so a prompt leaves the stamp as well. */
+export async function sessionsUserPromptSubmit($: EngineInterface, e: SharedEvent<"classic.UserPromptSubmit">, next: SharedNext<"classic.UserPromptSubmit">): SharedResult<"classic.UserPromptSubmit"> {
+  const stamp = async (): Promise<void> => stampAlive($, await readPlaces($), e.session_id, await seconds($))
+  const [below] = await Promise.all([next(e), stamp()])
+  return below
+}
+
 export async function sessionsSessionEnd($: EngineInterface, e: SharedEvent<"classic.SessionEnd">, next: SharedNext<"classic.SessionEnd">): SharedResult<"classic.SessionEnd"> {
   const [below] = await Promise.all([next(e), end($, e.session_id)])
   return below
@@ -444,6 +466,7 @@ export async function sessionsFileChanged($: EngineInterface, e: SharedEvent<"cl
 
 export const register: Register = (on, options) => {
   on("classic.SessionStart", ($, e, next) => sessionsSessionStart($, options, e, next))
+  on("classic.UserPromptSubmit", sessionsUserPromptSubmit)
   on("classic.SessionEnd", sessionsSessionEnd)
   on("classic.ConfigChange", sessionsConfigChange)
   on("classic.FileChanged", sessionsFileChanged)

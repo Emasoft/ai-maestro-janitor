@@ -88,6 +88,12 @@ export async function removeFile($: EngineInterface, path: string): Promise<void
   }
 }
 
+/** Removes the files of a folder that were last written before that moment. */
+export async function removeOlder($: EngineInterface, dir: string, beforeMs: number): Promise<void> {
+  const listed = await $.fs.list(dir).catch(() => [])
+  await Promise.all(listed.filter(({ kind, mtimeMs }) => kind === "file" && mtimeMs < beforeMs).map(({ name }) => removeFile($, `${dir}/${name}`)))
+}
+
 /**
  * Adds text at the end of a file that other programs append to as well. There is no append call, so the whole text is
  * written again, and only while the file is still the one that was read. Above `rotateAbove` bytes the file moves to
