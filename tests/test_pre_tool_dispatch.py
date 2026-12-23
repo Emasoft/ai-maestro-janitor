@@ -1,0 +1,163 @@
+"""scripts/hooks/pre-tool-dispatch.py: every PreToolUse guard in one process (TRDD-HZUV1NCX, janitor#419).
+
+The guards keep their own tests. These cover what sharing a process adds: who runs for which tool, how the
+answers become one, and that a broken or slow guard costs only itself.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+HOOKS = ROOT / "scripts" / "hooks"
+HOOKS_JSON = ROOT / "hooks" / "hooks.json"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("pre_tool_dispatch", HOOKS / "pre-tool-dispatch.py")
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+dispatch = _load()
+
+
+def _says(**out: str) -> str:
+    return json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **out}})
+
+
+def _run(answers: dict[str, object], tool: str = "Bash") -> tuple[int, dict, list[str], list[str]]:
+    """Run the real loop over stand-in guards: a str is stdout, a tuple the whole result, an exception is raised."""
+    asked: list[str] = []
+
+    def guard(name: str, _raw: str) -> tuple[int, str, str]:
+        asked.append(name)
+        got = answers.get(name, "")
+        if isinstance(got, BaseException):
+            raise got
+        return got if isinstance(got, tuple) else (0, str(got), "")
+
+    code, out, problems = dispatch.run("{}", tool, guard)
+    return code, json.loads(out)["hookSpecificOutput"] if out else {}, problems, asked
+
+
+def test_hooks_json_starts_one_process_for_every_tool_call() -> None:
+    groups = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+    hooks = [h for g in groups for h in g["hooks"]]
+    assert [g.get("matcher", "*") for g in groups] == ["*"]
+    assert len(hooks) == 1 and hooks[0]["command"].endswith("scripts/hooks/pre-tool-dispatch.py")
+    assert hooks[0]["timeout"] > dispatch.DEADLINE_S + 10, "the deadline must fire well before the kill of the harness"
+
+
+def test_every_pre_tool_guard_on_disk_is_listed_and_exists() -> None:
+    """A guard file that nobody lists runs never and looks shipped."""
+    listed = [name for name, _ in dispatch.GUARDS]
+    on_disk = {p.stem for p in HOOKS.glob("pre-*.py")} - {"pre-tool-dispatch"}
+    assert set(listed) == on_disk and len(listed) == len(set(listed))
+
+
+@pytest.mark.parametrize(
+    ("tool", "want"),
+    [
+        ("Bash", {"pre-bash-safety", "pre-tool-wikimem-write-path", "pre-tool-agent-generator-guard", "pre-tool-pkg-guard", "pre-tool-token-budget", "pre-tool-release-age-guard"}),
+        ("Edit", {"pre-tool-wikimem-write-path", "pre-tool-publish-lock", "pre-tool-pkg-guard", "pre-tool-token-budget"}),
+        ("Write", {"pre-tool-wikimem-write-path", "pre-tool-publish-lock", "pre-tool-pkg-guard", "pre-tool-token-budget"}),
+        ("NotebookEdit", {"pre-tool-wikimem-write-path", "pre-tool-publish-lock", "pre-tool-token-budget"}),
+        ("Read", {"pre-tool-token-budget"}),
+    ],
+)
+def test_each_tool_gets_the_guards_it_had(tool: str, want: set[str]) -> None:
+    assert set(_run({}, tool)[3]) == want
+
+
+def test_nothing_to_say_prints_nothing() -> None:
+    assert _run({}) == (0, {}, [], _run({})[3])
+
+
+def test_the_network_guard_runs_last() -> None:
+    assert dispatch.GUARDS[-1][0] == "pre-tool-release-age-guard"
+
+
+def test_a_deny_ends_the_run_and_wins_over_an_earlier_ask() -> None:
+    code, out, problems, asked = _run({"pre-bash-safety": _says(permissionDecision="ask", permissionDecisionReason="sure?"), "pre-tool-pkg-guard": _says(permissionDecision="deny", permissionDecisionReason="no")})
+    assert (code, out["permissionDecision"], out["permissionDecisionReason"], problems) == (0, "deny", "no", [])
+    assert asked[-1] == "pre-tool-pkg-guard"
+
+
+def test_an_ask_is_kept_with_every_reason_and_every_note() -> None:
+    _, out, _, _ = _run({"pre-bash-safety": _says(permissionDecision="ask", permissionDecisionReason="one"), "pre-tool-pkg-guard": _says(permissionDecision="ask", permissionDecisionReason="two"), "pre-tool-token-budget": _says(additionalContext="long turn"), "pre-tool-release-age-guard": _says(additionalContext="new package")})
+    assert out == {"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": "one\ntwo", "additionalContext": "long turn\nnew package"}
+
+
+def test_exit_2_of_a_guard_is_passed_on_as_a_deny_with_its_reason() -> None:
+    code, out, problems, _ = _run({"pre-tool-pkg-guard": (2, "", "blocked: why")})
+    assert (code, out, problems) == (2, {}, ["blocked: why"])
+
+
+@pytest.mark.parametrize("broken", [RuntimeError("boom"), ImportError("gone"), (0, "not json", ""), (1, "", "died")])
+def test_a_broken_guard_is_reported_and_the_others_still_decide(broken: object) -> None:
+    code, out, problems, _ = _run({"pre-bash-safety": broken, "pre-tool-pkg-guard": _says(permissionDecision="deny", permissionDecisionReason="no")})
+    assert (code, out["permissionDecision"]) == (0, "deny")
+    assert len(problems) == 1 and problems[0].startswith("pre-bash-safety: ")
+
+
+def test_a_guard_cut_by_the_deadline_keeps_the_answers_given_before() -> None:
+    code, out, problems, _ = _run({"pre-tool-token-budget": _says(additionalContext="long turn"), "pre-tool-release-age-guard": dispatch.OutOfTime()})
+    assert (code, out["additionalContext"]) == (0, "long turn")
+    assert "did not finish" in problems[0]
+
+
+def _real(tmp_path: Path, payload: object, **env: str) -> subprocess.CompletedProcess[str]:
+    full = {**os.environ, "HOME": str(tmp_path), "CLAUDE_PROJECT_DIR": str(tmp_path), **env}
+    raw = payload if isinstance(payload, str) else json.dumps(payload)
+    return subprocess.run([sys.executable, str(HOOKS / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=60, env=full, check=False)
+
+
+def test_the_real_guards_load_and_stay_silent_on_a_harmless_command(tmp_path: Path) -> None:
+    done = _real(tmp_path, {"tool_name": "Bash", "tool_input": {"command": "ls -la"}, "cwd": str(tmp_path)})
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")
+
+
+def test_a_real_guard_still_denies_through_the_dispatcher(tmp_path: Path) -> None:
+    done = _real(tmp_path, {"tool_name": "Bash", "tool_input": {"command": "npx playwright init-agents"}, "cwd": str(tmp_path)})
+    out = json.loads(done.stdout)["hookSpecificOutput"]
+    assert (done.returncode, out["permissionDecision"]) == (0, "deny")
+    assert "agent-generator-guard" in out["permissionDecisionReason"]
+
+
+def test_an_unreadable_payload_allows(tmp_path: Path) -> None:
+    for raw in ("", "not json", "[]"):
+        done = _real(tmp_path, raw)
+        assert (done.returncode, done.stdout) == (0, ""), raw
+
+
+def test_the_deadline_stops_a_guard_that_hangs(tmp_path: Path) -> None:
+    """A real alarm on a guard that sleeps, in a copy of the hooks folder with a short deadline."""
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    text = (HOOKS / "pre-tool-dispatch.py").read_text(encoding="utf-8")
+    text, n = re.subn(r"^DEADLINE_S = 45\.0$", "DEADLINE_S = 0.5", text, flags=re.MULTILINE)
+    assert n == 1
+    (hooks / "pre-tool-dispatch.py").write_text(text, encoding="utf-8")
+    for name, _ in dispatch.GUARDS:
+        body = "    return 0\n"
+        if name == "pre-tool-token-budget":
+            body = f"    print({_says(additionalContext=chr(107))!r})\n    return 0\n"
+        if name == "pre-tool-release-age-guard":
+            body = "    import time\n    try:\n        time.sleep(30)\n    except Exception:\n        pass\n    return 0\n"
+        (hooks / f"{name}.py").write_text(f"def main():\n{body}", encoding="utf-8")
+    raw = json.dumps({"tool_name": "Bash", "tool_input": {"command": "x"}})
+    done = subprocess.run([sys.executable, str(hooks / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=20, check=False)
+    assert done.returncode == 0 and json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"] == "k"
+    assert "did not finish" in done.stderr

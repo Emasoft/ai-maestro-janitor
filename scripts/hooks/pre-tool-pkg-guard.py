@@ -53,12 +53,9 @@ import os
 import re
 import sys
 import time
-import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-
-import yaml
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE.parent / "lib"))
@@ -178,6 +175,8 @@ def _parse_json(text: str) -> dict[str, Any]:
 
 
 def _parse_yaml(text: str) -> dict[str, Any]:
+    import yaml  # noqa: PLC0415 - lazy: it costs more than the whole check, and few calls need it
+
     try:
         v = yaml.safe_load(text)
         return v if isinstance(v, dict) else {}
@@ -186,6 +185,8 @@ def _parse_yaml(text: str) -> dict[str, Any]:
 
 
 def _parse_toml(text: str) -> dict[str, Any]:
+    import tomllib  # noqa: PLC0415 - lazy: it costs more than the whole check, and few calls need it
+
     try:
         return tomllib.loads(text)
     except tomllib.TOMLDecodeError:

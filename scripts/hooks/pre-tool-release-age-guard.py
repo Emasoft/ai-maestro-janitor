@@ -57,7 +57,6 @@ import os
 import re
 import sys
 import urllib.parse
-import urllib.request
 from collections.abc import Iterator
 from datetime import datetime, timezone
 from typing import Any
@@ -120,11 +119,13 @@ def _get_json(url: str) -> Any | None:
     # than trusted; http is allowed only because tests serve the registry locally.
     if urllib.parse.urlsplit(url).scheme not in ("https", "http"):
         return None
+    from urllib.request import Request, urlopen  # noqa: PLC0415 - lazy: it costs more than the whole check, and few calls need it
+
     try:
-        req = urllib.request.Request(  # nosec B310 - scheme checked above
+        req = Request(  # nosec B310 - scheme checked above
             url, headers={"User-Agent": _UA, "Accept": "application/json"}
         )
-        with urllib.request.urlopen(req, timeout=2.5) as resp:  # noqa: S310 # nosec B310 - scheme checked above
+        with urlopen(req, timeout=2.5) as resp:  # noqa: S310 # nosec B310 - scheme checked above
             return json.loads(resp.read().decode("utf-8", "replace"))
     except Exception:  # noqa: BLE001 — fail-open by design: a registry outage must never block a tool call
         return None

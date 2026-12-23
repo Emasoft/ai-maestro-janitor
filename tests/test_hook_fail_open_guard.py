@@ -56,6 +56,31 @@ def test_an_empty_argument_does_not_block() -> None:
     assert _run("") == 0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_only_if_starts_the_script_only_when_the_payload_holds_the_text(tmp_path: Path) -> None:
+    """The filter saves a uv and a Python start per tool call; the script still gets the whole payload when it runs."""
+    seen = tmp_path / "seen.txt"
+    hook = tmp_path / "hook.py"
+    hook.write_text(f"import sys\nopen({str(seen)!r}, 'w').write(sys.stdin.read())\nsys.exit(7)\n", encoding="utf-8")
+
+    def run(payload: str, *args: str) -> int:
+        return subprocess.run([exe("bash"), str(_WRAPPER), *args], input=payload, capture_output=True, text=True, timeout=60, check=False).returncode
+
+    assert run('{"out": "nothing"}', "--only-if", "github.com", str(hook)) == 0
+    assert not seen.exists()
+    payload = '{"out": "https://github.com/o/r/issues/1"}'
+    assert run(payload, "--only-if", "github.com", str(hook)) == 7
+    assert seen.read_text(encoding="utf-8") == payload
+    assert run("x", "--only-if") == 0, "a cut-short command line must not block"
+
+
+def test_no_guard_is_filtered() -> None:
+    """A guard judges every call; only a hook that acts after the fact may be skipped by its text."""
+    hooks = json.loads(_HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]
+    filtered = {event for event, groups in hooks.items() for g in groups for h in g["hooks"] if "--only-if" in h["command"]}
+    assert filtered == {"PostToolUse"}
+
+
 def test_a_present_hook_that_denies_still_denies(tmp_path: Path) -> None:
     """THE SAFETY HALF. A blanket `|| exit 0` would have fixed the lockout by breaking
     every guard; pre-bash-safety and the publish lock depend on exit 2 surviving `exec`."""

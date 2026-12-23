@@ -97,17 +97,11 @@ def test_the_knob_turns_it_off() -> None:
     assert not _denies(r), "the documented knob must disable the deny"
 
 
-def test_it_is_registered_in_hooks_json() -> None:
-    """A hook that exists but is not wired runs never — and looks shipped."""
-    hooks = json.loads((Path(__file__).resolve().parents[1] / "hooks" / "hooks.json").read_text())
-    wired = json.dumps(hooks)
-    assert "pre-tool-wikimem-write-path.py" in wired, "hook not registered in hooks.json"
-    # The hook self-filters tool names in main(), so its matcher must cover BOTH the edit
-    # tools AND Bash — the Bash branch is dead code if the matcher omits Bash.
-    for entry in hooks["hooks"]["PreToolUse"]:
-        if "pre-tool-wikimem-write-path.py" in json.dumps(entry):
-            matcher = entry.get("matcher", "")
-            assert "Bash" in matcher, "wikimem write-path hook matcher must include Bash"
+def test_it_runs_for_the_edit_tools_and_for_bash() -> None:
+    """A hook that exists but is not wired runs never — and looks shipped. pre-tool-dispatch.py starts it, and its
+    Bash branch is dead code when Bash is not among the tools listed there."""
+    source = (HOOK.parent / "pre-tool-dispatch.py").read_text(encoding="utf-8")
+    assert '("pre-tool-wikimem-write-path", _EDITS | {"Bash"})' in source
 
 
 # ---------------------------------------------------------------------------

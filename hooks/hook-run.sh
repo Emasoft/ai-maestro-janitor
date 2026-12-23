@@ -24,6 +24,14 @@
 # it and exits 127 — non-zero but NOT 2, so it is non-blocking by the same rule. The
 # failure mode is fail-open at every layer, by construction.
 set -u
+# `--only-if TEXT` before the script: start it only when the payload holds TEXT, else answer 0. For a hook that can only
+# matter then (gh_register_hook.py needs a github.com URL in the output), so an ordinary call costs one grep and not a
+# uv and a Python start (janitor#419). Never for a guard: a guard judges every call itself.
+need=""
+if [ "${1:-}" = "--only-if" ]; then
+  need="${2:-}"
+  if [ "$#" -ge 2 ]; then shift 2; else shift; fi
+fi
 script="${1:-}"
 [ -n "$script" ] || exit 0
 [ -f "$script" ] || exit 0
@@ -42,6 +50,9 @@ shift
 tmp=$(mktemp -d 2>/dev/null) || exec uv run --script --quiet "$script" "$@"
 trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/in" 2>/dev/null || :
+if [ -n "$need" ] && ! grep -qF -- "$need" "$tmp/in" 2>/dev/null; then
+  exit 0
+fi
 attempt=0
 while :; do
   attempt=$((attempt + 1))
