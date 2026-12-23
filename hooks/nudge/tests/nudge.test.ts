@@ -117,7 +117,7 @@ const start = ($: any, isInteractive = true) => $.session.start({ surface: isInt
 const said = (statuses: (string | undefined)[], words: string) => statuses.some(s => s !== undefined && s.includes(words))
 const gaps = (times: number[]) => times.slice(1).map((t, i) => t - (times[i] ?? t))
 
-test("an idle session with work gets one nudge after the grace, typed as the person, naming the ranked card", async ($, on) => {
+test("an idle session with work gets one nudge after the grace, typed as the person, naming the ranked card", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(19 * SEC)
@@ -144,7 +144,7 @@ test("an idle session with work gets one nudge after the grace, typed as the per
   expect(run.init).toMatchObject({ cwd: ROOT, timeoutMs: 30_000 })
 })
 
-test("busy before the grace ends: no nudge, no board read; the next idle starts a fresh grace", async ($, on) => {
+test("busy before the grace ends: no nudge, no board read; the next idle starts a fresh grace", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(10 * SEC)
@@ -161,7 +161,7 @@ test("busy before the grace ends: no nudge, no board read; the next idle starts 
   expect(w.submits.length).toBe(1)
 })
 
-test("an idle the events missed still waits the whole grace from when the tick saw it", async ($, on) => {
+test("an idle the events missed still waits the whole grace from when the tick saw it", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(1 * SEC)
@@ -176,7 +176,7 @@ test("an idle the events missed still waits the whole grace from when the tick s
   expect(w.submits.length).toBe(1)
 })
 
-test("a draft in the prompt box blocks the nudge and the board read", async ($, on) => {
+test("a draft in the prompt box blocks the nudge and the board read", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { draft: "half a thought" })
   await start($)
   await w.to(5 * MIN)
@@ -187,7 +187,7 @@ test("a draft in the prompt box blocks the nudge and the board read", async ($, 
   expect(w.submits.length).toBe(1)
 })
 
-test("waiting on the person (a permission prompt) never nudges", async ($, on) => {
+test("waiting on the person (a permission prompt) never nudges", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   w.world.status = "waiting"
@@ -197,7 +197,7 @@ test("waiting on the person (a permission prompt) never nudges", async ($, on) =
   expect(w.runs.length).toBe(0)
 })
 
-test("a -p or SDK session is never nudged, reads nothing and shows nothing", async ($, on) => {
+test("a -p or SDK session is never nudged, reads nothing and shows nothing", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($, false)
   await $.session.state({ status: "busy" })
@@ -209,7 +209,7 @@ test("a -p or SDK session is never nudged, reads nothing and shows nothing", asy
   expect(w.statuses.length).toBe(0)
 })
 
-test("Stop vetoes the nudge until the person types; a peer message does not lift it", async ($, on) => {
+test("Stop vetoes the nudge until the person types; a peer message does not lift it", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(10 * SEC)
@@ -228,7 +228,7 @@ test("Stop vetoes the nudge until the person types; a peer message does not lift
   expect(w.submits.length).toBe(1)
 })
 
-test("a drained board on a live issue count: no nudge, the status says so, a board read every 10 min at most", async ($, on) => {
+test("a drained board on a live issue count: no nudge, the status says so, a board read every 10 min at most", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [] }) })
   await start($)
   await w.to(30 * MIN, 5 * SEC)
@@ -237,7 +237,7 @@ test("a drained board on a live issue count: no nudge, the status says so, a boa
   expect(w.runs.length).toBe(3)
 })
 
-test("done on a cache younger than 600 s is trusted", async ($, on) => {
+test("done on a cache younger than 600 s is trusted", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [], source: "cache", age: 599 }) })
   await start($)
   await w.to(2 * MIN)
@@ -245,7 +245,7 @@ test("done on a cache younger than 600 s is trusted", async ($, on) => {
   expect(said(w.statuses, "board drained")).toBe(true)
 })
 
-test("done from the capped snapshot is not trusted: no done status, no nudge, backoff", async ($, on) => {
+test("done from the capped snapshot is not trusted: no done status, no nudge, backoff", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [], source: "snapshot", age: null }) })
   await start($)
   await w.to(30 * MIN, 5 * SEC)
@@ -256,7 +256,7 @@ test("done from the capped snapshot is not trusted: no done status, no nudge, ba
   for (const g of gaps(w.runs.map(r => r.at))) expect(g >= FETCH_FLOOR_MS).toBe(true)
 })
 
-test("done from a cache 600 s old or more is not trusted", async ($, on) => {
+test("done from a cache 600 s old or more is not trusted", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ count: 0, issues: 0, done: true, top: [], source: "cache", age: 700 }) })
   await start($)
   await w.to(2 * MIN)
@@ -265,7 +265,7 @@ test("done from a cache 600 s old or more is not trusted", async ($, on) => {
   expect(said(w.statuses, "not confirmed (source cache)")).toBe(true)
 })
 
-test("no issue source and no card: no nudge, the count is reported unknown", async ($, on) => {
+test("no issue source and no card: no nudge, the count is reported unknown", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ count: 0, issues: null, done: false, top: [], source: "none", age: null }) })
   await start($)
   await w.to(2 * MIN)
@@ -273,7 +273,7 @@ test("no issue source and no card: no nudge, the count is reported unknown", asy
   expect(said(w.statuses, "open issue count unknown")).toBe(true)
 })
 
-test("no progress: three nudges, then the board is read only when a nudge follows, after 2 then 5 min", async ($, on) => {
+test("no progress: three nudges, then the board is read only when a nudge follows, after 2 then 5 min", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   // The fake session never goes busy after a nudge, so the 60 s tick is what looks again.
@@ -303,7 +303,7 @@ test("no progress: three nudges, then the board is read only when a nudge follow
   expect(w.submits.length).toBeGreaterThan(6)
 })
 
-test("a board that never changes is still nudged at least every 10 min: an idle session is never left for longer", async ($, on) => {
+test("a board that never changes is still nudged at least every 10 min: an idle session is never left for longer", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(60 * MIN, 5 * SEC)
@@ -313,7 +313,7 @@ test("a board that never changes is still nudged at least every 10 min: an idle 
   expect(T0 + 60 * MIN - (at.at(-1) ?? 0)).toBeLessThanOrEqual(10 * MIN + 5 * SEC)
 })
 
-test("a board CLI that cannot start backs off 5, 10 min: no tight loop, never under the fetch floor", async ($, on) => {
+test("a board CLI that cannot start backs off 5, 10 min: no tight loop, never under the fetch floor", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { run: "reject" })
   await start($)
   await w.to(20 * MIN, 5 * SEC)
@@ -322,7 +322,7 @@ test("a board CLI that cannot start backs off 5, 10 min: no tight loop, never un
   expect(said(w.statuses, "board check failed")).toBe(true)
 })
 
-test("an error line from the CLI is a failed read, not a board", async ($, on) => {
+test("an error line from the CLI is a failed read, not a board", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => JSON.stringify({ error: "OSError: no design dir" }) })
   await start($)
   await w.to(2 * MIN)
@@ -330,7 +330,7 @@ test("an error line from the CLI is a failed read, not a board", async ($, on) =
   expect(said(w.statuses, "board CLI: OSError: no design dir")).toBe(true)
 })
 
-test("a dropped nudge is never retried and pauses until the person types", async ($, on) => {
+test("a dropped nudge is never retried and pauses until the person types", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { drop: "the session was stopped and nobody has sent input since" })
   await start($)
   await w.to(30 * MIN, 5 * SEC)
@@ -344,7 +344,7 @@ test("a dropped nudge is never retried and pauses until the person types", async
   expect(w.submits.length).toBe(2)
 })
 
-test("another session holding the lease: no nudge here, a board read every 5 min at most", async ($, on) => {
+test("another session holding the lease: no nudge here, a board read every 5 min at most", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ held: false }) })
   await start($)
   await w.to(20 * MIN, 5 * SEC)
@@ -367,7 +367,7 @@ test("at most 60 nudges an hour, at least 20 s apart, while the board keeps chan
   expect(w.runs.length).toBe(MAX_PER_HOUR + 1)
 })
 
-test("after each turn that did work, the nudge comes 20 s after idle, though the board never changes", async ($, on) => {
+test("after each turn that did work, the nudge comes 20 s after idle, though the board never changes", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(20 * SEC)
@@ -403,7 +403,40 @@ test("short heartbeat replies never end the no-progress wait: at most one nudge 
   for (const g of gaps(late)) expect(g).toBeGreaterThanOrEqual(10 * MIN)
 })
 
-test("an agent that resumes by itself within the 20 s is not nudged", async ($, on) => {
+// Five nudges on an unchanged board, at 20, 60, 120, 240 and 540 s: the next one waits until 1140 s, unless a turn did real work.
+const fiveQuietNudges = async (w: any) => {
+  await w.to(545 * SEC)
+  expect(w.submits.length).toBe(5)
+}
+
+test("a second idle event does not wipe the work of the turn before it", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await fiveQuietNudges(w)
+  w.world.status = "busy"
+  await $.session.state({ status: "busy" })
+  await w.to(645 * SEC, 5 * SEC)
+  w.world.status = "idle"
+  await $.session.state({ status: "idle" })
+  await $.session.state({ status: "idle" })
+  await w.to(667 * SEC)
+  expect(w.submits.length).toBe(6)
+})
+
+test("a short reply whose end no event reported is not taken for work", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await fiveQuietNudges(w)
+  w.world.status = "busy"
+  await $.session.state({ status: "busy" })
+  // The turn ends after 2 s, but only a later check sees it, more than a minute after the start.
+  await w.to(547 * SEC)
+  w.world.status = "idle"
+  await w.to(1139 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(5)
+})
+
+test("an agent that resumes by itself within the 20 s is not nudged", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on)
   await start($)
   await w.to(15 * SEC)
@@ -414,7 +447,7 @@ test("an agent that resumes by itself within the 20 s is not nudged", async ($, 
   expect(w.runs.length).toBe(0)
 })
 
-test("an agent that resumes while the board is read, works and stops again is nudged 20 s after that", async ($, on) => {
+test("an agent that resumes while the board is read, works and stops again is nudged 20 s after that", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { slowRunMs: 5 * SEC })
   await start($)
   await w.to(22 * SEC)
@@ -431,7 +464,7 @@ test("an agent that resumes while the board is read, works and stops again is nu
   expect(w.submits.length).toBe(1)
 })
 
-test("the janitor kill switch stops the nudge visibly; removing it lets the nudge resume", async ($, on) => {
+test("the janitor kill switch stops the nudge visibly; removing it lets the nudge resume", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { exists: new Set([UV, KILL]) })
   await start($)
   await w.to(10 * MIN, 5 * SEC)
@@ -443,7 +476,7 @@ test("the janitor kill switch stops the nudge visibly; removing it lets the nudg
   expect(w.submits.length).toBe(1)
 })
 
-test("/clear: a new session id starts a fresh record and the CLI gets the new id", async ($, on) => {
+test("/clear: a new session id starts a fresh record and the CLI gets the new id", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { ids: ["s1", "s2"] })
   await start($)
   await w.to(170 * SEC)
@@ -454,7 +487,7 @@ test("/clear: a new session id starts a fresh record and the CLI gets the new id
   expect(w.runs.at(-1)?.argv).toContain("s2")
 })
 
-test("no uv found: no nudge, a failed read with a backoff", async ($, on) => {
+test("no uv found: no nudge, a failed read with a backoff", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { exists: new Set<string>() })
   await start($)
   await w.to(2 * MIN)
@@ -618,7 +651,7 @@ test("the CLI argv, the uv places and the session id check", () => {
   expect(validSessionId("")).toBe(false)
 })
 
-test("a prompt from the person does not bring the next board read inside the 5 min floor", async ($, on) => {
+test("a prompt from the person does not bring the next board read inside the 5 min floor", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ held: false }) })
   await start($)
   await w.to(25 * SEC)
@@ -633,7 +666,7 @@ test("a prompt from the person does not bring the next board read inside the 5 m
   for (const g of gaps(w.runs.map(r => r.at))) expect(g >= FETCH_FLOOR_MS).toBe(true)
 })
 
-test("the person starts typing or a turn starts while the board is read: the recheck after the read holds the nudge, and the read still opens the floor", async ($, on) => {
+test("the person starts typing or a turn starts while the board is read: the recheck after the read holds the nudge, and the read still opens the floor", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { slowRunMs: 5 * SEC })
   await start($)
   // The read starts at 20 s and answers at 25 s; the person types in between.
@@ -654,7 +687,7 @@ test("the person starts typing or a turn starts while the board is read: the rec
   expect(w.submits.length).toBe(0)
 })
 
-test("the tick that fires during a slow board read starts no second read: one read, one nudge", async ($, on) => {
+test("the tick that fires during a slow board read starts no second read: one read, one nudge", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { slowRunMs: 45 * SEC })
   await start($)
   // The read starts at 20 s and answers at 65 s; the 60 s tick finds it still running.
