@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-23T08:46:03+0100
+updated: 2026-12-23T13:25:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -142,3 +142,7 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 ## Open obligation: library issue 7 consumer question
 
 2026-12-19: the library session asked whether any of its eight tool-context shapes (URL query token, netrc password, config set of a secret name, sshpass -p, docker login -p, curl -u/--user, openssl -k/-K/-pass, glued mysql -p) must stay visible for janitor consumers, and which output change would break the janitor. Not checked. It plans one design card and no code until the owner approves. Also open: the per-label J1 to J7 answers for issue 16; the fixtures are probably in the 410 stash, whose read the guard refused twice (both without a stated reason; narrower read forms not yet tried). Nothing here is owner approval.
+
+## Release candidates of v0.5.0
+
+2026-12-23: rc6 is rejected. Its author reports that redactJsonLine and redactText on a JSON line skip the rules after a first marker in a string with terminal codes, so a second value can stay visible (not yet reproduced here). Wait for rc7 with commit and sha256, then run the whole comparison again (kit in reports_dev/sonnet-worker/v050rc6/work). Accepted for the retest: a word glued to a token by a colour code may be hidden with it; the one announced miss is assignment-glued-to-a-token. Until a version passes, our own copy keeps its known gap: a token cut by a colour code stays readable.
