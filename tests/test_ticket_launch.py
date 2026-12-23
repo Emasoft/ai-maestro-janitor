@@ -252,6 +252,15 @@ def test_a_failed_claude_reopens_with_backoff_and_fails_the_daemon_task(env: Env
     assert len(env.launches()) == 1
 
 
+def test_a_beat_that_sees_no_project_says_why(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """TRDD-UUAS4BOM: with nothing to launch and nothing logged, a blind daemon looked like an idle one for a day."""
+    monkeypatch.setattr(ticket_launch.fleet_scan, "gather_fleet", lambda *, now: [])
+    monkeypatch.setattr(ticket_launch.fleet_scan, "last_scan_gaps", {"processes": 3, "no_folder": 1, "refused": ["/x/p"]})
+    ticket_launch.run()
+    log = (state.log_dir() / "daemon.log").read_text()
+    assert "0 project(s) from 3 claude process(es); folder unknown for 1; not allowed to read: ['/x/p']" in log
+
+
 def test_two_projects_one_launch_worst_severity_first(env: Env) -> None:
     a, b = env.project("a"), env.project("b")
     old_low = _open(a, now=env.now - 1000, severity="low")

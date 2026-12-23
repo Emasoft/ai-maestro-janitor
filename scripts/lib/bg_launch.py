@@ -186,8 +186,8 @@ def live_sessions(*, holding_slot: bool = False) -> list[str]:
 
     `holding_slot` leaves out the ones that wait for a person: they do no work. They are unfinished all the same, and a
     person may still attach to one, so a caller that deletes folders must not set it. When the two newest sessions both
-    ended that way, the newest keeps the slot: "blocked" also covers an expired login, and a fault like that would
-    otherwise start a session at every beat until the day's launches are spent.
+    ended that way or failed, the newest keeps the slot: an expired login or another lasting fault would otherwise start
+    a session at every beat until the day's launches are spent.
 
     Only a `background` entry whose name is one of our job ids counts: any other session named "janitor-..." would
     hold the one slot for nothing (TRDD-JM1U649N). Raises on a failed command or unparseable JSON: returning [] on
@@ -209,12 +209,13 @@ def live_sessions(*, holding_slot: bool = False) -> list[str]:
         raise ValueError(f"claude agents --json returned {type(entries).__name__}, expected a list")
     ours = [entry for entry in entries if entry.get("kind") == "background" and _session_epoch(entry.get("name"))]
     newest = sorted(ours, key=lambda entry: _session_epoch(entry["name"]), reverse=True)[:2]
-    waits_in_a_row = len(newest) == 2 and all(entry.get("state") == _WAITING_STATE for entry in newest)
+    bad_in_a_row = len(newest) == 2 and all(entry.get("state") in (_WAITING_STATE, "failed") for entry in newest)
+    paused = newest[0] if holding_slot and bad_in_a_row else None
     return [
         entry["name"]
         for entry in ours
-        if entry.get("state") not in _FINISHED_STATES
-        and not (holding_slot and entry.get("state") == _WAITING_STATE and not (waits_in_a_row and entry is newest[0]))
+        if entry is paused
+        or (entry.get("state") not in _FINISHED_STATES and not (holding_slot and entry.get("state") == _WAITING_STATE))
     ]
 
 def _recent_launches(stamps: Path, now: int) -> list[tuple[int, str]]:

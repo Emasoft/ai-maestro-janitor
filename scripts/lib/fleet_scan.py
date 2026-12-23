@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -678,17 +679,29 @@ def parse_tmux_panes(text: str) -> dict[str, str]:
     return out
 
 
-def find_janitor_root(cwd: str | None) -> str | None:
+# What the last gather_fleet of this process could not place: claude processes seen, those whose folder lsof did not give,
+# and the folders the OS refused to show. Each was dropped in silence, so a daemon that may not read a project looked
+# exactly like a host with nothing to do (TRDD-UUAS4BOM).
+last_scan_gaps: dict[str, int | list[str]] = {"processes": 0, "no_folder": 0, "refused": []}
+
+
+def find_janitor_root(cwd: str | None, refused: list[str] | None = None) -> str | None:
     """Walk up from ``cwd`` to the nearest dir containing ``.janitor/`` (the
     project where the janitor is/was active). ``None`` if ``cwd`` is unset or no
     ancestor qualifies — a claude running where the janitor never ran is not our
-    concern (its SessionStart hook will set it up)."""
+    concern (its SessionStart hook will set it up). A folder the OS refuses to show is added to ``refused``."""
     if not cwd:
         return None
     d = os.path.realpath(cwd)
     for _ in range(8):  # bounded walk — never loop on a pathological tree
-        if os.path.isdir(os.path.join(d, ".janitor")):
-            return d
+        try:
+            if stat.S_ISDIR(os.stat(os.path.join(d, ".janitor")).st_mode):
+                return d
+        except PermissionError:  # os.path.isdir answers False here, the same as for a missing folder
+            if refused is not None:
+                refused.append(d)
+        except (OSError, ValueError):
+            pass
         parent = os.path.dirname(d)
         if parent == d:
             break
@@ -2143,7 +2156,10 @@ def gather_fleet(
     # INSTANCE. With two live claude instances in one root, a quiet in-flight session B would
     # make idle session A (old `Retrying in …` banner still on its screen) look wedged and get
     # ESC + `resume`. So a root shared by several instances is diagnosed by the STALE lane only.
-    root_of_pid = {pid: find_janitor_root(_cwd_of(pid)) for pid, _tty, _cmd in claude}
+    cwd_of_pid = {pid: _cwd_of(pid) for pid, _tty, _cmd in claude}
+    refused: list[str] = []
+    root_of_pid = {pid: find_janitor_root(cwd, refused) for pid, cwd in cwd_of_pid.items()}
+    last_scan_gaps.update(processes=len(claude), no_folder=sum(not cwd for cwd in cwd_of_pid.values()), refused=sorted(set(refused)))
     instances_per_root = {
         r: sum(1 for other in root_of_pid.values() if other == r)
         for r in set(root_of_pid.values())

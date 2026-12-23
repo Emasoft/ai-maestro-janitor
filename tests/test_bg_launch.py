@@ -139,12 +139,22 @@ def test_a_session_waiting_for_a_person_does_not_hold_the_slot(env: dict[str, Pa
     assert bg_launch.live_sessions() == [name], "a person may still attach to it"
 
 
-@pytest.mark.parametrize(("newest_age_s", "blocked"), [(600, True), (3 * 3600 + 60, False)])
-def test_two_waiting_sessions_in_a_row_hold_the_slot_until_the_age_limit(env: dict[str, Path], newest_age_s: int, blocked: bool) -> None:
-    """TRDD-UUAS4BOM: an expired login ends every session as `blocked`; it must not start one at every beat."""
+@pytest.mark.parametrize(
+    ("newest_age_s", "ends", "blocked"),
+    [
+        (600, ("blocked", "blocked"), True),
+        (600, ("failed", "blocked"), True),
+        (600, ("failed", "done"), False),
+        (3 * 3600 + 60, ("blocked", "blocked"), False),
+    ],
+)
+def test_two_bad_ends_in_a_row_hold_the_slot_until_the_age_limit(
+    env: dict[str, Path], newest_age_s: int, ends: tuple[str, str], blocked: bool
+) -> None:
+    """TRDD-UUAS4BOM: a lasting fault, such as an expired login, must not start a session at every beat."""
     now = int(time.time())
-    ages = {"AAAAAAAA": newest_age_s, "BBBBBBBB": newest_age_s + 900}
-    env["agents"].write_text(json.dumps([{"kind": "background", "name": f"janitor-T-{k}-{now - age}", "state": "blocked"} for k, age in ages.items()]))
+    rows = [("AAAAAAAA", newest_age_s, ends[0]), ("BBBBBBBB", newest_age_s + 900, ends[1])]
+    env["agents"].write_text(json.dumps([{"kind": "background", "name": f"janitor-T-{k}-{now - age}", "state": s} for k, age, s in rows]))
     if blocked:
         with pytest.raises(bg_launch.LaunchBlocked):
             bg_launch.launch(env["repo"], "a:b", "job1", "p", worktree=True)

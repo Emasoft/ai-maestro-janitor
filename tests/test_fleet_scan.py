@@ -119,6 +119,21 @@ def test_find_janitor_root(tmp_path: Path) -> None:
     assert fs.find_janitor_root(None) is None
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may read every folder")
+def test_a_project_the_os_refuses_to_show_is_named_not_dropped(tmp_path: Path) -> None:
+    """TRDD-UUAS4BOM: os.path.isdir says False for a refused folder too, so a blind daemon looked like an idle host."""
+    proj = tmp_path / "proj"
+    (proj / ".janitor").mkdir(parents=True)
+    refused: list[str] = []
+    proj.chmod(0)
+    try:
+        assert fs.find_janitor_root(str(proj), refused) is None
+    finally:
+        proj.chmod(0o700)
+    assert refused == [os.path.realpath(proj)]
+    assert fs.find_janitor_root(str(proj), refused) == os.path.realpath(proj) and len(refused) == 1
+
+
 def test_diagnose_root_health_progression(tmp_path: Path) -> None:
     """Transcript age drives the diagnosis: fresh = healthy (working OR heartbeat
     firing); stale = cron_dead→rearm; +rate-limit = frozen→esc_nudge (ESC-only,

@@ -52,6 +52,11 @@ def run() -> None:
         return
     now = int(time.time())
     roots = {inst.project_root for inst in fleet_scan.gather_fleet(now=now) if inst.project_root}
+    # A beat that finds no project asks for no launch and used to leave no trace: 145 of the 148 beats after 2026-12-22 12:46,
+    # with tickets and chores due in most projects (TRDD-UUAS4BOM).
+    gaps = fleet_scan.last_scan_gaps
+    if not roots or gaps["no_folder"] or gaps["refused"]:
+        _log(f"{len(roots)} project(s) from {gaps['processes']} claude process(es); folder unknown for {gaps['no_folder']}; not allowed to read: {gaps['refused'] or 'none'}")
     launch_due(roots, now=now, with_tickets=with_tickets, with_memory=with_memory)
 
 
