@@ -1,10 +1,10 @@
 ---
 trdd-id: GX6HUNGB
 title: env-secret-on-disk reads nothing while the agent-folder listing overruns its 30 s share
-column: design
+column: dev
 status: tasked
 created: 2026-11-16T14:43:33+0100
-updated: 2026-11-19T12:34:16+0100
+updated: 2026-12-23T04:31:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -29,6 +29,7 @@ approval-datetime: 2026-11-16T14:43:33+0100
 - Options to weigh: (a) the owner moves or removes the two scratch copies (an owner decision; _dev contents are never deleted by an agent); (b) a listing that resumes across passes from a saved position, which needs a design that keeps the complete-listing rule; (c) a larger listing share inside the 75 s main hard bound; (d) skip known scratch-copy subtrees.
 - Related: TRDD-ZANQ1QW0 (archived), TRDD-G14LKPEC, issue 354.
 - 2026-11-19, by the orchestrator, unverified unless stated: the detector makes no progress at all on this host. The log line reads "the listing of the agent folders took over 30 s and was cut: no agent-folder file was read this pass and the covered range did not move (TRDD-ZANQ1QW0)". Appended under TRDD-IP23RNLY / PRRD G34.1 instead of a new card.
+- 2026-12-23T04:31:39+0100: fix written for janitor#354 in scripts/lib/env_secrets.py and scripts/detectors/env-secret-on-disk.py; tests NOT RUN yet. A pass whose listing is cut now reads what it listed, newest first, moves no edge of the covered range, and the next pass starts at another folder (cut_passes in the state file). Counted in the detector log: 145 of 147 passes from 2026-11-17 to 2026-12-06 were cut and read no agent folder; since 2026-12-07 it was 1 of 74; the pass of 2026-12-23 04:11 listed in 25.2 s of the 30 s budget. Limit: on a tree that never lists in time, old files may wait long. TRDD-CN16DJ3V describes the same defect.
 
 ## Approval log
 

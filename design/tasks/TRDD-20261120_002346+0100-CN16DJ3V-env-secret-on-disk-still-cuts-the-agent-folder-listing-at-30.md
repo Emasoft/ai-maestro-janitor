@@ -4,7 +4,7 @@ title: env-secret-on-disk still cuts the agent-folder listing at 30 s and reads 
 column: todo
 status: tasked
 created: 2026-11-20T00:23:46+0100
-updated: 2026-11-20T00:23:46+0100
+updated: 2026-12-23T04:31:44+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,4 @@ approval-datetime: 2026-11-20T00:23:46+0100
 ## Approval log
 
 - 2026-11-20T00:23:46+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-23T04:31:39+0100: same defect as TRDD-GX6HUNGB, which carries the fix and its evidence; close both once its tests pass.
