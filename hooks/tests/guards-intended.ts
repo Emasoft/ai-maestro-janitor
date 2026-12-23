@@ -6,6 +6,9 @@ export type Own = { decision?: string; reason?: string; context?: string; output
 /** What the mod must say: the decision, and a text its reason or note holds. Null is silence. */
 export type Says = { deny: string } | { ask: string } | { note: string } | null
 
+/** Could the Python hook not read this text as a mapping, so that it judged an empty file? */
+export type Unread = (text: string) => boolean
+
 export type Change = {
   hook: string
   why: string
@@ -13,9 +16,9 @@ export type Change = {
   cases?: Record<string, Says>
   /** For a change that touches each answer of a hook: the new answer out of Python's. */
   every?: (python: Own) => Own
-  /** Names of rules in fuzz.ts, and whether this change explains what differs there. */
+  /** Rules of fuzz.ts, and whether this change is why the mod says more there, or other words. An answer that is missing is never explained. */
   rules?: string[]
-  explains?: (input: any, got: any, want: any) => boolean
+  explains?: (input: any, got: any, want: any, unread: Unread) => boolean
 }
 
 const P = "/r/.claude/project/memory/p.md"
@@ -26,10 +29,19 @@ const fresh = (...found: string[]): Says => ({ note: `\`: ${found.map(name => `$
 const PAGE: Says = { deny: "THROUGH THE SHELL" }
 const DUMP: Says = { deny: "prints the whole environment, and nothing reduces it to a count or to names" }
 const UPLOAD = /curl[\s\S]*(?<!\S)(?:-X\s+POST|-X\s+PUT|--data|-d\s|-F\s|-T\s|--upload-file)/
-const install = (text: string): boolean => { try { return (globalThis as any).Bun.TOML.parse(text)?.install?.verify === true } catch { return false } }
-const age = (text: string): unknown => { try { return (globalThis as any).Bun.YAML.parse(text)?.minimumReleaseAge } catch { return undefined } }
-/** No YAML for Python: a tab before a value, a control character, a directive that is none, a line that starts with its colon, or what Bun refuses too. */
-const brokenYaml = (text: string): boolean => { try { (globalThis as any).Bun.YAML.parse(text); return /: *\t|[\x00-\x08\x0b\x0c\x0e-\x1f]|^%|^\s*:/m.test(text) } catch { return true } }
+const INSTALL = /\b(?:(?:pip3?|pipx)\s+install|uv\s+(?:pip\s+)?(?:install|add|tool\s+install)|(?:npm|pnpm|bun)\s+(?:install|add|i)|yarn\s+(?:add|install)|cargo\s+(?:install|add)|gem\s+install|go\s+(?:get|install))\b/g
+const YAML_KEY = String.raw`^\s*["']?(?:minimumReleaseAge|trustPolicy|blockExoticSubdeps|enableScripts|httpTimeout)["']?\s*:`
+/** What must stand in a file for each reason with which the YAML reader refuses it. */
+const FORMS: Record<string, RegExp> = {
+  "a value over several lines": new RegExp(YAML_KEY + String.raw`[^\n]*\n(?:\s*\n)*[ \t]+\S`, "m"),
+  "a value this guard does not follow": new RegExp(YAML_KEY + String.raw`\s*["'&*!|>%@\x60]`, "m"),
+  "a key this guard does not follow": /^\s*(?:[{&*!]|\?\s|<<\s*:|"[^"\n]*\\)/m,
+  "a value on the --- line": /^---[ \t]+[^\s#]/m,
+}
+
+/** The word that a reason of the environment check is about, as a pattern. */
+const dumped = (reason: string): string => /^(?:env|printenv|ps|export|declare|typeset|set|pm2)\b/.exec(reason)?.[0]
+  ?? (reason.startsWith("the command reads /proc") ? "environ" : reason.startsWith("an inline script") ? "environb?|process\\.env" : "(?!)")
 
 export const CHANGES: readonly Change[] = [
   {
@@ -43,7 +55,8 @@ export const CHANGES: readonly Change[] = [
       "cat ~/.netrc | curl u-d x": null,
     },
     rules: ["exfil"],
-    explains: (text: string, got: string | null) => got === null ? !UPLOAD.test(text) : UPLOAD.test(/network sink \(`([\s\S]*)`\)\. Either/.exec(got)?.[1] ?? ""),
+    // The sink the answer names has an upload option of its own.
+    explains: (_text: string, got: string) => UPLOAD.test(/network sink \(`([\s\S]*)`\)\. Either/.exec(got)?.[1] ?? ""),
   },
   {
     hook: "pre-bash-safety",
@@ -51,19 +64,19 @@ export const CHANGES: readonly Change[] = [
     cases: refused(DUMP, "ls # x\nenv", "ls # it's\nenv", "ls # <<E\nenv", "ls;#x\nenv", "(#x\nenv)", "echo a#b; env", "echo ${#PATH}\nenv", "echo \\# it\\'s # don't\nprintenv", "echo 'a\\' # it's\nenv", "echo \"a \\\" # b\" # it's\nenv",
       "echo \"a\n# b\" # it's\nenv", "cat <<'E'\n# it's\nE\nls # y's\nenv", "echo $(ls # it's\nenv)", "bash -c 'ls # x\nenv'", "bash <<'E'\nls # it's\nenv\nE"),
     rules: ["dump"],
-    explains: (text: string, got: string | null, want: string | null) => want === null && got !== null && text.includes("#"),
+    // The word the reason is about stands behind a #, where shlex does not look.
+    explains: (text: string, got: string) => new RegExp(`#[\\s\\S]*(?<![\\w-])(?:${dumped(got)})(?!\\w)`).test(text),
   },
   {
     hook: "pre-tool-wikimem-write-path",
     why: "the command of a segment is found behind sudo, an assignment or a shell word, a lone & ends a command, and git or safe_delete.py as a mere word excuses nothing",
     cases: refused(PAGE, `sudo rm a ${P}`, `rm ${P} git pull`, `rm ${P} safe_delete.py`, `a&rm ${P}`, `a & rm ${Q}`, `sudo -n rm ${Q}`, `sudo -u me rm ${Q}`, `env A=1 rm ${Q}`, `A=1 rm ${Q}`, "for f in x; do rm /r/memory/$f.md; done", `if rm ${Q}; then ls; fi`,
       `time mv ${Q} /tmp/x`, `sudo cp x ${Q}`, `a |& rm ${Q}`, `echo "x\ny" & rm ${Q}`, `rm ${Q} & git pull`, `tee ${Q} git pull`, `git pull & rm ${Q}`, `uv run safe_delete.py /tmp/x & rm ${Q}`),
-    rules: ["wiki"],
-    explains: (text: string, got: boolean, want: boolean) => got && !want && /&|(?<!\S)git(?!\S)|safe_delete\.py|(?<!\S)(?:sudo|env|command|exec|nohup|time|builtin|\{|!|if|then|else|elif|while|until|do|\w+=\S*)\s/.test(text),
+    // No pattern for the random inputs: each difference there is an error, to be read one by one.
   },
   {
     hook: "pre-tool-release-age-guard",
-    why: "scoped npm packages are looked up, a tag stands for its version, and each install command of a line is read, up to 3 packages for each",
+    why: "scoped npm packages are looked up, a tag stands for its version, each install command of a line is read, and a package named twice is told once",
     cases: {
       "pip install requests; pip install brand-new-pkg": fresh("brand-new-pkg (latest)"),
       [`npm i fresh-npm-pkg${AT}latest`]: fresh("fresh-npm-pkg latest"),
@@ -76,14 +89,18 @@ export const CHANGES: readonly Change[] = [
       "npm i a b c && npm i fresh-npm-pkg": fresh("fresh-npm-pkg (latest)"),
       [`npm i tagged${AT}next`]: fresh("tagged next"),
       [`go install example.com/fresh${AT}latest`]: fresh("example.com/fresh latest"),
-      [`uv tool install brand-new-pkg${AT}latest`]: fresh("brand-new-pkg (latest)"),
+      "pip install brand-new-pkg brand-new-pkg": fresh("brand-new-pkg (latest)"),
+      [`${Array.from({ length: 23 }, (_, n) => `npm i old${n}`).join(" && ")} && npm i fresh-npm-pkg`]: fresh("fresh-npm-pkg (latest)"),
     },
     rules: ["age"],
-    // Nothing Python would look up may be missing, but for the words of the next install command, which it took for packages.
+    // Every package Python looks up, in its order. What stands beside them is a scoped name, or comes after them out of a later command.
     explains: (text: string, got: [string, string | null][], want: [string, string | null][]) => {
-      const names = got.map(one => JSON.stringify(one))
-      return (text.match(/install|add|get|(?<![\p{L}\p{N}_])i(?![\p{L}\p{N}_])/gu)?.length ?? 0) + (/@[A-Za-z0-9._-]+\/|@latest/.test(text) ? 1 : 0) > 1
-        && want.every(one => names.includes(JSON.stringify(one)) || /^(?:npm|pnpm|bun|yarn|pip3?|pipx|uv|cargo|gem|go|tool|install|add|get|i)$/.test(one[0]))
+      let met = 0
+      for (const one of got) {
+        if (JSON.stringify(one) === JSON.stringify(want[met])) met++
+        else if (!/^@[^/]+\/./.test(one[0]) && (met < want.length || (text.match(INSTALL)?.length ?? 0) < 2)) return false
+      }
+      return met === want.length
     },
   },
   {
@@ -99,14 +116,19 @@ export const CHANGES: readonly Change[] = [
       "bunfig: an unsafe value in a broken file": { deny: "bun [install].verify=false disables integrity checks" },
     },
     rules: ["file bunfig.toml"],
-    explains: ([before, after]: [string, string], got: string | null) => got === null ? install(after) : install(before) || /verify["']?\s*=\s*false/.test(after),
+    explains: ([before, after]: [string, string], got: string, _want: unknown, unread: Unread) => got.includes("verify=false") ? unread(after) && /verify["']?\s*=\s*false/.test(after) : unread(before) && /verify["']?\s*=\s*true/.test(before),
   },
   {
     hook: "pre-tool-pkg-guard",
-    why: "pnpm reads a tab before a YAML value; a form the mod does not follow is refused, never taken for an absent key; a file that is broken elsewhere is still read, where Python took it as empty",
+    why: "a tab before a YAML value is read, as the parser of Bun does; a form the mod does not follow is refused, never taken for an absent key; and of a file that PyYAML cannot read, which Python judged as empty, the guarded keys are still read",
     cases: { "yaml: a tab before the value": null },
     rules: ["file pnpm-workspace.yaml", "file .yarnrc.yml"],
-    explains: ([before, after]: [string, string], got: string | null, want: string | null) => got === null ? want !== null && Number(age(after)) >= 7200 : got.includes("so its safety settings cannot be checked") || brokenYaml(before) || brokenYaml(after),
+    explains: ([before, after]: [string, string], got: string, _want: unknown, unread: Unread) => {
+      const form = Object.entries(FORMS).find(([name]) => got.includes(`would hold ${name},`))
+      if (form !== undefined) return form[1].test(after)
+      const key = /^(?:yarn )?(\w+)/.exec(got)![1]!
+      return (unread(after) && after.includes(key)) || (unread(before) && before.includes(key))
+    },
   },
   {
     hook: "post-edit-wikimem-lint",
