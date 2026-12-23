@@ -1,9 +1,9 @@
 ---
 trdd-id: A70YJLXN
 title: The janitor plugin must update as soon as a new version is detected under EITHER daemon
-column: testing
+column: blocked
 created: 2026-08-26T14:06:12+0200
-updated: 2026-11-16T08:22:12+0100
+updated: 2026-12-22T22:48:06+0100
 current-owner: janitor-main-session
 task-type: bugfix
 project-id: ai-maestro-janitor
@@ -15,10 +15,13 @@ npt: []
 eht: [R8DRK3DG]
 implementation-commits: [3903ca44, ab381b19]
 relevant-rules: []
-pre-block-column: 
+pre-block-column: testing
 unblock-when: []
 review-after: 2026-09-24
-blocked-by: []
+blocked-by: [ai-maestro:TRDD-S4CJ7CSY]
+blocker-probe: find "$HOME/.aimaestro/server-liveness.json" -mmin -10
+blocker-holds-if: not-match:server-liveness
+status: tasked
 ---
 
 # The two daemons update the plugin by DIFFERENT mechanisms, and only one is prompt
@@ -477,6 +480,8 @@ this, because each actor is behaving correctly by its own contract.
 2026-10-09 STAYS in testing (board drain, wave 3). Per the assessing worker, not re-checked by the main session: fix commits are ancestors of the v3.8.11 tag and the card's test files pass. Open box: a measured publish-to-installed latency under the server. The flag was raised 4 s after the v3.8.10 publish (2026-10-07 21:35:53), but the next server tick came 17 minutes later and failed; the v3.8.11 install was done by another actor. DETECT after the next release: ~/.claude/janitor-control/version-update-last-raised.ts newer than the release, and a server tick marked updated within 15 minutes. Why the 21:53:17 tick failed is not known. Assessment: reports/board/20261009_234031+0200-wave3-batchI.md.
 2026-10-10 03:48 STAY NOTE RE-CHECKED against rotated logs (board drain; reports/board/20261010_034608+0200-stay-notes-rotated-logs.md; worker-read unless marked). STILL UNSEEN, one new fact: janitor-control/version-update-last-raised.ts dates from 2026-10-07 21:35, before the v3.8.11 tag of 22:56:50 the same day, so the v3.8.11 release left no new raise stamp; the daemon logs say it yields version-update to the ai-maestro server on every start.
 - 2026-11-16 (main agent) box 2 datum on the publishing host, after TRDD-ADFIO49Q shipped in 3.9.6: release about 08:07, the 3.9.6 detector requested the update at 08:17:43 (a dispatcher-stub run started by the main agent, not a cron fire), the janitor daemon installed 3.9.6 at user scope at 08:18:04 (registry lastUpdated 07:18:04.795Z), 21 s after the request and about 11 minutes after the release. No manual claude plugin update was run. Box 2 is not ticked here: the trigger was a manual stub run and only one release was observed.
+- 2026-12-22 (main agent) measured on this host under the JANITOR daemon, GitHub publish time to the daemon's updated=True line: 3.9.6 11 min 2 s, 3.9.7 25 s, 3.9.8 2 min 48 s, 3.10.0 2 min 54 s, 3.11.0 3 min, 3.11.1 5 min 33 s. FAILED for 3.12.0 and 3.13.0: 262 attempts on 2026-12-19 and 2026-12-20 reported success while the version stayed 3.11.1, about 23 h, because a release pushed from a side branch left origin's default branch, and so the marketplace, on the old version. Fixed in 8f87444f7 (publish moves the default branch) and 898aca364 (publish checks that the marketplace lists the new version); the retry loop is TRDD-2L6723F2. 3.9.9, 3.13.1 and 3.13.2 have no updated=True line, so the daemon did not install them; who did is not established. No automatic update has been observed since the fix: the 3.13.3 release is the next chance.
+- 2026-12-22 column to blocked (main agent). The open box asks for the latency under the ai-maestro SERVER. ~/.aimaestro/server-liveness.json was last written on 2026-11-03, so no server owns the chore on this host and the janitor daemon does the updates. The box can only be measured once the server runs again; it also needs the per-run server record of TRDD-S4CJ7CSY in the ai-maestro project. No janitor code is left to write here.
 
 ## ⏵ STATE (earlier entries — the dated block above is authoritative)
 

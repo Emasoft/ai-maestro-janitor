@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-23T02:03:04+0100
+updated: 2026-12-23T05:10:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -37,6 +37,7 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 
 - 2026-11-14T04:14:05+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-22 fix in a5cd61715: when only timing tests fail, each file that holds one runs again alone, at most twice, limits unchanged, within 345 s of the start; any other failure still blocks. Limit of the fix: at 100 percent CPU cards.test.ts also failed when run alone (9 timing failures in the full run), so a release still needs a calmer host. publish.py was left unchanged because the ubs header_injection detector cannot finish on it, which blocks any commit that stages it.
+- 2026-12-23T05:10:54+0100: the release round on aee95f1ed failed twice. Try 1: tests/test_transcript_redact.py::test_bridge_that_exits_nonzero_silently_raises, a race in the error text (a bridge that dies early also breaks the writer's pipe, and either message could win; both refuse to send). Fixed by checking the exit status first. Try 2: all 19147 Python tests and the validator passed, then the spelling check of the CI preflight found four words missing from the project dictionary. That check needs about 20 s and now runs before a round starts.
 
 ## Notes
 
