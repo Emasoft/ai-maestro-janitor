@@ -639,7 +639,7 @@ def open_lock_files(pids: Sequence[int]) -> tuple[dict[int, list[str]], set[int]
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [exe("lsof"), "-b", "-w", "-n", "-P", "-Fn", "-p", ",".join(str(p) for p in pids)],
-            capture_output=True, text=True, timeout=_LSOF_TIMEOUT_S, check=False,
+            capture_output=True, text=True, errors="replace", timeout=_LSOF_TIMEOUT_S, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

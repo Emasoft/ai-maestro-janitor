@@ -259,7 +259,7 @@ def snapshot_processes(snapshot_path: str) -> list[ProcRow]:
             )
         if proc.returncode != 0:
             return []
-        with open(snapshot_path, encoding="utf-8") as fh:
+        with open(snapshot_path, encoding="utf-8", errors="replace") as fh:
             return parse_ps_snapshot(fh.read())
     except (OSError, subprocess.SubprocessError):
         return []
@@ -300,7 +300,7 @@ def _alive(pid: int) -> bool:
     try:
         proc = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [exe("ps"), "-p", str(pid), "-o", "stat="],
-            capture_output=True, text=True, timeout=5, check=False,
+            capture_output=True, text=True, errors="replace", timeout=5, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return True  # can't tell -> assume alive (conservative for kill-verification)

@@ -57,7 +57,7 @@ def _run(cmd: list[str], *, timeout: int = 10, cwd: str | None = None) -> str:
     env["GIT_OPTIONAL_LOCKS"] = "0"
     try:
         return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env
+            cmd, capture_output=True, text=True, errors="replace", timeout=timeout, cwd=cwd, env=env
         ).stdout.strip()
     except Exception:  # noqa: BLE001 -- a probe must never break the dashboard
         return ""

@@ -1752,8 +1752,10 @@ def diagnose_root(
 def _run(cmd: list[str], *, timeout: int = 10) -> str:
     """Run a read-only probe; never raise. Empty string on any failure/timeout."""
     try:
+        # WHY errors="replace": `ps` can cut a command line inside a multi-byte character. Strict decoding then raised, the
+        # except below turned that into "", and the scan saw no session at all while every one of them was running.
         return subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout
+            cmd, capture_output=True, text=True, errors="replace", timeout=timeout
         ).stdout
     except Exception:  # noqa: BLE001 -- a probe failure must never break the scan
         return ""

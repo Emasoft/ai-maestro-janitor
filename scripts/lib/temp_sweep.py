@@ -111,6 +111,9 @@ def snapshot_open_files(prefixes: Sequence[str], *, timeout_s: float = LSOF_TIME
             [exe("lsof"), "-n", "-u", str(os.getuid()), "-Fn"],
             capture_output=True,
             text=True,
+            # WHY surrogateescape, not replace: these are paths compared with paths from os.walk, which decodes the same way.
+            # A replaced character would make a held file look free, and the sweep would delete it.
+            errors="surrogateescape",
             timeout=timeout_s,
             check=False,
         )
@@ -167,6 +170,7 @@ def _command_tokens(wanted: Sequence[str], *, timeout_s: float) -> frozenset[str
             [exe("ps"), "-ww", "-E", "-u", str(os.getuid()), "-o", "command="],
             capture_output=True,
             text=True,
+            errors="surrogateescape",  # paths again: see snapshot_open_files
             timeout=timeout_s,
             check=False,
         )

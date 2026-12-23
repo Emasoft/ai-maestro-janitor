@@ -1329,6 +1329,8 @@ def run_subprocess(
             cwd=str(cwd) if cwd is not None else None,
             capture_output=capture,
             text=True,
+            # WHY: undecodable output raised UnicodeDecodeError through the "never propagate" promise above.
+            errors="replace",
             check=False,
             timeout=timeout * timeout_scale(),
             env=env,
