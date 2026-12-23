@@ -407,3 +407,75 @@ Shape: a secret-name assignment after other text on its line: a CLI long flag wi
 Hidden instead: the same assignment as the whole line (password=<value>), and a JSON pair with the name as its key.
 Card: TRDD-0UVFDPQP
 Test: KNOWN DEFECT TRDD-0UVFDPQP assignment-after-text-on-the-same-line: a secret-name assignment after other text on the same line is not hidden, as the whole line it is
+
+## assignment-value-followed-by-command
+
+Reason: (d) an open defect (janitor#383): the line pass reads the value to the end of the line, and an unquoted value holding a space is read as code.
+Shape: DB_PASSWORD=<value> psql -h db app.
+Hidden instead: DB_PASSWORD=<value> alone on its line.
+Card: TRDD-0UVFDPQP
+Test: KNOWN DEFECT TRDD-0UVFDPQP assignment-value-followed-by-command: a secret-name assignment that opens a line with a command after its value is not hidden, alone on the line it is
+
+## name-value-inside-quoted-text
+
+Reason: (d) an open defect (janitor#383): the line pass is anchored to the line start.
+Shape: echo "db: {user: app, password: <value>}" > cfg.yml.
+Hidden instead: password: <value> alone on its line.
+Card: TRDD-0UVFDPQP
+Test: KNOWN DEFECT TRDD-0UVFDPQP name-value-inside-quoted-text: a name and value inside quoted text after a command are not hidden, as a whole line they are
+
+## mysql-glued-password-flag
+
+Reason: (d) an open defect (janitor#383): no pass reads the short flags of known tools.
+Shape: mysql -p<value> -h db.
+Hidden instead: password=<value>.
+Card: TRDD-0UVFDPQP
+Test: KNOWN DEFECT TRDD-0UVFDPQP mysql-glued-password-flag: a password glued to the mysql -p flag is not hidden, after password= it is
+
+## url-query-secret-parameter
+
+Reason: (d) an open defect (janitor#383): no pass reads URL query parameters.
+Shape: https://host/x?<name>=<value>&page=2 after other words, for db_password, api_key, access_token and password.
+Hidden instead: <name>=<value> alone on its line.
+Card: TRDD-Q6LPJTPO
+Test: KNOWN DEFECT TRDD-Q6LPJTPO url-query-secret-parameter: a URL query parameter with a secret name is not hidden, the same name opening a line is
+
+## secret-header-and-session-cookie-values
+
+Reason: (d) an open defect (janitor#383): no pass reads a header inside quotes, and session is not a secret name.
+Shape: curl -H "X-Api-Key: <value>" and curl -H "Cookie: session=<value>".
+Hidden instead: X-Api-Key: <value> alone on its line.
+Card: TRDD-Q6LPJTPO
+Test: KNOWN DEFECT TRDD-Q6LPJTPO secret-header-and-session-cookie-values: a secret-named header or a session cookie inside a command is not hidden, the header as a whole line is
+
+## tool-password-flags-and-netrc
+
+Reason: (d) an open defect (janitor#383): no pass reads tool flags or netrc lines.
+Shape: sshpass -p '<value>', docker login -u me -p <value>, curl -u me:<value> and a netrc line ending in password <value>.
+Hidden instead: password=<value>.
+Card: TRDD-Q6LPJTPO
+Test: KNOWN DEFECT TRDD-Q6LPJTPO tool-password-flags-and-netrc: passwords after the flags of sshpass, docker login and curl, and on a netrc line, are not hidden
+
+## openssl-key-and-config-set
+
+Reason: (d) an open defect (janitor#383): neither form has = or : before the value.
+Shape: openssl enc -aes-256-cbc -k <value> and aws configure set aws_secret_access_key <value>.
+Hidden instead: aws_secret_access_key=<value>.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION openssl-key-and-config-set: a value after openssl -k or after aws configure set is not hidden, after the name and an equals sign it is
+
+## secret-name-without-separator
+
+Reason: (d) an open defect (janitor#383): isSecretName needs a separator before password or pass, and lists neither auth nor session.
+Shape: PGPASSWORD=<value>, SSHPASS=<value>, REDISCLI_AUTH=<value> and session=<value>, each alone on its line.
+Hidden instead: DB_PASSWORD=<value>.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION secret-name-without-separator: PGPASSWORD, SSHPASS, REDISCLI_AUTH and session are not read as secret names, DB_PASSWORD is
+
+## unlabeled-tokens-not-40
+
+Reason: (d) an open defect (janitor#383): no rule hides a token that has neither a known prefix nor a secret name.
+Shape: 32 or 64 lowercase hex characters, 44 characters of base64 or 36 lowercase letters and digits with no name, and X=<value> ./run.sh.
+Hidden instead: the same values after API_KEY=.
+Card: TRDD-9RCOIION
+Test: KNOWN DEFECT TRDD-9RCOIION unlabeled-tokens-not-40: an unlabeled token of 32 or 64 hex, 44 base64 or 36 letters and digits is not hidden, after a secret name it is

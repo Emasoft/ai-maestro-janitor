@@ -46,6 +46,25 @@ test('a row that could not be scanned keeps its shape, not its text', () => {
   expect(withheldRow({ door: 'response', message: { content: [] } }, false)).toBeUndefined()
 })
 
+test('a private key with no END line hides to the end and the call says how much (janitor#453)', async ($, on) => {
+  const open = `${j('-----BEGIN ', 'RSA PRIVATE KEY-----')}\nbody\nlater command output`
+  const read = (content: string) => ({ type: 'text' as const, file: { filePath: 'x', content, numLines: 1, startLine: 1, totalLines: 1 } })
+  let content = `before\n${open}`
+  on('ui.toast', () => ({ value: undefined }))
+  on('tool.call', () => ({ result: read(content), context: ['kept'] }))
+
+  const cut = await $.tool.call({ tool: 'Read', file_path: '/work/a.txt' })
+  expect(cut.result).toEqual(read(`before\n${mark('private-key')}`))
+  expect(cut.context?.length).toBe(2)
+  expect(cut.context?.[0]).toBe('kept')
+  expect(cut.context?.[1]).toContain(`hid ${open.length} characters`)
+  expect(cut.context?.[1]).toContain('no END line')
+
+  content = `${open}\n${j('-----END ', 'RSA PRIVATE KEY-----')}`
+  const closed = await $.tool.call({ tool: 'Read', file_path: '/work/a.txt' })
+  expect(closed.context).toEqual(['kept'])
+})
+
 test('secret files are readable by default', async ($, on) => {
   on('tool.call', () => ({ result: { type: 'text', file: { filePath: '.env', content: '', numLines: 0, startLine: 1, totalLines: 0 } } }))
   const out = await $.tool.call({ tool: 'Read', file_path: '/work/.env' })

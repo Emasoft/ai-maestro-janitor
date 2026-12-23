@@ -90,7 +90,7 @@ describe('home rewrite: Windows', () => {
     expect(h(raw`C:\Users\runner\Code\x`)).toEqual({ text: raw`%USERPROFILE%\Code\x`, hits: { 'home-path': 1 } })
   })
   test('a doubled backslash separator is kept as written', () => {
-    expect(h(raw`C:\\Users\\runner\\Code`).text).toBe(raw`%USERPROFILE%\\Code`)
+    expect(h(raw`C:\\Users\\username\\Code`).text).toBe(raw`%USERPROFILE%\\Code`)
   })
   test('C:/Users/name becomes %USERPROFILE%/ and never C:~', () => {
     const out = h('C:/Users/runner/x').text
@@ -127,10 +127,10 @@ describe('home rewrite: Windows', () => {
   test('a drive path keeps its rewrite and its Public exemption next to the boundary rule', () => {
     expect(h('C:/Users/Public/x').text).toBe('C:/Users/Public/x')
     expect(h('C:/Users/runner/x').text).toBe('%USERPROFILE%/x')
-    expect(h(raw`"C:\\Users\\runner"`).text).toBe(raw`"%USERPROFILE%"`)
+    expect(h(raw`"C:\\Users\\username"`).text).toBe(raw`"%USERPROFILE%"`)
   })
   test('a drive after a JSON-escaped backslash-n, -t or -r, and after file:///, is a real drive', () => {
-    expect(h(raw`a\nC:\\Users\\runner\\x`).text).toBe(raw`a\n%USERPROFILE%\\x`)
+    expect(h(raw`a\nC:\\Users\\username\\x`).text).toBe(raw`a\n%USERPROFILE%\\x`)
     expect(h(raw`a\tC:/Users/runner/x`).text).toBe(raw`a\t%USERPROFILE%/x`)
     expect(h('file:///C:/Users/runner/x').text).toBe('file:///%USERPROFILE%/x')
   })
@@ -148,14 +148,14 @@ describe('home rewrite: Windows', () => {
     expect(h(raw`\\?\C:\Users\runner\x`).text).toBe(raw`\\?\%USERPROFILE%\x`)
   })
   test('a long-path prefix in JSON text is a real drive: every backslash doubled, or a forward slash after the name', () => {
-    expect(h(raw`p: "\\\\?\\C:\\Users\\runner\\x"`).text).toBe(raw`p: "\\\\?\\%USERPROFILE%\\x"`)
+    expect(h(raw`p: "\\\\?\\C:\\Users\\username\\x"`).text).toBe(raw`p: "\\\\?\\%USERPROFILE%\\x"`)
     expect(h(raw`\\\\?\\c:/Users/runner/x`).text).toBe(raw`\\\\?\\%USERPROFILE%/x`)
   })
   test('a Windows home JSON-escaped twice or more is a home: a backslash run of any length separates it, and the long-path prefix is escaped the same way', () => {
-    expect(h(raw`C:\\\\Users\\\\runner\\\\x`).text).toBe(raw`%USERPROFILE%\\\\x`)
-    expect(h(raw`\\\\\\\\?\\\\C:\\\\Users\\\\runner\\\\x`).text).toBe(raw`\\\\\\\\?\\\\%USERPROFILE%\\\\x`)
+    expect(h(raw`C:\\\\Users\\\\username\\\\x`).text).toBe(raw`%USERPROFILE%\\\\x`)
+    expect(h(raw`\\\\\\\\?\\\\C:\\\\Users\\\\username\\\\x`).text).toBe(raw`\\\\\\\\?\\\\%USERPROFILE%\\\\x`)
     expect(h(raw`C:\\\\Users\\\\app\\\\x`).text).toBe(raw`%USERPROFILE%\\\\x`)
-    expect(h(raw`x\\\\Users\\\\runner\\\\y`).text).toBe(raw`x\\\\Users\\\\runner\\\\y`)
+    expect(h(raw`x\\\\Users\\\\username\\\\y`).text).toBe(raw`x\\\\Users\\\\username\\\\y`)
     expect(h(['C:', 'Users', 'runner', 'x'].join(BS.repeat(8))).text).toBe('%USERPROFILE%' + BS.repeat(8) + 'x')
   })
   test('a PATH entry whose slash follows a name is not a drive', () => {
@@ -172,7 +172,7 @@ describe('home rewrite: Windows', () => {
     expect(h(raw`C:\Users/runner\x`).text).toBe(raw`%USERPROFILE%\x`)
     expect(h(raw`C:/Users\runner/x`).text).toBe('%USERPROFILE%/x')
     expect(h(raw`C:\\Users\runner\x`).text).toBe(raw`%USERPROFILE%\x`)
-    expect(h(raw`C:\Users\\runner\x`).text).toBe(raw`%USERPROFILE%\x`)
+    expect(h(raw`C:\Users\\username\x`).text).toBe(raw`%USERPROFILE%\x`)
   })
   test('a spaced name followed by a separator in a mixed style is one name', () => {
     // Built from pieces (made-up name, see the note above the helpers): no generic name holds a space.
@@ -277,9 +277,11 @@ describe('home rewrite: counts and idempotence', () => {
     for (const s of ['~/Code/x', raw`%USERPROFILE%\Code\x`]) expect(h(s)).toEqual({ text: s, hits: {} })
   })
   test('running twice gives the text of running once and counts 0 hits the second time (a slug already holding USER is skipped)', () => {
-    const text = raw`a\n/Users/runner/x C:\\Users\\runner\\y C:/Users/runner/z C:\Users/runner\w C:\UsErS\runner${AT}corp\v /mnt/c/Users/runner /home/runner /srv/u/runner/q /x/-Users-runner-p /x/-home-runner-p -Users-USER-p`
+    // WHY two example names: this repo's privacy scan accepts `runner` in a plain path and not `username`; the plugin validator is the reverse for a path with doubled backslashes.
+    const text = raw`a\n/Users/runner/x C:\\Users\\username\\y C:/Users/runner/z C:\Users/runner\w C:\UsErS\runner${AT}corp\v /mnt/c/Users/runner /home/runner /srv/u/runner/q /x/-Users-runner-p /x/-home-runner-p -Users-USER-p`
     const once = h(text, ['/srv/u/runner'])
     expect(once.text).not.toContain('runner')
+    expect(once.text).not.toContain('username')
     expect(once.hits).toEqual({ 'home-path': 10 })
     expect(h(once.text, ['/srv/u/runner'])).toEqual({ text: once.text, hits: {} })
   })

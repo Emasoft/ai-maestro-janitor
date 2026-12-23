@@ -405,7 +405,8 @@ describe('known defects: secrets the shield misses by a bug with its own card', 
   })
 
   test('KNOWN MISS gitlab-session-cookie-double-url-encoded: a session cookie value after a double-URL-encoded equals sign is not hidden, after a single-encoded one it is', () => {
-    const value = fake('2b3c4d5e6f708192a3b4c5d6e7f80192')
+    // WHY split: the scan of this source file joins an unbroken 32-hex value to the cookie name on another line, and such a hit has no line number, so it blocks every commit of the file.
+    const value = fake(j('2b3c4d5e6f708192', 'a3b4c5d6e7f80192'))
     expect(value.length).toBe(32)
     expect(shown(`q=_gitlab_session%253D${value}`, value)).toBe(true)
     check('single-encoded hidden', hiddenAs(`q=_gitlab_session%3D${value}`, value, 'gitlab-session-cookie'))
@@ -441,5 +442,75 @@ describe('known defects: secrets the shield misses by a bug with its own card', 
       ['inside a JSON string', fake('Ls9Ke5WhTn2Zc7FvMa'), v => JSON.stringify({ text: `sudo API_KEY=${v} node app.js` })],
     ]
     for (const [label, value, frame] of shapes) check(`${label} stays visible`, shown(frame(value), value))
+  })
+})
+
+describe('known defects: command-line, URL and unlabeled shapes of janitor#383', () => {
+  test('KNOWN DEFECT TRDD-0UVFDPQP assignment-value-followed-by-command: a secret-name assignment that opens a line with a command after its value is not hidden, alone on the line it is', () => {
+    const value = fake(j('Qp7Lm2', 'Xv9Rk4Tz8Wb3Nc'))
+    check('followed by a command: visible', shown(`DB_PASSWORD=${value} psql -h db app`, value))
+    check('alone: hidden', hidden(`DB_PASSWORD=${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-0UVFDPQP name-value-inside-quoted-text: a name and value inside quoted text after a command are not hidden, as a whole line they are', () => {
+    const value = fake(j('Hd3Nf8', 'Qs5Wk1Lp6Yt9Mb'))
+    check('inside quoted text: visible', shown(`echo "db: {user: app, password: ${value}}" > cfg.yml`, value))
+    check('whole line: hidden', hidden(`password: ${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-0UVFDPQP mysql-glued-password-flag: a password glued to the mysql -p flag is not hidden, after password= it is', () => {
+    const value = fake(j('Vr6Tc1', 'Jm9Xa4Ke7Pn2Sd'))
+    check('glued to the flag: visible', shown(`mysql -p${value} -h db`, value))
+    check('after password=: hidden', hidden(`password=${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-Q6LPJTPO url-query-secret-parameter: a URL query parameter with a secret name is not hidden, the same name opening a line is', () => {
+    const value = fake(j('Zk2Wm5', 'Bt8Fq3Hy7Lc1Gr'))
+    for (const name of ['db_password', 'api_key', 'access_token', 'password']) {
+      check(`${name} in a query: visible`, shown(`curl https://api.example.test/x?${name}=${value}&page=2`, value))
+      check(`${name} opening a line: hidden`, hidden(`${name}=${value}`, value))
+    }
+  })
+
+  test('KNOWN DEFECT TRDD-Q6LPJTPO secret-header-and-session-cookie-values: a secret-named header or a session cookie inside a command is not hidden, the header as a whole line is', () => {
+    const value = fake(j('Ne4Xs7', 'Pd2Cv9Jt5Wh8Qa'))
+    check('header: visible', shown(`curl -H "X-Api-Key: ${value}" https://api.example.test`, value))
+    check('cookie: visible', shown(`curl -H "Cookie: session=${value}" https://api.example.test`, value))
+    check('header as a whole line: hidden', hidden(`X-Api-Key: ${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-Q6LPJTPO tool-password-flags-and-netrc: passwords after the flags of sshpass, docker login and curl, and on a netrc line, are not hidden', () => {
+    const value = fake(j('Lb8Gy3', 'Mf6Ru1Dk4Zs9Ev'))
+    const frames = [`sshpass -p '${value}' ssh host`, `docker login -u me -p ${value}`, `curl -u me:${value} https://api.example.test`, `machine h login me password ${value}`]
+    for (const frame of frames) check(`visible in ${frame.slice(0, 10)}`, shown(frame, value))
+    check('after password=: hidden', hidden(`password=${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION openssl-key-and-config-set: a value after openssl -k or after aws configure set is not hidden, after the name and an equals sign it is', () => {
+    const value = fake(j('Ct5Ka9', 'Wn2Ep7Sv4Jx6Ro'))
+    check('openssl: visible', shown(`openssl enc -aes-256-cbc -k ${value} -in a -out b`, value))
+    check('config set: visible', shown(`aws configure set aws_secret_access_key ${value}`, value))
+    check('after the name and =: hidden', hidden(`aws_secret_access_key=${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION secret-name-without-separator: PGPASSWORD, SSHPASS, REDISCLI_AUTH and session are not read as secret names, DB_PASSWORD is', () => {
+    const value = fake(j('Ym1Qd6', 'Hz8Bf3Tn5Ug2Lw'))
+    for (const name of [j('PG', 'PASSWORD'), 'SSHPASS', 'REDISCLI_AUTH', 'session']) check(`${name}: visible`, shown(`${name}=${value}`, value))
+    check('DB_PASSWORD: hidden', hidden(`DB_PASSWORD=${value}`, value))
+  })
+
+  test('KNOWN DEFECT TRDD-9RCOIION unlabeled-tokens-not-40: an unlabeled token of 32 or 64 hex, 44 base64 or 36 letters and digits is not hidden, after a secret name it is', () => {
+    const values = [
+      fake(j('9f3c1a7e5b2d8046', 'c4e9a1f7b3d5082e')),
+      fake(j('6a2e9c4f1b8d3075e2c9a4f6b1d8037a', '5c1e8b4d9f2a6073c8e1b5d0f4a92c6e')),
+      fake(j('Rk7+Qm2/Xv9Tz4Wb1Nc6Lp', '3Yd8Hf5Sg0Ja2Ke7Ub4Mo=')),
+      fake(j('q7w2e9r4t1y6u3i8o5', 'p0a2s9d4f1g6h3j8k5')),
+    ]
+    expect(values.map(value => value.length).join(',')).toBe('32,64,44,36')
+    for (const value of values) {
+      check(`${value.length} characters bare: visible`, shown(`see ${value} here`, value))
+      check(`${value.length} characters after API_KEY=: hidden`, hidden(`API_KEY=${value}`, value))
+    }
+    check('inline under a neutral name: visible', shown(`X=${values[3]} ./run.sh`, values[3]!))
   })
 })

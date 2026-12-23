@@ -1,6 +1,6 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { addHits, countOf, isSecretFile, label, MARK_BODY, redactDeep, redactText, type Hits } from './patterns'
+import { addHits, countOf, isSecretFile, label, MARK_BODY, openKeyChars, redactDeep, redactText, type Hits } from './patterns'
 import { shieldRow, withheldRow } from './rows'
 
 // This session's tally; a reload starts it over, the all-time totals are in $.store.
@@ -134,7 +134,16 @@ export const register: Register = (on, options) => {
     } catch {
       // The tally is a nicety.
     }
-    return ran.context === undefined ? { result: value as typeof ran.result } : { result: value as typeof ran.result, context: ran.context }
+    // WHY (janitor#453): a private-key BEGIN line with no END line hides everything to the end of the text, later commands' output included, so say how much
+    // is gone. It goes into `context`: the marker and the hidden span stay as they are.
+    let context = ran.context
+    try {
+      const gone = (hits['private-key'] ?? 0) > 0 ? openKeyChars(ran.result) : 0
+      if (gone > 0) context = [...(context ?? []), `secret-shield hid ${gone} characters of this result: a private-key BEGIN line has no END line, so the rest of that text is hidden with it.`]
+    } catch {
+      // The note is a nicety; a throw here would make .catch withhold the whole result.
+    }
+    return context === undefined ? { result: value as typeof ran.result } : { result: value as typeof ran.result, context }
   }).catch(($, e, next) => ({
     // WHY (TRDD-D3R3DVFV): a hook with no .catch that throws or overruns is skipped. Before next that lets a
     // blocked secret file be read; after next it lets the unredacted result through. This answer never calls
