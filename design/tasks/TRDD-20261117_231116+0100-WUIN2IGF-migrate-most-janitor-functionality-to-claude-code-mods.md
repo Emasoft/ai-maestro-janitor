@@ -4,7 +4,7 @@ title: Migrate most janitor functionality to Claude Code mods
 column: dev
 status: tasked
 created: 2026-11-17T23:11:16+0100
-updated: 2026-12-23T18:12:46+0100
+updated: 2026-12-23T22:26:20+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -61,3 +61,13 @@ Order: tool calls first, because they are 96 percent of the process starts.
 Correction, same day: the count of 164,000 is an estimate. It multiplies the tool calls, prompts and turn ends found in the transcripts by the hooks of release 3.13.3, as if every session ran that release, and leaves out session and subagent hooks. The 21 hook entries are backed by 27 Python scripts, because one entry runs seven guards.
 Open point: the 79 heartbeat detectors stay Python scripts that the daemon starts. Each one is to be checked: what looks only at the session or at a few project files can move into the mod, what scans the machine, the network or a whole project stays with the daemon.
 State 2026-12-23 18:15: all three hook groups are built and committed on feat/mods-migration, none is wired in. Next: (1) a fresh builder closes the open guard points (TRDD-A42NUWKO), (2) the daemon parts of TRDD-B5EPNXD9 and TRDD-HYHUEHDK in Python, (3) wire the three groups into hooks/janitor-mods.ts, remove the hooks.json entries, the Python hooks and their tests, (4) the heartbeat (TRDD-OM29HYP7), (5) the skills (TRDD-V69O716G).
+
+## Wiring decisions 2026-12-23
+
+1. All three groups go into hooks/janitor-mods.ts in one step, and all 21 entries of the hooks key of hooks.json go in the same commit. Both together would judge each call twice.
+2. Order inside an event: nudge, harness-command, then the group that owns the event. The prompt handler of the turns group stands outside contained() and has its own catch: after a throw a private text must not reach Claude.
+3. YAML files (guards report, decision 1): when the small reader cannot follow a file, the edit is allowed if every top-level line of a guarded setting is the same in the old and the new text; else it is refused with the reason. This ends the refusal of sound files (8 of 11 forms). It can be weaker than Python only for a file that no YAML parser reads. Accepted, because pnpm and yarn refuse such a file too.
+4. Turn-end commit: the mod writes the request of scripts/lib/commit_requests.py and falls back to the Python worker as designed on TRDD-HYHUEHDK.
+5. Silent loss of the guards: a Claude Code build older than 2.1.353, mods switched off, or an organisation that blocks classic events would leave a session without any guard and without a word. The mod writes one stamp per session, .janitor/state/mod-alive/<session id>, at session start and again at a prompt. The heartbeat (dispatch.py) prints one line when its own session has no stamp, with the minimum version and the three causes. This is the only new Python.
+6. The Python hooks and their tests are deleted in a second commit, after the wired mod has passed its tests and a live check, so that one revert brings them back.
+7. _OAUTH_RECOVERY_GRACE_S becomes 0 with the first commit.
