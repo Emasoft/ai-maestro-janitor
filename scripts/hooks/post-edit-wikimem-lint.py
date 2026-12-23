@@ -15,9 +15,9 @@ programmatically via the memgrep"*). The enforcement everyone believed existed d
      `link-downward-cross-scope` and the bidirectional LINK LAW — live ONLY in `lint`
      ("deterministic, FP-free note-integrity check (footnotes, the bidirectional link law,
      required fields)"). Running validate after an edit proves almost nothing.
-  3. WORSE, measured 2026-08-06: `memgrep validate <path-that-does-not-exist>` prints `NONE` and
-     exits 0. A `NONE` from validate is not evidence the file is clean — it is not even evidence
-     the file was READ. Any workflow that gates on validate alone is gating on nothing.
+  3. `memgrep validate` checks the search index, not the page: `NONE` means no index is built
+     there, so it is not evidence the file is clean or was even READ. Any workflow that gates on
+     validate alone is gating on nothing. (A missing path now prints `MISSING` and exits 1.)
   4. No hook ran lint. The only PostToolUse hook on memory writes
      (`post-edit-memory-correction.py`) nags about the correction protocol and never lints.
 
@@ -160,8 +160,8 @@ def main() -> int:
         f"[wikimem-lint] `{path}` has {len(errors)} ERROR-level finding(s) — the page is "
         f"recall-INVISIBLE or ambiguous to memgrep until fixed. Fix them NOW, in this turn, "
         f"while you still have the context:\n  " + "\n  ".join(shown) + more +
-        "\n  NOTE: `memgrep validate` does NOT catch these (it reports NONE even for a path that "
-        "does not exist) — only `memgrep lint` does.",
+        "\n  NOTE: `memgrep validate` does NOT catch these (it checks the search index, not the "
+        "page rules) — only `memgrep lint` does.",
         file=sys.stderr,
     )
     return 0

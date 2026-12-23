@@ -11735,6 +11735,7 @@ body of b
         let dir = std::env::temp_dir().join(format!("memgrep_orphannote_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        crate::test_tmp::remove_after_test(&dir);
         let page = "\
 ---
 name: p
