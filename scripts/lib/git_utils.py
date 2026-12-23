@@ -129,6 +129,7 @@ def _lock_is_held(lock_path: Path) -> Optional[bool]:
             [exe("lsof"), "-a", "--", str(lock_path)],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             # 15s, not 5s: on a saturated host (measured 2026-08-15 — a full 16-way
             # xdist run pushed a ~0.7s idle lsof past 5s) the shorter timeout turned
@@ -386,6 +387,9 @@ def _gather_ps_snapshot() -> Optional[str]:
             [exe("ps"), "-eo", "pid,ppid,etime,command"],
             capture_output=True,
             text=True,
+            # WHY: `ps` printed a byte that is not UTF-8 on 2026-12-23 and the decode error went past the except below
+            # (it is a ValueError). Only the executable name and the pids are read, so a replaced character changes nothing.
+            errors="replace",
             check=False,
             # Scaled at the seam like every other probe in this module — a
             # truncated process snapshot is another way to reach a wrong verdict
@@ -462,6 +466,7 @@ def _pid_cwd(pid: int) -> Optional[Path]:
             [exe("lsof"), "-a", "-p", str(pid), "-d", "cwd", "-Fn"],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             # 15s base and scaled at the seam, matching the sibling lsof above.
             # This call site was left at a bare 5s when that one was widened on
@@ -540,6 +545,7 @@ def _pid_is_zombie(pid: int) -> bool:
             [exe("ps"), "-o", "state=", "-p", str(pid)],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             # Scaled at the same seam. This probe fails closed in the OPPOSITE
             # direction (a timeout answers "not provably a corpse", which BLOCKS a

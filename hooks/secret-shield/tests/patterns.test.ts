@@ -1935,7 +1935,7 @@ describe('token rule order', () => {
   })
   // The old pattern, kept here as the reference the new header must agree with on every text.
   const OLD_PRIVATE_KEY = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?)-----[\s\S]*?(?:-----END \1-----|$)/g
-  test('the new pattern and the old one give the same matches (index, whole match, group 1) on random texts', () => {
+  test('the new pattern and the old one give the same matches (index, whole match, group 1) on random texts', { timeoutMs: 30000 }, () => {
     // The edge pieces: a doubled space, a glued letter, a BEGIN with a leading space, and the markers themselves.
     const pieces = ['A', ' ', '-', 'PRIVATE KEY', ' BLOCK', '\n', '  ', 'X', j('-----BEGIN '), j('-----BEGIN  '), j('-----END '), j('-----')]
     // A fixed seed keeps the texts the same on every run; the high bits are used because the low bits of this generator cycle.
@@ -2419,7 +2419,7 @@ describe('jwt rule runs in linear time with the same matches (TRDD-A7RII4DN)', (
     expect(handCases.length - hit).toBeGreaterThanOrEqual(5)
   })
 
-  test('400 seeded random strings give the old rule\'s spans, output and hit count', () => {
+  test('400 seeded random strings give the old rule\'s spans, output and hit count', { timeoutMs: 30000 }, () => {
     let seed = 20261114
     const next = (): number => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 2 ** 32)
     const pieces = ['eyJ', 'eyJ-', 'eyJ_', 'a', 'Z', '0', '-', '_', '.', ' ', 'eyJabcdefghij', 'eyJabcdefghi', 'eyJabcdefghijk', '.eyJ', 'x', 'abcdefghij', 'abcdefghi', '.eyJabcdefghij.', 'eyJ-abcdefghij', 'x-eyJabcdefghijklm', '_eyJabcdefghijklm']
@@ -2629,7 +2629,7 @@ describe('jwt tokens with shorter segments or a non-eyJ payload segment are hidd
     })
   }
 
-  test('600 seeded strings: jwtWide takes the plain widened shape\'s spans', () => {
+  test('600 seeded strings: jwtWide takes the plain widened shape\'s spans', { timeoutMs: 30000 }, () => {
     let withMatch = 0
     for (const text of seeded) {
       const expected = spans(candidate, text)
@@ -2640,7 +2640,7 @@ describe('jwt tokens with shorter segments or a non-eyJ payload segment are hidd
     expect(withMatch).toBeGreaterThanOrEqual(100)
   })
 
-  test('600 seeded strings: the characters redact() hides include the ones the current rule alone hides', () => {
+  test('600 seeded strings: the characters redact() hides include the ones the current rule alone hides', { timeoutMs: 30000 }, () => {
     let withCurrent = 0
     let widened = 0
     for (const text of seeded) {

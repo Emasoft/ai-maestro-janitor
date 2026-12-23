@@ -4,7 +4,7 @@ title: The secret-shield timing-ratio assert at patterns.test.ts 661 fails under
 column: todo
 status: tasked
 created: 2026-11-14T04:14:05+0100
-updated: 2026-12-22T19:31:22+0100
+updated: 2026-12-23T05:10:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -37,6 +37,7 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 
 - 2026-11-14T04:14:05+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-12-22 fix in a5cd61715: when only timing tests fail, each file that holds one runs again alone, at most twice, limits unchanged, within 345 s of the start; any other failure still blocks. Limit of the fix: at 100 percent CPU cards.test.ts also failed when run alone (9 timing failures in the full run), so a release still needs a calmer host. publish.py was left unchanged because the ubs header_injection detector cannot finish on it, which blocks any commit that stages it.
+- 2026-12-23T05:10:54+0100: the release round on aee95f1ed failed twice. Try 1: tests/test_transcript_redact.py::test_bridge_that_exits_nonzero_silently_raises, a race in the error text (a bridge that dies early also breaks the writer's pipe, and either message could win; both refuse to send). Fixed by checking the exit status first. Try 2: all 19147 Python tests and the validator passed, then the spelling check of the CI preflight found four words missing from the project dictionary. That check needs about 20 s and now runs before a round starts.
 
 ## Notes
 
@@ -62,3 +63,4 @@ Make the assert load-robust (for example a median of N runs, or an absolute ceil
 2026-12-19 CURRENT NEXT STEP (replaces the earlier ones): run publish. The growth tests are not changed and failed before under load (run 12 four, isolated run one); if they fail again, do not raise their limit, add a separate gate step that runs the timing and growth tests after the rest, one file at a time.
 2026-12-19 publish run 13: shield step 1375 pass 0 fail, Python tests 18821 passed, blocked at the CI-parity preflight by one spell-check word (the id QKPDLJCD), now in cspell-project-words.txt.
 2026-12-19 corrections on the limit change: any slowdown under 1000 ms now passes, not only a linear one; the card regex stand-in ran in 1 ms; the slower runtime and host load are likely causes, not established. Pending: re-time the per-match rebuild stand-in and run 100 ms copies of cards and email on a quiet host (every CPU sample during the run at 70 percent busy or less); if the rebuild runs under 1000 ms or the copies pass, restore 100 ms or use a bound shown to catch the rebuild.
+2026-12-23 state of the load failures (release 3.13.3 is still not published). Tries of run 16: try 1 ended when CPV reached its own 1800 s limit (exit 124), which cannot be raised and can happen again on a full host; try 2 on the fleet-status check; try 3 on the 3-day alert test, whose worker died, and on the floor test. Test changes: ba9949dca, 10b4e8fee, fe1db5d27. Causes marked as inferred, not observed: the message of 10b4e8fee says ps gave no answer within its 10 s limit six times in a row, but the log shows only that the scan missed the fake session; the alert test needing about 400 s for its old 4320 evaluations is computed from one run of 432 in 39.7 s. The fleet-status check can now be SKIPPED, only when all scans miss and ps or lsof then takes half of its limit or more; both branches were run with stand-ins on 2026-12-23 (slow probe: skipped, fast probe: failed). Run 17 was stopped by the main agent during linting: the nudge tests on this branch still had the 5 s limit of the kit and one took 5.46 s at full load. Commit 3ee9ed5a6, whose message was written by the jev-auto-allow plugin, holds the fix: the same nudge code and 30 s test limits as 9f8a7a984 (TRDD-F6LC853D).

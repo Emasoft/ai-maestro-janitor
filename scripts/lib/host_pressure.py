@@ -201,7 +201,7 @@ def read_runnable_count() -> Optional[int]:
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [exe("ps"), "-axo", "state="],
-            capture_output=True, text=True, timeout=10, check=False,
+            capture_output=True, text=True, errors="replace", timeout=10, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None

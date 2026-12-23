@@ -233,7 +233,7 @@ class Machine:
         return (self.locks, set(pids)) if self.lsof_ok else None
 
     def run(self, p: pr.Plan, mode: str = "on") -> pr.Outcome:
-        return pr.execute(p, mode=mode, snapshot=self.snapshot, open_locks=self.open_locks, send_signal=lambda pid, sig: self.signals.append((pid, sig)), sleep=self.sleeps.append, log=self.log.append)
+        return pr.carry_out(p, mode=mode, snapshot=self.snapshot, open_locks=self.open_locks, send_signal=lambda pid, sig: self.signals.append((pid, sig)), sleep=self.sleeps.append, log=self.log.append)
 
 
 ORPHAN = [line(41, 1, UV_DETECTOR, age=700), line(42, 41, PY_DETECTOR, age=699)]
@@ -311,7 +311,7 @@ def test_no_signal_when_open_files_cannot_be_read() -> None:
 def test_no_signal_when_lsof_did_not_answer_for_a_member() -> None:
     m = Machine(rows(*BASE, *ORPHAN))
     pids_seen: set[int] = {41}
-    out = pr.execute(plan(*ORPHAN), mode="on", snapshot=m.snapshot, open_locks=lambda pids: ({}, pids_seen), send_signal=lambda pid, sig: m.signals.append((pid, sig)), sleep=m.sleeps.append, log=m.log.append)
+    out = pr.carry_out(plan(*ORPHAN), mode="on", snapshot=m.snapshot, open_locks=lambda pids: ({}, pids_seen), send_signal=lambda pid, sig: m.signals.append((pid, sig)), sleep=m.sleeps.append, log=m.log.append)
     assert m.signals == [] and out.skipped == 1 and "open files unknown" in m.log[0]
 
 

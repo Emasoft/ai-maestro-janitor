@@ -4649,3 +4649,8 @@ autocommitters
 notaversion
 nnpipe
 reminzer
+getrusage
+herdr
+nexts
+passin
+mmin

@@ -282,7 +282,7 @@ def live_cmdline(pid: int) -> str:
     try:
         proc = subprocess.run(  # noqa: S603 - explicit args, no shell
             [exe("ps"), "-p", str(pid), "-o", "args="],
-            capture_output=True, text=True, check=False, timeout=5,
+            capture_output=True, text=True, errors="replace", check=False, timeout=5,
         )
     except (OSError, subprocess.SubprocessError):
         return ""

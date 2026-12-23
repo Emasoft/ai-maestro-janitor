@@ -1684,7 +1684,7 @@ def claude_running() -> bool:
     # 2026-10-05, TRDD-JOXQQL4J). The timeout itself stays because an unbounded `ps` hung the
     # tick for 100+ s (TRDD-G9Z8PXCM R1).
     try:
-        proc = subprocess.run([exe("ps"), "-eo", "args="], capture_output=True, text=True, timeout=_PS_TIMEOUT_S)
+        proc = subprocess.run([exe("ps"), "-eo", "args="], capture_output=True, text=True, errors="replace", timeout=_PS_TIMEOUT_S)
     except subprocess.TimeoutExpired:
         print(f"rotator: ps -eo args= timed out after {_PS_TIMEOUT_S}s - assuming Claude is running", file=sys.stderr)
         return True

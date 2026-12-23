@@ -1028,7 +1028,7 @@ def snapshot_claude_env() -> dict[int, tuple[bool, Optional[int]]]:
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [exe("ps"), "eww", "-axo", "pid=,command="],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, errors="replace", timeout=30, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return envs
@@ -1118,7 +1118,7 @@ def read_claude_env_once(pid: int) -> tuple[bool, Optional[int]]:
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [exe("ps"), "eww", "-o", "command=", "-p", str(pid)],
-            capture_output=True, text=True, timeout=5, check=False,
+            capture_output=True, text=True, errors="replace", timeout=5, check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return False, None
@@ -1365,7 +1365,7 @@ def read_owner_comm(pid: int) -> Optional[str]:
     try:
         out = subprocess.run(  # noqa: S603 - fixed argv, no shell
             [exe("ps"), "-p", str(pid), "-o", "comm="],
-            capture_output=True, text=True, timeout=5, check=False,
+            capture_output=True, text=True, errors="replace", timeout=5, check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:
         raise OwnerProbeError(f"ps probe for pid {pid} failed: {exc}") from exc
@@ -1890,7 +1890,7 @@ def snapshot_processes(snapshot_path: str) -> list[ProcRow]:
             )
         if proc.returncode != 0:
             return []
-        with open(snapshot_path, encoding="utf-8") as fh:
+        with open(snapshot_path, encoding="utf-8", errors="replace") as fh:
             return parse_ps_snapshot(fh.read())
     except (OSError, subprocess.SubprocessError):
         return []
@@ -1912,7 +1912,7 @@ def snapshot_ancestry(snapshot_path: str) -> dict[int, tuple[int, str]]:
             )
         if proc.returncode != 0:
             return {}
-        with open(snapshot_path, encoding="utf-8") as fh:
+        with open(snapshot_path, encoding="utf-8", errors="replace") as fh:
             return parse_ps_table(fh.read())
     except (OSError, subprocess.SubprocessError):
         return {}

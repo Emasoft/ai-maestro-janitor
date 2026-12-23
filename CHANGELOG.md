@@ -2,6 +2,74 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.13.3] — 2026-12-23
+
+### Bug Fixes
+
+- Name the failing mod in janitor-mods throw reports (1b60425)
+- **mods:** Keep the reload marker owed until the new copy proves it runs (TRDD-O6ZCSAK6) (47563d4)
+- **continuity:** Recheck a usage limit every minute and never leave an idle session un-nudged for over 10 min (TRDD-F6LC853D) (e504eaa)
+- **secret-shield:** Rerun timing-only failing files alone before failing (a5cd617)
+- **release:** Give failed timing tests a second run on CPU time (TRDD-Z41A13XV) (853029b)
+- **nudge:** Nudge an idle session 20 s after it stops, also when the board looks unchanged (TRDD-F6LC853D) (4aa8f41)
+- **nudge:** Count the length of the turn as work, not the time since the last nudge (TRDD-F6LC853D) (7b97fd7)
+- A process name that is not valid UTF-8 no longer blinds or crashes the janitor (TRDD-712RJSZ7) (aee95f1)
+- **redact:** Report a dead bridge by its exit status, not by its broken pipe (TRDD-Z41A13XV) (27600ad)
+
+### Documentation
+
+- Record the harness-command route proposal and the v0.4.0 status (TRDD-O6ZCSAK6, TRDD-RYFF7ZZR) (cd6e410)
+- Complete two released fixes and record what the other two wait for (TRDD-U10M95PQ, TRDD-QKPDLJCD) (f326792)
+- Correct the issue 17 ruling note after reading the library thread (TRDD-RYFF7ZZR) (f27cd5b)
+- Route skill reload through the janitor harness-command tool (c678b02)
+- Record the relayed library rulings on issues 7, 16, 17 and 19 (TRDD-RYFF7ZZR) (afc235e)
+- List the unanswered conditions on the relayed library rulings (TRDD-RYFF7ZZR) (a63e23d)
+- Add TRDD-55NZ3T47 for hung ticket sessions piling up, and record the library answers (TRDD-RYFF7ZZR) (f860a92)
+- Record the v0.5.0-rc1 pre-release and its test (TRDD-RYFF7ZZR) (44ea587)
+- Record that v0.5.0-rc2 replaces rc1 as the test target (TRDD-RYFF7ZZR) (a5e9b55)
+- Correct the hung-session finding after one session resumed (TRDD-55NZ3T47) (311c3dd)
+- Record the second resumed session and the proposed launcher fix (TRDD-55NZ3T47) (ed736e2)
+- Record rc2 release-note facts and the gap in the launcher fix (TRDD-RYFF7ZZR, TRDD-55NZ3T47) (6401275)
+- Record the known rc2 defects that rule out adopting it (TRDD-RYFF7ZZR) (d60285f)
+- Record stage A of the shared mods entry and what blocks wiring (TRDD-O6ZCSAK6) (aa32e83)
+- Record the wiring of the shared entry and the open live proof (TRDD-O6ZCSAK6) (608ecfb)
+- Record the narrowed rc2 test and the rc3 shapes (TRDD-RYFF7ZZR) (0eed042)
+- Record the rc2 verdict, two blockers in the half-masked rule (TRDD-RYFF7ZZR) (3f60e02)
+- Add TRDD-NT83M6Y0, a glued provider key stays visible as an unquoted JSON value (9b6bba7)
+- Record why the shared mods entry ships before its live reload proof (TRDD-O6ZCSAK6) (94e96e3)
+- Correct the fallback claim, move the card to testing, record the library fixes (TRDD-O6ZCSAK6, TRDD-RYFF7ZZR) (a318e6e)
+- Record that frozen sessions wait on a request of the previous account (TRDD-F6LC853D) (52643cc)
+- Record the freeze proof, the Herdr plan, the timing fix and the rc3 answer (TRDD-F6LC853D, TRDD-Z41A13XV, TRDD-NT83M6Y0, TRDD-RYFF7ZZR) (b4ec773)
+- **guard:** Describe the baseline that is applied, and show the guard as on (TRDD-VJUIIOQ3, TRDD-2K9S62D5) (509a6d4)
+- Close TRDD-VJUIIOQ3 and TRDD-0OSNV8BU after review, block TRDD-2K9S62D5 (871278c)
+- Add a canary to the blocker probe of TRDD-2K9S62D5 (ae877d0)
+- **trdd:** Record what stopped release 3.13.3 and which causes are only inferred (TRDD-Z41A13XV) (5093059)
+- Allow five words in spelling, and record what stopped the last release round (TRDD-Z41A13XV, TRDD-A70YJLXN) (6bdcc7a)
+
+### Features
+
+- Load nudge and harness-command hooks through one module (20f0346)
+- **mods:** Finish the shared entry for nudge and harness-command, still unwired (TRDD-O6ZCSAK6) (be3c443)
+- **mods:** Load nudge and harness-command through the shared entry (TRDD-O6ZCSAK6) (8165608)
+
+### Refactor
+
+- Export the session handlers so janitor-mods can chain them (edc7ec1)
+
+### Testing
+
+- Cover the combined janitor entry in the wiring gate (781b42e)
+- **mods:** Add --with-mod-tests to run both mods' suites through the shared entry (TRDD-O6ZCSAK6) (fedc341)
+- **mods:** Cover --with-mod-tests and record one more rc2 defect (TRDD-O6ZCSAK6, TRDD-RYFF7ZZR) (b6735e6)
+- **release:** Test the lone rerun on one small file, not the whole suite (TRDD-Z41A13XV) (3d3b74d)
+- Measure speed limits in CPU time and let slow probes retry (TRDD-Z41A13XV) (ba9949d)
+- Skip the fleet-status check only when its own probes are too slow (TRDD-Z41A13XV) (10b4e8f)
+- Three more checks that a full host could not finish (TRDD-Z41A13XV) (fe1db5d)
+
+### Jev-auto-allow
+
+- Checkpoint before removal of 0 path(s): (targets not readable from the command) (3ee9ed5)
+- Checkpoint before removal of 0 path(s): (targets not readable from the command) (ca28699)
 ## [3.13.2] — 2026-12-20
 
 ### Bug Fixes
@@ -38,6 +106,7 @@ All notable changes to this project will be documented in this file.
 ### Miscellaneous Tasks
 
 - Add the new names and test words to the cspell list so the CI-parity gate passes (74bf417)
+- Bump version to 3.13.2 (6576eee)
 
 ### Testing
 

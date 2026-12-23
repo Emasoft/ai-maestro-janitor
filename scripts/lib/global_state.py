@@ -2189,6 +2189,7 @@ def _read_process_cmdline(pid: int) -> str:
             [exe("ps"), "-p", str(pid), "-o", "args="],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             timeout=5,
         )
@@ -2451,6 +2452,7 @@ def _process_alive_not_zombie(pid: int) -> bool:
             [exe("ps"), "-p", str(pid), "-o", "stat="],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             timeout=5,
         )
