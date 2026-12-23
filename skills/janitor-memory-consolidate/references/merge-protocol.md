@@ -361,10 +361,8 @@ harness's. (`MEMORY.md` is NOT a wikimem page, so the memgrep-verbs-only rule do
 this; it is the one sanctioned non-verb edit, and only through this command.) It refuses when
 `<survivor>.md` does not exist; `--retired` repeats for several pages.
 
-```bash
-uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_md_redirect_cli.py" \
-  --root "$MEMDIR" --retired "$B_SLUG" --survivor "$A_SLUG"
-```
+The command is in the `SKILL.md` of this skill (`memory_md_redirect_cli.py`): the path of the plugin folder is filled
+in there, not in this file. Its arguments are `--root "$MEMDIR" --retired "$B_SLUG" --survivor "$A_SLUG"`.
 
 ## No-third-page check (pre-merge)
 
