@@ -101,6 +101,33 @@ export function readYaml(text: string, keys: readonly string[]): Values {
   return out
 }
 
+const TOML_WORD = String.raw`(?:[A-Za-z0-9_-]+|"[^"\n]*"|'[^'\n]*')`
+const TOML_KEY = String.raw`[ \t]*(${TOML_WORD}(?:[ \t]*\.[ \t]*${TOML_WORD})*)[ \t]*`
+const DIGITS = String.raw`\d(?:_?\d)*`
+const TOML_SCALAR = [
+  String.raw`"(?:[^"\\\n]|\\.)*"|'[^'\n]*'`,
+  String.raw`\d{4}-\d\d-\d\d(?:[Tt ]\d\d:\d\d:\d\d(?:\.\d+)?(?:[Zz]|[+-]\d\d:\d\d)?)?|\d\d:\d\d:\d\d(?:\.\d+)?`,
+  String.raw`[+-]?(?:0x[\dA-Fa-f_]+|0o[0-7_]+|0b[01_]+|inf|nan|(?:${DIGITS}(?:\.(?:${DIGITS})?)?|\.${DIGITS})(?:[eE][+-]?${DIGITS})?)`,
+  String.raw`[A-Za-z_$][\w$-]*`, // no TOML, but Bun reads `a = [install]` as a list with that text, and it is Bun that reads the file
+].join("|")
+/** A key, a scalar, a sign, or anything else. */
+const TOML_PARTS = new RegExp(String.raw`${TOML_KEY}(?==)|(${TOML_SCALAR})(?=[\s,=\[\]{}]|$)|([,=\[\]{}])|\S`, "g")
+
+/** Is this text one value and nothing more? */
+function isTomlValue(text: string): boolean {
+  let shape = ""
+  for (const [, key, scalar, sign] of text.matchAll(TOML_PARTS)) {
+    if (key === undefined && scalar === undefined && sign === undefined) return false
+    shape += sign ?? (scalar === undefined ? "k" : "v")
+  }
+  // A list or a table of values is a value: from the inside out, until one is left.
+  for (;;) {
+    const less = shape.replace(/\[(?:v(?:,v)*,?)?\]|\{(?:k=v(?:,k=v)*,?)?\}/g, "v")
+    if (less === shape) return shape === "v"
+    shape = less
+  }
+}
+
 /**
  * The value of `key` in `table` of a TOML file, spelled `[table]`, `table.key = ...` or `table = { key = ... }`.
  * A file with a line that is no TOML has no values at all, as for the program that reads it.
@@ -108,31 +135,46 @@ export function readYaml(text: string, keys: readonly string[]): Values {
 export function tomlValue(text: string, table: string, key: string): Value | undefined {
   // From left to right, so a comment mark inside a string and a quote inside a comment stay what they are.
   const clean = text.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|#[^\n]*/g, found => found[0] === "#" ? "" : /^(?:"""|''')/.test(found) ? '""' : found)
-  const word = String.raw`(?:[A-Za-z0-9_-]+|"[^"\n]*"|'[^'\n]*')`
-  const dotted = String.raw`[ \t]*(${word}(?:[ \t]*\.[ \t]*${word})*)[ \t]*`
-  const header = new RegExp(String.raw`^[ \t]*(\[\[?)${dotted}(\]\]?)[ \t]*$`)
-  const entry = new RegExp(String.raw`^${dotted}=[ \t]*(\S.*)$`)
+  const header = new RegExp(String.raw`^[ \t]*(\[\[?)${TOML_KEY}(\]\]?)[ \t]*$`)
+  const entry = new RegExp(String.raw`^${TOML_KEY}=[ \t]*(\S.*)$`)
   const inline = new RegExp(String.raw`^\{(?:.*?,)?[ \t]*["']?${key}["']?[ \t]*=[ \t]*([^,}]*)`)
-  const names = (path: string): string => (path.match(new RegExp(word, "g")) ?? []).map(part => part.replace(/^(["'])(.*)\1$/, "$2")).join("\0")
+  const names = (path: string): string => (path.match(new RegExp(TOML_WORD, "g")) ?? []).map(part => part.replace(/^(["'])(.*)\1$/, "$2")).join("\0")
   const read = (value: string): Value => /^true[ \t]*$/.test(value) ? true : /^false[ \t]*$/.test(value) ? false : value
   const brackets = (value: string): number => [...value.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, "")].reduce((n, c) => n + ("[{".includes(c) ? 1 : "]}".includes(c) ? -1 : 0), 0)
+  const seen = new Set<string>()
   let at = ""
-  let open = 0 // brackets of a list that runs over several lines
+  let value = ""
+  let open = 0 // brackets of a value that runs over several lines
+  let broken = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(text) // no control character may stand anywhere, but a tab and a line end
   let out: Value | undefined
   for (const line of clean.split(/\r?\n/)) {
-    if (open > 0) { open += brackets(line); continue }
-    if (/^[ \t]*$/.test(line)) continue
-    const head = header.exec(line)
-    if (head !== null && head[1]!.length === head[3]!.length) { at = names(head[2]!) + (head[1] === "[[" ? "\0[]\0" : "\0"); continue }
-    const found = entry.exec(line)
-    if (found === null) return undefined
-    const name = at + names(found[1]!)
-    const value = found[2]!
-    open = brackets(value)
-    const hit = name === `${table}\0${key}` ? value : name === table ? inline.exec(value)?.[1] : undefined
-    if (hit === undefined) continue
-    if (out !== undefined) return undefined // no key may stand twice
-    out = read(hit)
+    if (open > 0) {
+      value += "\n" + line
+      open += brackets(line)
+    } else {
+      if (/^[ \t]*$/.test(line)) continue
+      const head = header.exec(line)
+      if (head !== null && head[1]!.length === head[3]!.length) {
+        const list = head[1] === "[["
+        if (list) seen.clear() // each entry of a list of tables has the same keys again
+        at = names(head[2]!) + (list ? "\0[]\0" : "\0")
+        continue
+      }
+      const found = entry.exec(line)
+      if (found === null) return undefined
+      const name = at + names(found[1]!)
+      if (seen.has(name)) broken = true // no key may stand twice
+      seen.add(name)
+      value = found[2]!
+      open = brackets(value)
+      const hit = name === `${table}\0${key}` ? value : name === table ? inline.exec(value)?.[1] : undefined
+      if (hit !== undefined) {
+        if (out !== undefined) return undefined
+        out = read(hit)
+      }
+    }
+    if (open <= 0 && !isTomlValue(value)) broken = true
   }
-  return open > 0 ? undefined : out
+  // Bun reads a few files that are no TOML, so an unsafe value is told even when it stands in a broken one.
+  return open > 0 || (broken && out !== false) ? undefined : out
 }
