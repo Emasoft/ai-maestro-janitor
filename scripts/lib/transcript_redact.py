@@ -144,10 +144,12 @@ def _bridge_results(bun: str, texts: Iterable[str], homes: list[str], timeout_s:
         # WHY these checks come after EOF and in this order: a kill from the timer ends stdout early with a clean-looking prefix, and a short prefix passed on would send fewer lines than were meant to be redacted, or worse, a partial copy as if complete.
         if timed_out.is_set():
             raise RedactionUnavailable("redaction timed out")
-        if writer_failed.is_set():
-            raise RedactionUnavailable("redaction input could not be fed to the bridge")
+        # The exit status before the writer flag: a bridge that dies early breaks the writer's pipe too, and which of the
+        # two was seen depended on timing. Either one raises.
         if proc.returncode != 0:
             raise RedactionUnavailable(f"redaction bridge exited with status {proc.returncode}")
+        if writer_failed.is_set():
+            raise RedactionUnavailable("redaction input could not be fed to the bridge")
         if received != sent:
             raise RedactionUnavailable("redaction bridge answered a different number of lines than it was sent")
     finally:
