@@ -871,6 +871,17 @@ def _isolate_control_dir(request: pytest.FixtureRequest, tmp_path_factory: pytes
 
 
 @pytest.fixture(autouse=True)
+def _pin_runnable_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give every test a calm host: the daemon's pressure gate reads 0 runnable processes.
+
+    WHY: the gate defers chores at 300 runnable processes. It read the REAL machine, so on
+    2026-12-23 a busy host made seven daemon tests fail in the pre-push run of release 3.13.4.
+    A test of the gate itself sets the variable (or deletes it) after this fixture and wins.
+    """
+    monkeypatch.setenv("JANITOR_RUNNABLE_COUNT", "0")
+
+
+@pytest.fixture(autouse=True)
 def _pin_temp_sweep_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Point `JANITOR_TEMP_SWEEP_ROOTS` at an empty per-test dir (TRDD-MX696QSX).
 

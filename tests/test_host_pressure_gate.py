@@ -1609,3 +1609,10 @@ def test_the_pressure_gate_on_the_detector_path_is_FAIL_OPEN(
     assert dispatch._pressure_gate_blocks_detector(
         heavy, hp.HostPressure(None, 300)
     ) is False, "an unreadable reading blocked a detector — the gate is fail-CLOSED"
+
+
+def test_every_test_starts_with_a_calm_host():
+    """conftest pins the reading, so no test outcome depends on how busy this machine is."""
+    import host_pressure as hp
+
+    assert hp.read_pressure().runnable == 0
