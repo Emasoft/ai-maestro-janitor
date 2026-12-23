@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -106,6 +107,26 @@ def _settle(runner: cr.Runner) -> None:
         assert time.monotonic() < limit, "the commit child hangs"
         time.sleep(0.05)
         runner.step()
+
+def test_the_mod_follows_the_contract(tmp_path: Path) -> None:
+    """hooks/turns/auto-commit.ts writes the requests: its names and limits are the ones the docstring gives, the key in
+    its test is the one this module computes, and a request as it writes it is accepted."""
+    hooks = Path(__file__).resolve().parent.parent / "hooks"
+    block = re.search(r"^export const REQUEST = \{(.*?)^\} as const", (hooks / "turns" / "auto-commit.ts").read_text(encoding="utf-8"), re.MULTILINE | re.DOTALL)
+    assert block is not None
+    values = dict(re.findall(r'(\w+): "?([^",]+)"?,', block.group(1)))
+    assert values == {
+        "folder": cr.requests_dir().name, "beat": "commit-requests.last-run.ts", "version": str(cr.VERSION),
+        "beatMaxS": "180", "deniedS": "3600", "waitMaxS": "600",
+    }
+    contract = " ".join((cr.__doc__ or "").split())
+    for limit in ("commit-requests.last-run.ts (epoch seconds as text)", "is less than 180 seconds old", "denied_at is less than 3600 seconds old", "requested_at is more than 600 seconds old"):
+        assert limit in contract, limit
+    key = cr.request_key("/p")
+    assert f'const KEY = "{key}"' in (hooks / "tests" / "turns-rules.test.ts").read_text(encoding="utf-8")
+    request = tmp_path / f"{key}.json"
+    request.write_text('{"version":1,"root":"/p","session":"abcdefgh-1","requested_at":1790000000}', encoding="utf-8")
+    assert cr.read_request(request, key) == cr.Request("/p", "abcdefgh-1", 1790000000.0)
 
 
 def test_a_request_is_committed_and_removed(runner: cr.Runner, repo: Path) -> None:
