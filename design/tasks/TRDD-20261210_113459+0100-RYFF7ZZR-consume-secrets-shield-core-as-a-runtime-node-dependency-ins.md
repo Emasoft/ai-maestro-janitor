@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-22T19:31:31+0100
+updated: 2026-12-23T08:46:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -42,6 +42,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 2026-12-22 rc2 RESULT, worker report read whole by me, not rerun: reports/sonnet-worker/20261222_162853+0100-v050-rc2-consumer-checks.md. NOT READY. BLOCKER 1: a complete AWS secret access key or session token with a longer mask run glued to it is hidden by our copy and visible in rc2 (bridge and file redactor). BLOCKER 2: a usable complete password becomes visible when mask characters (x included) are more than half of the string. Both come from the issue 17 rule, so provider rules win does not hold there; the owner has not confirmed that rule. Over-hides: words on later lines after a tool name (jsonl), all lines between an unclosed single quote and a later apostrophe, -p and find -print after the word mysql. File redactor can lose an opening quote. Met: all terminal-code boxes; box 3 except the literal written forms of u0026 and form feed. unlabeled off by default holds. Not tested: release and restore (issue 19), scan.ts command line, CRLF, load. Sent to the library session; my answer on rc3 is no while blocker 1 or 2 is open.
 2026-12-22, by the library session, unreleased and unchecked: both rc2 blockers are reproduced and fixed for rc3 (a value more than half masked is left only when no visible piece could be a whole secret), as are the line-spanning over-hides, the mysql port and find cases, --password-stdin and --verbose, quoted netrc and URL query passwords, and the cut key beside 30 dots. The issue 17 code therefore changes. Not planned for 0.5.0: the glued provider key (its card TAZDN7T1, ours NT83M6Y0). The lost opening quote was not reproduced there; our worker is reducing a case. The SOME_SECRET and PASSWORD shapes are intended and not new since v0.4.0.
 2026-12-22 rc3 answer is NO, report reports/sonnet-worker/20261222_182815+0100-v050-rc3-consumer-checks.md (local, ignored by git): both rc2 blockers closed, but a complete provider key with a run of x glued before it stays readable, also in the janitor copy and v0.4.0. Shapes sent to the library session; rc4 is coming.
+- 2026-12-23T08:46:01+0100: the library session says rc6 comes after one more fix, and asks not to test rc5. The defect, checked here with made-up tokens on this branch: a colour code inside a provider token leaves the rest readable at 34 of 39 cut places (GitHub form) and 50 of 55 (OpenAI project form), through redact, redactText and redactJsonLine; whole tokens are hidden. So text printed with colour marks inside a key leaks today in the shipped janitor. It is fixed by adopting the library, not by a second fix here. Answered: hiding the union of both readings is accepted; a URL password that becomes visible when a cut token is glued to the URL is not accepted silently (keep the old reading in the union, or pin it as a known miss for the owner to decide at adoption).
 
 ## Owner order
 
