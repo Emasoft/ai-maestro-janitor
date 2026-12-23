@@ -3,7 +3,7 @@ trdd-id: A70YJLXN
 title: The janitor plugin must update as soon as a new version is detected under EITHER daemon
 column: blocked
 created: 2026-08-26T14:06:12+0200
-updated: 2026-12-22T22:48:06+0100
+updated: 2026-12-23T07:27:54+0100
 current-owner: janitor-main-session
 task-type: bugfix
 project-id: ai-maestro-janitor
@@ -482,6 +482,7 @@ this, because each actor is behaving correctly by its own contract.
 - 2026-11-16 (main agent) box 2 datum on the publishing host, after TRDD-ADFIO49Q shipped in 3.9.6: release about 08:07, the 3.9.6 detector requested the update at 08:17:43 (a dispatcher-stub run started by the main agent, not a cron fire), the janitor daemon installed 3.9.6 at user scope at 08:18:04 (registry lastUpdated 07:18:04.795Z), 21 s after the request and about 11 minutes after the release. No manual claude plugin update was run. Box 2 is not ticked here: the trigger was a manual stub run and only one release was observed.
 - 2026-12-22 (main agent) measured on this host under the JANITOR daemon, GitHub publish time to the daemon's updated=True line: 3.9.6 11 min 2 s, 3.9.7 25 s, 3.9.8 2 min 48 s, 3.10.0 2 min 54 s, 3.11.0 3 min, 3.11.1 5 min 33 s. FAILED for 3.12.0 and 3.13.0: 262 attempts on 2026-12-19 and 2026-12-20 reported success while the version stayed 3.11.1, about 23 h, because a release pushed from a side branch left origin's default branch, and so the marketplace, on the old version. Fixed in 8f87444f7 (publish moves the default branch) and 898aca364 (publish checks that the marketplace lists the new version); the retry loop is TRDD-2L6723F2. 3.9.9, 3.13.1 and 3.13.2 have no updated=True line, so the daemon did not install them; who did is not established. No automatic update has been observed since the fix: the 3.13.3 release is the next chance.
 - 2026-12-22 column to blocked (main agent). The open box asks for the latency under the ai-maestro SERVER. ~/.aimaestro/server-liveness.json was last written on 2026-11-03, so no server owns the chore on this host and the janitor daemon does the updates. The box can only be measured once the server runs again; it also needs the per-run server record of TRDD-S4CJ7CSY in the ai-maestro project. No janitor code is left to write here.
+- 2026-12-23T07:27:49+0100: OBSERVATION, does not tick box 2 (that box needs the ai-maestro server running). Release 3.13.3 was published at 07:00; the janitor daemon updated this machine by itself, log line 2026-12-23T07:10:06 installed=3.13.3 updated=True, about 9 minutes later, with no hand update.
 
 ## ⏵ STATE (earlier entries — the dated block above is authoritative)
 
