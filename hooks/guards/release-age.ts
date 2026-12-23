@@ -7,8 +7,9 @@ import { cut, int, isNotNo, normalise, round, rx, strip, words } from "./py"
 // A lookup that fails for any reason says nothing.
 
 const WINDOW_MIN = 7200
-/** Packages looked up for one command. They are asked for at the same time, so a dead registry costs one timeout. */
+/** Lookups for one install command (scoped packages count apart), and for all of a line. They run at the same time, so a dead registry costs one timeout. */
 const MAX_LOOKUPS = 3
+const MAX_ALL = 24
 const TIMEOUT_MS = 5_000
 /**
  * The answers for popular packages are far over the 4 MiB the mods API reads (next: 31 MB), and the publish times stand
@@ -68,10 +69,10 @@ const npm: Lookup = async (ask, name, version) => {
   const all = parsed(text)
   const times: Json | null = all !== null ? all.time : objectAt(text ?? "", "time")
   if (!times) return undefined
-  if (version) return times[version]
-  // "latest" stands at the start of the answer.
+  if (version && version in times) return times[version]
+  // No version of this package: a tag, as "next", or "latest" where none is given. The tags stand at the start of the answer.
   const tags = all !== null ? all["dist-tags"] : objectAt((await ask("npm", path, { Range: "bytes=0-65535" })) ?? "", "dist-tags")
-  return tags?.latest === undefined ? undefined : times[tags.latest]
+  return times[tags?.[version || "latest"]]
 }
 
 const crates: Lookup = async (ask, name, version) => {
@@ -85,12 +86,13 @@ const rubygems: Lookup = async (ask, name, version) => {
   return wanted ? parsed(await ask("rubygems", `${quote(name)}/versions/${quote(String(wanted))}.json`))?.version_created_at : undefined
 }
 
-const go: Lookup = async (ask, name, version) => parsed(await ask("go", `${name}/${version === null ? "@latest" : `@v/${version}.info`}`))?.Time
+const go: Lookup = async (ask, name, version) => parsed(await ask("go", `${name}/${version === null || version === "latest" ? "@latest" : `@v/${version}.info`}`))?.Time
 
 /** urllib.parse.quote: a slash stays. */
 const quote = (s: string): string => encodeURIComponent(s).replaceAll("%2F", "/")
 
 const NAME = rx(String.raw`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+const SCOPED = rx(String.raw`^(?:[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$`)
 const OPERATOR = rx(String.raw`&&|\|\||;|\|`)
 const isLocal = (word: string): boolean => /^(?:[./~]|git\+|https?:\/\/|svn\+|hg\+|file:|link:|workspace:)|(?:\.whl|\.tar\.gz|\.zip|\.tar\.bz2|\.gem)$/i.test(word)
 /** The words after an install command that may name a package: no option, no path. */
@@ -105,7 +107,7 @@ const only = (wanted: Wanted): Wanted[] => NAME.test(wanted.name) ? [wanted] : [
 function pythonPackages(tail: string): Wanted[] {
   return candidates(tail).flatMap(word => {
     const at = word.indexOf("==")
-    if (at === -1) return word.includes("@") ? [] : only({ name: word, version: null })
+    if (at === -1) return only({ name: word, version: null }) // an "@" stands before an address, and is no name
     const version = word.slice(at + 2).split(/[;,]/)[0]!
     return version === "" ? [] : only({ name: word.slice(0, at).replace(/\[.*\]/, ""), version }) // foo[extra]==1.0
   })
@@ -113,10 +115,10 @@ function pythonPackages(tail: string): Wanted[] {
 
 function npmPackages(tail: string): Wanted[] {
   return candidates(tail).flatMap(word => {
-    const scoped = word.startsWith("@")
-    const { name, version } = atVersion(scoped ? word.slice(1) : word)
-    if (/npm:|:\/\//.test(version ?? "") || !NAME.test(name)) return [] // an alias; and @scope/name, which this guard has never looked up
-    return [{ name: scoped ? `@${name}` : name, version }]
+    const scope = word.startsWith("@") ? "@" : ""
+    const { name, version } = atVersion(word.slice(scope.length))
+    if (/npm:|:\/\//.test(version ?? "") || !(scope ? SCOPED : NAME).test(name)) return [] // an alias or an address
+    return [{ name: scope + name, version }]
   })
 }
 
@@ -142,11 +144,11 @@ function goPackages(tail: string): Wanted[] {
 }
 
 const FAMILIES: readonly (readonly [RegExp, (tail: string) => Wanted[], Lookup])[] = [
-  [rx(String.raw`\b(?:pip3?|pipx)\s+install\b|\buv\s+(?:pip\s+)?(?:install|add|tool\s+install)\b`), pythonPackages, pypi],
-  [rx(String.raw`\b(?:npm|pnpm|bun)\s+(?:install|add|i)\b|\byarn\s+(?:add|install)\b`), npmPackages, npm],
-  [rx(String.raw`\bcargo\s+(?:install|add)\b`), cargoPackages, crates],
-  [rx(String.raw`\bgem\s+install\b`), gemPackages, rubygems],
-  [rx(String.raw`\bgo\s+(?:get|install)\b`), goPackages, go],
+  [rx(String.raw`\b(?:pip3?|pipx)\s+install\b|\buv\s+(?:pip\s+)?(?:install|add|tool\s+install)\b`, "g"), pythonPackages, pypi],
+  [rx(String.raw`\b(?:npm|pnpm|bun)\s+(?:install|add|i)\b|\byarn\s+(?:add|install)\b`, "g"), npmPackages, npm],
+  [rx(String.raw`\bcargo\s+(?:install|add)\b`, "g"), cargoPackages, crates],
+  [rx(String.raw`\bgem\s+install\b`, "g"), gemPackages, rubygems],
+  [rx(String.raw`\bgo\s+(?:get|install)\b`, "g"), goPackages, go],
 ]
 
 /** Milliseconds of an ISO 8601 time; one that names no zone is UTC. */
@@ -158,19 +160,20 @@ export function timeOf(iso: unknown): number | null {
   return Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute) - offset, Number(second))
 }
 
-/** The packages a command installs by name, with how to look each one up. */
-export function installs(command: string): (Wanted & { lookup: Lookup })[] {
+/** The packages of each install command in a text, with how to look each one up. */
+export function installs(command: string): (Wanted & { lookup: Lookup })[][] {
   const text = normalise(command)
-  return FAMILIES.flatMap(([matcher, packages, lookup]) => {
-    const m = matcher.exec(text)
-    if (m === null) return []
-    return packages(text.slice(m.index + m[0].length).split(OPERATOR)[0]!).map(wanted => ({ ...wanted, lookup }))
-  })
+  const kinds = FAMILIES.map(([matcher, packages, lookup]) =>
+    [...text.matchAll(matcher)].map(m => packages(text.slice(m.index + m[0].length).split(OPERATOR)[0]!).map(wanted => ({ ...wanted, lookup }))))
+  // The first command of each kind is all that the Python guard read. It stands before the others, for a limit cuts from the end.
+  return [...kinds.flatMap(commands => commands.slice(0, 1)), ...kinds.flatMap(commands => commands.slice(1))]
 }
 
 export async function releaseAge(io: Io, call: Call): Promise<Answer> {
   const command = field(call.input, "command")
-  const wanted = installs(command).slice(0, MAX_LOOKUPS)
+  // Counted apart, or three scoped packages would hide a plain one that the Python guard looked up.
+  const pick = (packages: ReturnType<typeof installs>[number], scoped: boolean) => packages.filter(one => one.name.startsWith("@") === scoped).slice(0, MAX_LOOKUPS)
+  const wanted = installs(command).flatMap(packages => [...pick(packages, false), ...pick(packages, true)]).slice(0, MAX_ALL)
   if (wanted.length === 0 || !isNotNo(await io.option("RELEASE_AGE_GUARD_ENABLED"), true)) return {}
   const window = Math.max(int((await io.option("RELEASE_AGE_OBSERVATION_MINUTES")) ?? "") ?? WINDOW_MIN, 0)
   // Only tests set it: one address in place of every registry.
@@ -183,7 +186,7 @@ export async function releaseAge(io: Io, call: Call): Promise<Answer> {
     const age = Math.max((now - published) / 60_000, 0)
     return age < window ? [`${name} ${version ?? "(latest)"} was published ~${round(age)} min ago (observation window: ${window} min)`] : []
   }))
-  const found = findings.flat()
+  const found = [...new Set(findings.flat())] // two commands of a line may name the same package
   if (found.length === 0) return {}
   const text = `[release-age-guard] EARLY-RELEASE WARNING for \`${cut(command, 200)}\`: ${found.join("; ")}. Freshly published releases have had no community scrutiny — 0-day `
     + "compromised packages propagate exactly this way. This is a WARNING, not a block: installing a package you author yourself (or have otherwise vetted) for deployment "
