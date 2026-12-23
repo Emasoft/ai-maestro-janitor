@@ -12,7 +12,6 @@ import {
   RUN_SCHEMA,
   RUN_TOOL,
   TICK_MS,
-  confirmedReloadAt,
   decideReload,
   installFor,
   killSwitchPaths,
@@ -121,15 +120,39 @@ function scheduleCheck($: EngineInterface, delayMs: number): void {
   })
 }
 
+/** The copy this session runs, the copy installed for this project, and whether that one is settled on disk. */
+async function copies($: EngineInterface, env: JanitorEnv, root: string) {
+  const runningRoot = $.plugin.root.replace(/\/+$/, "")
+  // The running copy first: its own plugin.json names the version this session runs.
+  const running = await readText($, `${runningRoot}/.claude-plugin/plugin.json`)
+  const { home } = env
+  const installed = home === undefined ? null : await readText($, `${home}/.claude/plugins/installed_plugins.json`)
+  const install = installed === null ? null : installFor(installed, root)
+  const manifest = install === null ? null : await readText($, `${install.installPath}/.claude-plugin/plugin.json`)
+  return {
+    runningRoot,
+    runningVersion: running === null ? null : manifestVersion(running),
+    install,
+    installSettled: install !== null && manifest !== null && manifestVersion(manifest) === install.version,
+  }
+}
+
 /**
- * Moves the dispatcher ack of this project to the time of a reload that is proven: the copy running now is
- * the version this session reloaded for. The dispatcher emits [janitor-reload] while its generation is above
- * the ack, and a --force reload picked up every update made before it, so no marker is owed for those.
+ * Moves the dispatcher ack of this project to the time this copy was loaded. This module runs only when the
+ * plugins of the session are loaded, so every update made before `loadedAt` is in, whoever asked for the load:
+ * the person, another plugin, or this mod. The dispatcher emits [janitor-reload] while its generation is above
+ * the ack; without this, a reload started by anyone else was followed by a second one, and each reload bills the
+ * whole conversation again (seen live 2026-12-23, card TRDD-O6ZCSAK6). When the running copy is not the installed
+ * one the load did not take the update, so the ack stays and the marker of the heartbeat remains the fallback.
  */
-async function ackConfirmedReload($: EngineInterface, root: string, reloadedAt: number | null): Promise<void> {
-  if (reloadedAt === null) return
+async function ackThisLoad($: EngineInterface, loadedAt: number): Promise<void> {
+  const env = await janitorEnv($)
+  if ((await switches($, env)).killSwitch) return
+  const root = await $.session.root()
+  const { runningVersion, install } = await copies($, env, root)
+  if (runningVersion === null || runningVersion !== install?.version) return
   const ackPath = `${root.replace(/\/+$/, "")}/.janitor/state/reload-acked.ts`
-  const ack = nextAck(await readText($, ackPath), Math.floor(reloadedAt / 1000))
+  const ack = nextAck(await readText($, ackPath), Math.floor(loadedAt / 1000))
   if (ack !== null) await $.fs.write(ackPath, ack)
 }
 
@@ -148,15 +171,9 @@ async function checkReload($: EngineInterface): Promise<void> {
     mod.status = status
     const box = await $.prompt.read()
     const root = await $.session.root()
-    // The running copy first: its own plugin.json names the version this session runs.
-    const runningRoot = $.plugin.root.replace(/\/+$/, "")
-    const running = await readText($, `${runningRoot}/.claude-plugin/plugin.json`)
-    const installed = env.home === undefined ? null : await readText($, `${env.home}/.claude/plugins/installed_plugins.json`)
-    const install = installed === null ? null : installFor(installed, root)
-    const manifest = install === null ? null : await readText($, `${install.installPath}/.claude-plugin/plugin.json`)
+    const { runningRoot, runningVersion, install, installSettled } = await copies($, env, root)
     const session = await $.session.id()
     const stored = await $.store.get(RELOADED_KEY)
-    const runningVersion = running === null ? null : manifestVersion(running)
     const decision = decideReload({
       interactive: mod.interactive,
       killSwitch: sw.killSwitch,
@@ -168,11 +185,10 @@ async function checkReload($: EngineInterface): Promise<void> {
       runningRoot,
       runningVersion,
       install,
-      installSettled: install !== null && manifest !== null && manifestVersion(manifest) === install.version,
+      installSettled,
       reloadedFor: reloadedFor(stored, session),
     })
     if (decision.kind !== "reload") {
-      await ackConfirmedReload($, root, confirmedReloadAt(stored, session, runningVersion, install?.version ?? null))
       if (decision.kind === "wait" && decision.retryInMs !== undefined) scheduleCheck($, decision.retryInMs)
       if (decision.why !== mod.lastWhy) {
         mod.lastWhy = decision.why
@@ -183,7 +199,7 @@ async function checkReload($: EngineInterface): Promise<void> {
     // Marked BEFORE the run: a reload that does not replace this copy must not loop.
     await $.store.set(RELOADED_KEY, markReloaded(stored, session, decision.version, now))
     // The dispatcher ack is not touched here: an outcome without an error does not prove that the new copy
-    // runs. The new copy moves it itself (ackConfirmedReload), so a reload that was refused, never returned
+    // runs. The new copy moves it itself (ackThisLoad), so a reload that was refused, never returned
     // or changed nothing leaves [janitor-reload] of the heartbeat as the fallback.
     $.ui.log(`harness-command: ai-maestro-janitor ${decision.version} is installed; running /${RELOAD_COMMAND} ${RELOAD_ARGS}`)
     await runCommand($, { command: RELOAD_COMMAND, args: RELOAD_ARGS })
@@ -233,6 +249,12 @@ export async function harnessSessionStart($: EngineInterface, e: SharedEvent<"se
   // A session, and each load of this plugin, starts idle; that is not raised as session.state.
   mod.status = "idle"
   mod.idleSince = await $.clock.now()
+  // Now and not at the first check, because a heartbeat can fire a few seconds after the load; from a timer, so
+  // the session start does not wait for the files.
+  const loadedAt = mod.idleSince
+  $.clock.after(0, () => {
+    ackThisLoad($, loadedAt).catch((err: unknown) => $.ui.log(`harness-command: reload ack not written: ${errText(err)}`, { to: "debug" }))
+  })
   scheduleCheck($, RELOAD_GRACE_MS)
   return result
 }

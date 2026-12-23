@@ -2353,6 +2353,15 @@ def _phase_plugin_reload() -> None:
     # session (it would never emit, so never write the stamp, so never reload).
     acked = state.read_int_state(acked_path, 0)
     if acked >= gen:
+        try:
+            import plugin_versions  # noqa: PLC0415 -- lazy, as below
+
+            # The harness-command mod moves the ack when anyone reloads; the snapshot has to follow it.
+            plugin_versions.refresh_after_load(
+                state.state_dir() / "plugins-at-start.json", acked, Path.home() / ".claude" / "settings.json"
+            )
+        except Exception as exc:  # noqa: BLE001 -- best-effort: a stale snapshot costs at most one extra reload
+            state.log_line("dispatch", f"[reload-guard] snapshot refresh after a load failed: {exc}")
         return
 
     # janitor#290 §2 (TRDD-38PB1B86) relevance gate: the generation above is a machine-global

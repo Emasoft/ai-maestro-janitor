@@ -223,17 +223,6 @@ export function reloadedFor(stored: unknown, session: string): string | null {
   return typeof v === "string" ? v : null
 }
 
-/**
- * When this session reloaded for the copy it runs now (epoch ms), or null when nothing proves a reload: the
- * running version must be the installed one AND the one this session was marked for. A session that started
- * on the installed version, or still runs the old copy after a reload that changed nothing, gives null.
- */
-export function confirmedReloadAt(stored: unknown, session: string, runningVersion: string | null, installedVersion: string | null): number | null {
-  if (runningVersion === null || runningVersion !== installedVersion || reloadedFor(stored, session) !== runningVersion) return null
-  const at = (stored as Record<string, { at?: unknown }>)[session]?.at
-  return typeof at === "number" && Number.isFinite(at) ? at : null
-}
-
 /** The version a plugin.json text names, or null. */
 export function manifestVersion(raw: string): string | null {
   try {
@@ -243,9 +232,9 @@ export function manifestVersion(raw: string): string | null {
 }
 
 /**
- * The new value of the per-project reload-acked.ts after this session reloaded at `nowS`: the
+ * The new value of the per-project reload-acked.ts when this session loaded its plugins at `nowS`: the
  * dispatcher emits [janitor-reload] only while its generation (an epoch in seconds) is above the
- * ack, and a --force reload picked up every update made before it, so the ack moves to now. It
+ * ack, and a load picks up every update made before it, so the ack moves to now. It
  * never moves back. null when nothing should be written.
  */
 export function nextAck(currentRaw: string | null, nowS: number): string | null {

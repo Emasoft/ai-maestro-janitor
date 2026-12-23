@@ -647,7 +647,8 @@ def test_on_stop_waits_for_a_subagent_paused_on_its_own_shell(
     (main.parent / "S1" / "subagents" / "agent-other.jsonl").write_text(json.dumps({"text": row}) + "\n", encoding="utf-8")
     holder = main.parent / "S1" / owner if owner else main
     holder.write_text(row + "\n", encoding="utf-8")
-    os.utime(holder, (time.time() - age_s,) * 2)
+    stamp = time.time() - age_s
+    os.utime(holder, (stamp, stamp))
     spawned = Spawned()
     task = {"type": "shell", "id": "b1", "command": "uv run pytest tests/test_x.py"}
     out = ac.on_stop(_payload(transcript_path=str(main), background_tasks=[task]), spawn=spawned)

@@ -57,6 +57,8 @@ function fake() {
       },
       every: () => ({ cancel: () => undefined }),
       after: (ms: number) => {
+        // harness-command also moves the reload ack from a timer of its own, which schedules nothing to wait for.
+        if (ms === 0) return { cancel: () => undefined }
         const owner = ms === GRACE_MS ? NUDGE : ms === RELOAD_GRACE_MS ? HARNESS : `unknown ${ms}`
         w.scheduled.push(owner)
         return {

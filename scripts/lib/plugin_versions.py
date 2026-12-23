@@ -109,6 +109,37 @@ def read_snapshot(path: Path) -> dict[str, str] | None:
     return versions
 
 
+def refresh_after_load(path: Path, loaded_at: int, settings_path: Path, cache_root: Path | None = None) -> bool:
+    """Bring the snapshot up to a plugin load that happened at `loaded_at` (epoch s) outside the dispatcher; True when written.
+
+    WHY: the snapshot means "the versions this session runs". When the person or another plugin reloads, the
+    harness-command mod moves the reload ack but cannot rewrite this file, so the next update of ANY plugin would
+    be compared with the old versions and ask for a reload the session no longer needs (TRDD-O6ZCSAK6).
+
+    Only a snapshot older than the load is touched, and a version folder changed after the load keeps its old
+    entry: that version may not be loaded yet, and one reload too many is better than one missing.
+    """
+    try:
+        if path.stat().st_mtime >= loaded_at:
+            return False
+    except OSError:
+        return False
+    snapshot = read_snapshot(path)
+    if snapshot is None:
+        return False
+    root = _default_cache_root() if cache_root is None else cache_root
+    loaded = dict(snapshot)
+    for key, (_, new) in changed_since(snapshot, settings_path, root).items():
+        name, _, marketplace = key.partition("@")
+        try:
+            if (root / marketplace / name / new).stat().st_mtime <= loaded_at:
+                loaded[key] = new
+        except OSError:
+            continue
+    write_snapshot(path, loaded)
+    return True
+
+
 def changed_since(
     snapshot: dict[str, str], settings_path: Path, cache_root: Path | None = None
 ) -> dict[str, tuple[str, str]]:

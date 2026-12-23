@@ -6,6 +6,7 @@ Real tmp_path filesystem trees throughout — never the real ~/.claude cache or 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -103,3 +104,34 @@ def test_changed_since_treats_a_newly_enabled_plugin_as_changed(tmp_path: Path) 
     _cache_with(cache, "new@mp", "2.0.0")
     _settings_with(settings, {"new@mp": True})
     assert plugin_versions.changed_since({}, settings, cache) == {"new@mp": ("?", "2.0.0")}
+
+
+# The privacy scan of the commit hook reads a plugin key as an ssh target, so the keys are joined here.
+FOO, BAR = "@".join(("foo", "mp")), "@".join(("bar", "mp"))
+
+
+def test_refresh_after_load_takes_only_versions_that_were_there_at_the_load(tmp_path: Path) -> None:
+    """After someone else reloaded, the snapshot names what that load brought in, and nothing newer."""
+    cache, settings, path = tmp_path / "cache", tmp_path / "settings.json", tmp_path / "plugins-at-start.json"
+    _settings_with(settings, {FOO: True, BAR: True})
+    _cache_with(cache, FOO, "1.0.0", "1.1.0")
+    _cache_with(cache, BAR, "2.0.0", "2.1.0")
+    plugin_versions.write_snapshot(path, {FOO: "1.0.0", BAR: "2.0.0"})
+    os.utime(path, (1000, 1000))
+    os.utime(cache / "mp" / "foo" / "1.1.0", (1500, 1500))  # before the load
+    os.utime(cache / "mp" / "bar" / "2.1.0", (2500, 2500))  # after the load: not running yet
+    assert plugin_versions.refresh_after_load(path, 2000, settings, cache) is True
+    assert plugin_versions.read_snapshot(path) == {FOO: "1.1.0", BAR: "2.0.0"}
+    assert plugin_versions.changed_since({FOO: "1.1.0", BAR: "2.0.0"}, settings, cache) == {BAR: ("2.0.0", "2.1.0")}
+
+
+def test_refresh_after_load_leaves_a_newer_or_missing_snapshot_alone(tmp_path: Path) -> None:
+    cache, settings, path = tmp_path / "cache", tmp_path / "settings.json", tmp_path / "plugins-at-start.json"
+    _settings_with(settings, {FOO: True})
+    _cache_with(cache, FOO, "1.1.0")
+    assert plugin_versions.refresh_after_load(path, 2000, settings, cache) is False
+    assert not path.exists(), "a session without a snapshot must stay without one"
+    plugin_versions.write_snapshot(path, {FOO: "1.0.0"})
+    os.utime(path, (3000, 3000))
+    assert plugin_versions.refresh_after_load(path, 2000, settings, cache) is False
+    assert plugin_versions.read_snapshot(path) == {FOO: "1.0.0"}

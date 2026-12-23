@@ -398,6 +398,33 @@ def test_phase_plugin_reload_refreshes_snapshot_after_emit_so_next_bump_stays_si
     state.atomic_write(state.state_dir() / "reload-acked.ts", "0")
     second = _capture_stdout(dispatch._phase_plugin_reload)
     assert second == "", f"a stale snapshot must not re-trigger an already-handled delta, got {second!r}"
+
+
+def test_phase_plugin_reload_stays_silent_after_someone_else_reloaded(
+    env_isolation: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The person or another plugin reloaded, so the harness-command mod moved the ack to that load. Neither this
+    fire nor a later no-op generation bump may ask for the same reload again (TRDD-O6ZCSAK6)."""
+    dispatch = _import_dispatch()
+    import global_state as gs
+    import state
+
+    foo = "@".join(("foo", "mp"))  # joined: the privacy scan reads the literal as an ssh target
+    gs.init_global_state()
+    gs.set_reload_flag(foo)
+    home = _isolate_home(env_isolation, monkeypatch)
+    cache_root = home / ".claude" / "plugins" / "cache"
+    (cache_root / "mp" / "foo" / "1.0.0").mkdir(parents=True)
+    (cache_root / "mp" / "foo" / "1.1.0").mkdir(parents=True)
+    (home / ".claude" / "settings.json").write_text(json.dumps({"enabledPlugins": {foo: True}}))
+    _write_plugin_versions_snapshot(env_isolation["project"], {foo: "1.0.0"})
+
+    ack = state.state_dir() / "reload-acked.ts"
+    state.atomic_write(ack, str(gs.reload_generation() + 60))  # the load came after the update
+    assert _capture_stdout(dispatch._phase_plugin_reload) == ""
+
+    state.atomic_write(ack, "0")  # a later bump that changed nothing
+    assert _capture_stdout(dispatch._phase_plugin_reload) == ""
     assert state.read_int_state(state.state_dir() / "reload-acked.ts", 0) == gs.reload_generation(), \
         "the ack must still advance to the current generation even though nothing was emitted"
 

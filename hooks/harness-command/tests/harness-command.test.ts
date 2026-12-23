@@ -4,7 +4,6 @@ import {
   BLOCKED,
   RELOADED_KEY,
   RELOAD_GRACE_MS,
-  confirmedReloadAt,
   decideReload,
   installFor,
   killSwitchPaths,
@@ -127,18 +126,6 @@ test("markReloaded and reloadedFor keep one entry per session, newest first, cap
   expect(reloadedFor(stored, "s0")).toBeNull()
   expect(reloadedFor("corrupt", "s1")).toBeNull()
   expect(reloadedFor(markReloaded({ s1: { version: "1.0.0", at: 1 } }, "s1", "2.0.0", 2), "s1")).toBe("2.0.0")
-})
-
-test("confirmedReloadAt proves a reload only when the marked, the running and the installed version are one", () => {
-  const stored = { s1: { version: "2.0.0", at: 77 } }
-  expect(confirmedReloadAt(stored, "s1", "2.0.0", "2.0.0")).toBe(77)
-  expect(confirmedReloadAt(stored, "s1", "1.0.0", "2.0.0")).toBeNull()
-  expect(confirmedReloadAt(stored, "s1", "2.0.0", "3.0.0")).toBeNull()
-  expect(confirmedReloadAt(stored, "s1", "3.0.0", "3.0.0")).toBeNull()
-  expect(confirmedReloadAt(stored, "s2", "2.0.0", "2.0.0")).toBeNull()
-  expect(confirmedReloadAt(stored, "s1", null, null)).toBeNull()
-  expect(confirmedReloadAt({ s1: { version: "2.0.0" } }, "s1", "2.0.0", "2.0.0")).toBeNull()
-  expect(confirmedReloadAt("corrupt", "s1", "2.0.0", "2.0.0")).toBeNull()
 })
 
 test("nextAck only moves the dispatcher ack forward", () => {
@@ -301,17 +288,39 @@ test("either kill switch file denies list_commands, a query included, with the r
   }
 })
 
-test("the new copy moves the dispatcher ack to the time of the reload that brought it, and only then", async ($, on) => {
-  const { w, to } = engine(on, $)
+test("a load on the installed copy moves the dispatcher ack to the time of that load, whoever asked for it", async ($, on) => {
+  const { w, clock, to } = engine(on, $)
   await start($)
-  await to(RELOAD_GRACE_MS + 2 * SEC)
+  await to(5 * SEC)
   expect(w.files.has(ACK)).toBe(false)
-  const at = (w.store.get(RELOADED_KEY) as Record<string, { at: number }>).s1?.at ?? 0
+  // Another plugin or the person reloads: the module is loaded again, now as the installed copy.
   w.runningVersion = "9.9.9"
+  const loadedAt = clock.now()
+  await start($)
+  await clock.settle()
+  expect(w.files.get(ACK)).toBe(String(Math.floor(loadedAt / 1000)))
   await to(5 * 60 * SEC)
-  expect(at).toBeGreaterThanOrEqual(T0 + RELOAD_GRACE_MS)
-  expect(w.files.get(ACK)).toBe(String(Math.floor(at / 1000)))
-  expect(w.ran).toEqual(["reload-plugins --force"])
+  expect(w.files.get(ACK)).toBe(String(Math.floor(loadedAt / 1000)))
+  expect(w.ran).toEqual([])
+})
+
+test("a load never moves the dispatcher ack back, and moves nothing with the kill switch set", async ($, on) => {
+  const { w, clock } = engine(on, $, { runningVersion: "9.9.9" })
+  const later = String(T0 / 1000 + 60)
+  w.files.set(ACK, later)
+  await start($)
+  await clock.settle()
+  expect(w.files.get(ACK)).toBe(later)
+  w.files.delete(ACK)
+  w.files.set(`${HOME}/.claude/janitor-control/kill-switch.flag`, "")
+  await start($)
+  await clock.settle()
+  expect(w.files.has(ACK)).toBe(false)
+  // The same start without the switch does write it, so the line above is the switch at work.
+  w.files.clear()
+  await start($)
+  await clock.settle()
+  expect(w.files.get(ACK)).toBe(String(T0 / 1000))
 })
 
 test("after a self-update an idle session reloads once and marks the version", async ($, on) => {
