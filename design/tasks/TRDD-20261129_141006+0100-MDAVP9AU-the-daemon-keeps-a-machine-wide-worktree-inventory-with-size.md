@@ -4,7 +4,7 @@ title: The daemon keeps a machine-wide worktree inventory with sizes and an igno
 column: design
 status: tasked
 created: 2026-11-29T14:10:06+0100
-updated: 2026-11-29T14:12:54+0100
+updated: 2026-12-23T06:55:40+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -34,6 +34,7 @@ A machine-wide worktree inventory owned by the global daemon (one run for the ma
 3. A failed or timed-out git call is recorded as unknown, never as zero entries (a first measurement reported every worktree reached through a symlinked path as having no ignored files).
 4. Cadence at most daily, background IO priority (taskpolicy -b on macOS), per-call timeouts; never during a publish.
 5. Orphans: worktree folders git no longer lists, and stale entries whose folder is gone (prunable).
+6. (GitHub issue 387) A folder counts as a repository only when git rev-parse --show-toplevel run in it returns that same folder, and each repository counts once by its top level. Empty or partial .git folders do not count: in one checkout 880 of 890 .git entries were not repositories and git answered for the enclosing checkout.
 
 ## Measurement (2026-11-29, read-only, main agent)
 One development machine held several hundred GB of linked worktrees (du size, clones counted in full), most of it regenerable build output in a few large worktrees; hundreds were merged and clean, dozens had unmerged patches or uncommitted entries, thousands of entries were stale (most from test fixtures, Emasoft/fastedit#54), and a few folders were orphans. The per-machine numbers stay in LOCAL scope.
