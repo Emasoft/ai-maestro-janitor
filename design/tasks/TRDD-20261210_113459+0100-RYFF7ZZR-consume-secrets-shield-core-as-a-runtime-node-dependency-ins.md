@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-24T00:20:33+0100
+updated: 2026-12-24T01:18:09+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -152,3 +152,4 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 - The library's glued token fix covers every pair of provider keys it has a rule for, except private keys and SSH keys (its report).
 - Correction, measured 2026-12-23: our own copy does not hide every glued form. Two or three different GitHub shaped tokens written directly behind each other leave the last one readable through redact, redactText and redactJsonLine (plain redact leaves the second of three too); three equal ones stay readable through redactJsonLine, and through all three functions behind a real tab character. v0.4.0 and rc7 leave the last one readable too. Test all these forms on 0.6.0 before the switch: its author reports a fix for pairs only.
 - 2026-12-24, report of the library session, not confirmed here: the owner approved the rule for glued keys there (tested with rows of two to six different keys, also behind a real tab). Offered and not taken, so these stay visible in the library: assignments inside JSON that is not one whole line, assignments right after a cursor or clear code, a tool password in single quotes that starts with a dollar sign, bare numbers of up to 7 digits, unquoted values under 6 characters, short braille. Before our switch: test which of these our own copy hides today, and ask the owner about those only.
+- 2026-12-24: rc7 gets a NO, sent to the library session with both lines. Through redactText on a JSON line, an sshpass option directly followed by a terminal code written as text makes the code itself count as the password; a second value cut by the same code then stays readable (18 of 18 characters in one line, 10 of 18 in the other). v0.4.0 hides that second value but shows the first; our own copy shows both. 60,178 lines searched, no other loss there. Data: reports_dev/sonnet-worker/v050rc7/out/partial.txt. The other parts of the comparison go on, so that the next candidate gets one complete list.
