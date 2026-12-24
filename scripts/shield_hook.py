@@ -529,25 +529,32 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
     # WHY these env settings: no auto-update (a hook must not fetch code), and no alternate download bases (a poisoned env must not redirect the module fetch).
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in UBS_UNSET_ENV}
     env.update({"PATH": tool_path, "UBS_NO_AUTO_UPDATE": "1", "NO_COLOR": "1"})
-    # start_new_session: UBS runs module children; on a timeout the whole group of THIS child is killed, nothing else.
-    proc = subprocess.Popen(
-        [ubs, "--files", ",".join(files), "--format=text"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True
-    )
-    try:
-        output, _ = proc.communicate(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        _kill_tree(proc)
-        try:
-            # WHY bounded: a process that escaped the kill (its parent had already exited) may still hold the pipe open.
-            proc.communicate(timeout=KILL_WAIT_S)
-        except subprocess.TimeoutExpired:
-            sys.stderr.write("janitor shield pre-commit: a UBS child process survived the kill and may still be running.\n")
-        sys.stderr.write(
-            f"janitor shield pre-commit: commit REFUSED, UBS did not finish in {timeout_s}s on: {', '.join(files)}; a gate that cannot scan blocks.\n"
-            f"  then proceed: run the same `git commit` again, or set the limit: git config {UBS_TIMEOUT_KEY} <seconds> "
-            f"(now {timeout_s}, from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}).\n"
+    # WHY a second run after exit 2 (janitor#447): on a loaded host UBS could not start one of its helpers ("Operation not permitted"),
+    # ended with a partial scan, and a clean commit was refused. Exit 1 (a finding) is never run again, and a second exit 2 refuses.
+    output = ""
+    for attempt in (1, 2):
+        # start_new_session: UBS runs module children; on a timeout the whole group of THIS child is killed, nothing else.
+        proc = subprocess.Popen(
+            [ubs, "--files", ",".join(files), "--format=text"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True
         )
-        return 1
+        try:
+            output, _ = proc.communicate(timeout=timeout_s)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            try:
+                # WHY bounded: a process that escaped the kill (its parent had already exited) may still hold the pipe open.
+                proc.communicate(timeout=KILL_WAIT_S)
+            except subprocess.TimeoutExpired:
+                sys.stderr.write("janitor shield pre-commit: a UBS child process survived the kill and may still be running.\n")
+            sys.stderr.write(
+                f"janitor shield pre-commit: commit REFUSED, UBS did not finish in {timeout_s}s on: {', '.join(files)}; a gate that cannot scan blocks.\n"
+                f"  then proceed: run the same `git commit` again, or set the limit: git config {UBS_TIMEOUT_KEY} <seconds> "
+                f"(now {timeout_s}, from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}).\n"
+            )
+            return 1
+        if proc.returncode != 2 or attempt == 2:
+            break
+        sys.stderr.write("janitor shield pre-commit: UBS did not complete its scan (exit 2); running it once more.\n")
     # exit 0 pass; 3 = nothing analysable (not a pass of any file, but nothing to refuse either); 1 critical; 2 error or partial run.
     if proc.returncode == 1 and mode == "advisory":
         # WHY only exit 1 is softened: it is a finding the owner may judge. Exit 2 (error, refused scan, partial run), a timeout and a
@@ -558,9 +565,13 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
         return 0
     if proc.returncode in (0, 3):
         return 0
-    sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, UBS reported critical findings or could not complete (exit {proc.returncode}) on: {', '.join(files)}\n")
+    if proc.returncode == 1:
+        reason, remedy = "UBS reported critical findings", "fix the finding, or mark an intended one with `ubs:ignore` in a comment on that line"
+    else:
+        reason, remedy = "UBS could not complete its scan", "read the UBS error above and repair its cause; this is not a finding in your code"
+    sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, {reason} (exit {proc.returncode}) on: {', '.join(files)}\n")
     sys.stderr.write(output)
-    sys.stderr.write("  fix the finding, or mark an intended one with `ubs:ignore` in a comment on that line, then run `git commit` again.\n")
+    sys.stderr.write(f"  {remedy}, then run `git commit` again.\n")
     return 1
 
 
