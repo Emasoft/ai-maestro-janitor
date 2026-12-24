@@ -308,8 +308,9 @@ def test_the_registry_marks_exactly_the_KNOWN_CHORES_as_pressure_exempt(
     """
     tasks = daemon._build_tasks()
     exempt = sorted(t.name for t in tasks if t.pressure_exempt)
-    assert exempt == ["oauth-recovery", "oauth-rotator-supervisor", "runaway-guard"], (
-        f"the exempt set must be exactly the three survival chores, got {exempt}"
+    # `spawn-watch` (TRDD-JA7BSWQK): a process storm causes the pressure, so its watch must never wait for calm.
+    assert exempt == ["oauth-recovery", "oauth-rotator-supervisor", "runaway-guard", "spawn-watch"], (
+        f"the exempt set must be exactly the three survival chores and the storm watch, got {exempt}"
     )
     # The registrations of `runaway-guard` (the registry lists it once, but
     # a defensive check that the NAME is the one the card names):

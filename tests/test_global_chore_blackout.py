@@ -206,6 +206,9 @@ def test_unabsorbed_chores_are_pinned_by_name() -> None:
         # absorbing it would leave sessions frozen on a usage-limit wait. Report-only until
         # CLAUDE_PLUGIN_OPTION_HERDR_RECOVERY_MODE=on.
         "herdr-recovery",
+        # `spawn-watch` joined 2026-12-24 (TRDD-JA7BSWQK): the server does not watch process starts, so
+        # absorbing it would leave a process storm unnoticed on a server host.
+        "spawn-watch",
         # user-plugins-update briefly returned here 2026-08-19 (TRDD-TIZHEPNC) and was
         # then RETIRED from GLOBAL_CHORES entirely 2026-08-20 (TRDD-E39YT9G6): the
         # harness self-updates installed plugins, so no sweep exists to be absorbed OR

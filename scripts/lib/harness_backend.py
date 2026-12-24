@@ -115,6 +115,8 @@ GLOBAL_CHORES: dict[str, tuple[str, int]] = {
     "process-reaper": ("CLAUDE_PLUGIN_OPTION_DAEMON_PROCESS_REAPER_INTERVAL", 600),
     # TRDD-F6LC853D. UNABSORBED: the ai-maestro server does not read Herdr terminals.
     "herdr-recovery": ("CLAUDE_PLUGIN_OPTION_DAEMON_HERDR_RECOVERY_INTERVAL", 60),
+    # TRDD-JA7BSWQK. UNABSORBED: the ai-maestro server does not watch process starts.
+    "spawn-watch": ("CLAUDE_PLUGIN_OPTION_DAEMON_SPAWN_WATCH_INTERVAL", 900),
     "rules-cleanup": ("CLAUDE_PLUGIN_OPTION_DAEMON_RULES_CLEANUP_INTERVAL", 3600),
     "github-config-audit": ("CLAUDE_PLUGIN_OPTION_DAEMON_GITHUB_CONFIG_AUDIT_INTERVAL", 21600),
     "session-liveness": ("CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_LIVENESS_INTERVAL", 120),

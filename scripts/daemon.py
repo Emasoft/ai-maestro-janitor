@@ -304,6 +304,10 @@ _INTERVAL_PROCESS_REAPER = _env_interval(
 _INTERVAL_HERDR_RECOVERY = _env_interval(
     "CLAUDE_PLUGIN_OPTION_DAEMON_HERDR_RECOVERY_INTERVAL", 60
 )
+# 15 min: one 20 s sample of process starts per beat (TRDD-JA7BSWQK).
+_INTERVAL_SPAWN_WATCH = _env_interval(
+    "CLAUDE_PLUGIN_OPTION_DAEMON_SPAWN_WATCH_INTERVAL", 900
+)
 # How long to let the hook's own detached child finish before the daemon does the work
 # itself. Long enough that the healthy path is not duplicated, short enough that a dead
 # child does not cost a session the rest of its window.
@@ -1453,6 +1457,16 @@ def task_herdr_recovery() -> None:
     Never raises (run_once logs any fault).
     """
     herdr_recovery.run_once()
+
+
+def task_spawn_watch() -> None:
+    """Sample process starts for 20 s and tell the culprit of a storm (TRDD-JA7BSWQK, owner order 2026-12-24).
+
+    All decisions live in lib/spawn_watch.py. It only observes and tells; it never ends a process.
+    """
+    import spawn_watch  # noqa: PLC0415 -- needed once in 15 min, and only when the chore is on
+
+    spawn_watch.run_once(stop=lambda: not _running or gs.kill_switch_present())
 
 
 def _plugins_cache_root() -> Path:
@@ -3537,9 +3551,10 @@ class Task:
         self.interval_s = interval_s
         self.fn = fn
         # own_thread tasks are NEVER dispatched by the main loop (`_run_due_tasks` skips
-        # them, `_sleep_seconds` ignores them): a `_RotatorTickThread` runs them. Only
-        # `oauth-rotator-tick` — a main-loop stall (2026-10-03: ~31 min stuck outside
-        # `_run_due_tasks`) must not stop OAuth rotation.
+        # them, `_sleep_seconds` ignores them): a `_RotatorTickThread` runs each of them.
+        # `oauth-rotator-tick`: a main-loop stall (2026-10-03: ~31 min stuck outside
+        # `_run_due_tasks`) must not stop OAuth rotation. `spawn-watch`: its 20 s sample
+        # must not hold up the main loop.
         self.own_thread = own_thread
         # Background tasks run in ONE detached child at a time (the "bulk lane") so a
         # 20-minute bulk workload can never block the main loop's 60 s survival beats.
@@ -3899,6 +3914,11 @@ def _build_tasks() -> list[Task]:
         # one pass calls `hc` per Claude terminal and `hc send` may hold 60 s for a person's draft.
         Task("herdr-recovery", _INTERVAL_HERDR_RECOVERY, task_herdr_recovery,
              background=True),
+        # PRESSURE-EXEMPT (TRDD-JA7BSWQK): a process storm is what causes the pressure, so a busy host is
+        # when this sample matters most. Own thread: it samples for 20 s. The thread already keeps it away
+        # from the pressure gate; the flag states the intent should it ever move to the main loop.
+        Task("spawn-watch", _INTERVAL_SPAWN_WATCH, task_spawn_watch,
+             own_thread=True, pressure_exempt=True),
         Task("rules-cleanup", _INTERVAL_RULES_CLEANUP, task_rules_cleanup),
         Task("github-config-audit", _INTERVAL_GITHUB_CONFIG_AUDIT, task_github_config_audit,
              background=True),
@@ -4677,8 +4697,8 @@ class _RotatorTickThread(threading.Thread):
     child is a `_run_workload` subprocess (`start_new_session`, no `preexec_fn`) killed by the
     existing timeout ladder, which also stops it on shutdown (`_running`)."""
 
-    def __init__(self, task: Task) -> None:
-        super().__init__(name="rotator-tick", daemon=True)
+    def __init__(self, task: Task, name: str = "rotator-tick") -> None:
+        super().__init__(name=name, daemon=True)  # `spawn-watch` runs on a second instance
         self._task = task
         self._stop_evt = threading.Event()
         self._wedge = threading.Event()
@@ -5391,8 +5411,10 @@ def main() -> int:
     chores_yielded_last_loop = False  # Phase B2 transition logging (yield ↔ resume), not per-tick spam
     # The rotator tick runs in its own thread so a stalled main loop cannot stop rotation
     # (incident 2026-10-03, see _RotatorTickThread). daemon=True: it can never block exit.
-    ticker = _RotatorTickThread(next(t for t in tasks if t.own_thread))
+    ticker = _RotatorTickThread(next(t for t in tasks if t.name == "oauth-rotator-tick"))
     ticker.start()
+    spawn_watcher = _RotatorTickThread(next(t for t in tasks if t.name == "spawn-watch"), "spawn-watch")
+    spawn_watcher.start()
     # Own thread for the alert evaluation: a hung tick must not suppress its own tick-stalled alarm.
     alerter = _RotatorAlertThread()
     alerter.start()
@@ -5491,6 +5513,7 @@ def main() -> int:
                 tasks, yielded, harness_backend.read_owner_leases(), time.time()
             )
             ticker.set_yielded("oauth-rotator-tick" in yielded)
+            spawn_watcher.set_yielded("spawn-watch" in yielded)
             alerter.set_tick_yielded("oauth-rotator-tick" in yielded)
             if bool(yielded) != chores_yielded_last_loop:  # log transitions, not every tick
                 chores_yielded_last_loop = bool(yielded)
@@ -5584,6 +5607,7 @@ def main() -> int:
         # Daemon thread: without an explicit stop, a pass mid-scan or mid-notify at exit is killed part-way.
         size_watch.shutdown(5)
         overrun_watch.shutdown(5)
+        spawn_watcher.shutdown(5)
         if exit_reason == "kill-switch":
             # A DELIBERATE stop, so the OS keepalive must go — launchd `KeepAlive: true`
             # / `ThrottleInterval: 30` and systemd `Restart=always` would otherwise
