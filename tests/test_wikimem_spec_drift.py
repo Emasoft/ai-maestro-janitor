@@ -62,6 +62,7 @@ VERBS = (
     "replace-mem-topic",
     "delete-mem-topic",
     "delete-mem-atom",
+    "move-mem-atom",
     "merge-mem-topic",
     "merge-mem-atom",
     "split-mem-topic",

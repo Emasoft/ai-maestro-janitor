@@ -70,7 +70,8 @@ atom/page/lesson is impossible by construction, and each validates + reindexes a
 
 Also available: `delete-mem-topic`/`delete-mem-atom` (remove, never bypassing the recall
 guarantees), `merge-mem-topic`/`merge-mem-atom` (fold duplicates together), `split-mem-topic`/
-`split-mem-atom` (break up an over-long page or atom), and `reference-mem-topic`/
+`split-mem-atom` (break up an over-long page or atom), `move-mem-atom` (lift an atom out of a
+footer section), and `reference-mem-topic`/
 `reference-mem-atom` (wire a bidirectional `[[wikilink]]`) — reach for whichever matches the
 edit you actually intend, instead of hand-authoring it.
 

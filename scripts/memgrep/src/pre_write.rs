@@ -29,6 +29,20 @@ use crate::memory::{
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// Can `line` stand inside a page's frontmatter: blank, indented (a nested or folded value), a list
+/// item, a `# ` comment or a `key:` line? A `##` heading is body: 0 of 1,435 pages of the live
+/// stores carry one there, and it is what a page that lost its closing `---` shows first.
+fn is_frontmatter_line(line: &str) -> bool {
+    static KEY: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r#"^["']?\w[\w.-]*["']?\s*:(\s|$)"#).expect("static regex"));
+    line.trim().is_empty()
+        || line.starts_with([' ', '\t'])
+        || line.starts_with("- ")
+        || (line.starts_with('#') && !line.starts_with("##"))
+        || KEY.is_match(line)
+}
+
 /// Validate the PROPOSED final bytes of ONE page write against the write-gate floor.
 ///
 /// Runs `lint_page_text` report-only on `proposed` and refuses when ANY finding is classified
@@ -43,14 +57,21 @@ pub(crate) fn prepare(dest: &Path, proposed: &str) -> Result<()> {
     // #445: an opening `---` with no closing line turns the whole page into frontmatter, and
     // every page parser then sees no body. The lint catalog below does not notice it.
     let mut fm = proposed.lines();
-    if fm.next().is_some_and(|l| l.trim_end() == "---")
-        && !fm.any(|l| matches!(l.trim_end(), "---" | "..."))
-    {
-        anyhow::bail!(
-            "write gate refused {}: the frontmatter opens with `---` and is never closed — \
-             nothing was written",
-            dest.display()
-        );
+    if fm.next().is_some_and(|l| l.trim_end() == "---") {
+        let block: Vec<&str> =
+            fm.by_ref().take_while(|l| !matches!(l.trim_end(), "---" | "...")).collect();
+        // A rule further down the body also looks like the closing line, so the block between must
+        // read as frontmatter.
+        let stray = block.iter().position(|l| !is_frontmatter_line(l));
+        let closed = proposed.lines().nth(block.len() + 1).is_some();
+        if !closed || stray.is_some() {
+            anyhow::bail!(
+                "write gate refused {}: the frontmatter opens with `---` and is never closed{} — \
+                 nothing was written",
+                dest.display(),
+                stray.map(|i| format!(" (line {} is not a frontmatter line)", i + 2)).unwrap_or_default()
+            );
+        }
     }
     let blocked: Vec<_> = lint_page_text(dest, proposed, false)
         .into_iter()
@@ -440,6 +461,43 @@ fn refuse_lost_link_structure(
     )
 }
 
+/// #446: a write that introduces or changes a page's description is held to the lint minimum (and
+/// may not drop the description). Judged on the SET of distinct phrases, so re-quoting or removing
+/// repeats touches nothing and an old thin page stays editable. `merge-mem-topic`'s union, where
+/// every added phrase was already on a page of the batch, writes no new description either.
+fn refuse_thin_description(writes: &[(&Path, &str)]) -> Result<()> {
+    let phrases = |text: &str| -> BTreeSet<String> {
+        let fm = crate::md::parse_frontmatter(text);
+        let desc = fm.get("description").or_else(|| fm.get("summary")).map(String::as_str).unwrap_or("");
+        crate::memory::page_description_phrases(desc).iter().map(|p| p.to_lowercase()).collect()
+    };
+    let mut old: Vec<BTreeSet<String>> = Vec::with_capacity(writes.len());
+    for (dest, _) in writes {
+        old.push(phrases(&read_for_inventory(dest)?));
+    }
+    let batch: BTreeSet<String> = old.iter().flatten().cloned().collect();
+    for ((dest, text), before) in writes.iter().zip(&old) {
+        let after = phrases(text);
+        // A page with no description, before and after, is `page-no-description` legacy debt.
+        if after == *before || (!before.is_empty() && after.is_superset(before) && after.is_subset(&batch)) {
+            continue;
+        }
+        // The lint's own finding, so the minimum, its env knob and its wording have one owner.
+        if let Some(v) = lint_page_text(dest, text, false)
+            .into_iter()
+            .find(|v| matches!(v.code, "page-description-too-few-phrases" | "page-no-description"))
+        {
+            anyhow::bail!(
+                "write gate refused {}: [{}] — {} — nothing was written",
+                dest.display(),
+                v.code,
+                v.msg
+            );
+        }
+    }
+    Ok(())
+}
+
 /// The batch half of the gate (TRDD-XI10BA5D A2 step 5 wave 2): prepare EVERY page's proposed
 /// bytes (lint floor per page, `prepare`), refuse a batch-INTERNAL duplicate id (TRDD-GD24IL7O:
 /// an id on two different proposed pages is invisible to the union compare — see
@@ -465,7 +523,8 @@ pub(crate) fn prepare_batch_gated(writes: &[(&Path, &str)], policy: &GatePolicy)
     refuse_introduced_downward_links(&roots, writes)?;
     refuse_introduced_one_sided_links(&roots, writes)?;
     enforce_id_rules(&old, &proposed_inv, policy)?;
-    refuse_lost_link_structure(&roots, writes, policy)
+    refuse_lost_link_structure(&roots, writes, policy)?;
+    refuse_thin_description(writes)
 }
 
 /// The scope roots the batch's cross-page checks (duplicate ids, link law) judge the batch over:
@@ -1774,4 +1833,33 @@ mod tests {
             .expect("removing a broken link is a repair");
     }
 
+    /// #445: the closing `---` is gone, but a rule further down the body looks like one. The block
+    /// between is judged by its content; a sound page with a rule in its body stays accepted.
+    #[test]
+    fn gate_refuses_a_lost_closing_line_hidden_by_a_later_rule() {
+        let dir = crate::test_tmp::temp_dir("gate-445-rule");
+        let page = dir.join("p.md");
+        let fm = "---\nname: p\ndescription: \"one / two / three / four\"\nmetadata:\n  node_type: memory\ntags:\n- x\n\
+                  # a comment\nlong: >-\n  folded: text, any\n\n  more\n";
+        let before = format!("{fm}---\nbody\n\n---\n\nmore\n");
+        write_gated(&page, &before).expect("a rule in the body of a sound page is legal");
+        let sound = std::fs::read_to_string(&page).unwrap();
+
+        for body in [
+            "body\n\n---\n\nmore\n",
+            "# Title\n\nNote: this is prose, not a key\nsecond line\n\n---\n",
+            "^ATOM-GATE-0445 [keywords: k]\n\n---\n",
+            "# Title\n\n## See also\n\n- [[p]]\n\n---\n",
+            "body\n\n...\n",
+        ] {
+            let err = write_gated(&page, &format!("{fm}{body}"))
+                .expect_err("a frontmatter that swallows the body must refuse")
+                .to_string();
+            assert!(err.contains("never closed"), "{body:?}: {err}");
+            assert_eq!(std::fs::read_to_string(&page).unwrap(), sound);
+        }
+        // The page damaged before this rule existed is repaired through the same gate.
+        std::fs::write(&page, format!("{fm}body\n\n---\n")).unwrap();
+        write_gated(&page, &format!("{fm}---\nbody\n\n---\n")).expect("the repair must pass");
+    }
 }

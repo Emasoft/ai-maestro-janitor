@@ -378,7 +378,7 @@ fn parse_note_status(meta: &str) -> String {
 /// differ but both yield `key → value-array`, so the SAFETY property below can be stated once
 /// instead of re-derived per element type. It was originally lesson-only, which is why an atom's
 /// `status:` was written and never read (plan Phase 1d).
-fn status_from_props(props: &BTreeMap<String, Vec<String>>) -> String {
+pub(crate) fn status_from_props(props: &BTreeMap<String, Vec<String>>) -> String {
     match props
         .get("status")
         .and_then(|v| v.first())
@@ -1259,6 +1259,11 @@ fn graph_from_notes(
                         .cloned();
                     atom = target.is_some();
                 }
+            }
+            // #371: `[[link]]` in prose shows the wikilink syntax ("each leaving a [[link]] back"),
+            // it names no page. Only while nothing answers to `link`: a page of that name is real.
+            if target.is_none() && !external && l.url.trim().eq_ignore_ascii_case("link") {
+                continue;
             }
             if !atom
                 && let Some(t) = &target
@@ -3594,6 +3599,17 @@ fn cmd_new_page_content(a: NewPageArgs) -> Result<()> {
         );
     }
 
+    // #446: the gate judges a description it can see change; on a create an absent one is this
+    // verb's to refuse, or the page would start with no recall surface at all.
+    let fm = md::parse_frontmatter(&proposed);
+    let desc = fm.get("description").or_else(|| fm.get("summary")).map(String::as_str).unwrap_or("");
+    if page_description_phrases(desc).is_empty() {
+        anyhow::bail!(
+            "the content has no frontmatter `description:` [page-no-description] — it is the recall \
+             surface of the page: give it `/`-separated phrases; nothing was written"
+        );
+    }
+
     // Within-page id uniqueness at the verb's own surface — the same gate blind spot
     // replace-mem-topic refuses at its surface (mem_replace.rs doc comment); a create has no
     // --retire-atom, so every duplicate is simply refused.
@@ -4618,7 +4634,7 @@ fn unclosed_fence_line(text: &str) -> Option<usize> {
 /// rather than re-implementing them — so the hint appears exactly when a walker is confused and
 /// never when it is not. That sharing is the point: this hint and the walkers previously carried
 /// two copies of an odd/even count, and two copies of a rule are two rules the moment one is fixed.
-fn unclosed_fence_hint(text: &str) -> String {
+pub(crate) fn unclosed_fence_hint(text: &str) -> String {
     match unclosed_fence_line(text) {
         Some(i) => format!(
             ". NOTE: this page has an UNCLOSED code fence at line {} — every atom below it is \
@@ -4819,7 +4835,7 @@ fn refuse_dropped_citations(
 /// The 0-based half-open segment `[marker_idx, end)` covering the WHOLE atom opened at `marker_idx`:
 /// its marker line plus every body line up to (not including) the next marker / heading / EOF, with
 /// trailing blank lines trimmed. Fence-aware. `migrate` lifts exactly this segment.
-fn atom_segment_end(lines: &[&str], marker_idx: usize) -> usize {
+pub(crate) fn atom_segment_end(lines: &[&str], marker_idx: usize) -> usize {
     let mut fence: Option<Fence> = None;
     let mut end = lines.len();
     for (i, line) in lines.iter().enumerate().skip(marker_idx + 1) {
@@ -5184,6 +5200,7 @@ pub fn cmd_migrate_cli(args: &[String]) -> Result<()> {
             a.to.canonicalize().ok().and_then(|p| scope_layer(&p)),
         )
         && to_s.rank < from_s.rank
+        && !published_to_user_exemption(from_s, to_s, &canonical_link_path(&a.to), &user_published_pages())
     {
         anyhow::bail!(
             "--leave-link would link DOWN from {} page `{}` to {} page `{}` — {}. Migrate \
@@ -5329,6 +5346,17 @@ struct EditArgs {
 /// touch the wrong occurrence.
 pub fn cmd_edit_cli(args: &[String]) -> Result<()> {
     let a = EditArgs::parse_from(std::iter::once("memgrep update-mem-topic".to_string()).chain(args.iter().cloned()));
+    // #386: the harness index is no wikimem page. Every pointer line of it is a one-way link, so
+    // the gate would refuse with one violation per line and name no way forward.
+    if a.page.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(MEMORY_MD)) {
+        anyhow::bail!(
+            "{} is the harness's index, not a wikimem page, so update-mem-topic does not edit it. To \
+             repoint its links from a merged-away page to the surviving one run the janitor helper \
+             `scripts/memory_md_redirect_cli.py --root <memory folder> --retired <slug> --survivor \
+             <slug>` (in the ai-maestro-janitor plugin); nothing was written",
+            a.page.display()
+        );
+    }
 
     let old = std::fs::read_to_string(&a.old_file)
         .with_context(|| format!("read --old-file {}", a.old_file.display()))?;
@@ -6995,6 +7023,8 @@ pub(crate) fn downward_reason(to: ScopeLayer) -> &'static str {
 /// substrings still match on the raw string. (`scope_layer` matches override roots on canonical
 /// forms and hardcoded roots on the raw string — the raw spelling alone would MISS an aliased or
 /// relative path, which is exactly the fail-open hole this canonicalize-with-fallback closes.)
+/// One rank-mismatched pair is legal (issue 436): a USER page and a PROJECT page published to USER
+/// by symlink — the same `published_to_user_exemption` lint and the write gate apply.
 /// Known ceiling: a NOT-YET-EXISTING path reached through a symlink alias is unclassifiable
 /// (raw spelling has no substrings, canonicalize fails) — fails open. Fail-open on `None`
 /// generally: an unmapped path is not proof of a violation — a test fixture or relocated root
@@ -7009,6 +7039,15 @@ pub(crate) fn guard_downward_cross_scope(page: &Path, to: &Path) -> Result<()> {
     let (Some(from_s), Some(to_s)) = (classify(page), classify(to)) else {
         return Ok(());
     };
+    // Issue 436: the pair wires one downward edge, and that edge is legal when lint and the write
+    // gate say so. One shared predicate, asked in both orders.
+    let published = user_published_pages();
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    if published_to_user_exemption(from_s, to_s, &canon(to), &published)
+        || published_to_user_exemption(to_s, from_s, &canon(page), &published)
+    {
+        return Ok(());
+    }
     if to_s.rank < from_s.rank {
         anyhow::bail!(
             "would link DOWN from {} page `{}` to {} page `{}` — {}. Cross-scope references go strictly upward; record the pointer on the {} page some other way.",
@@ -8772,6 +8811,8 @@ pub(crate) fn lint_page_text_scoped(
 ///   (`cmd_new_page_cli`, split's `check_page_description`, `check_keyword_floor`); a
 ///   whole-result lint cannot express "only what the write touched", so wiring the lint floors
 ///   here would re-refuse the legacy corpus the lint floors exist to tolerate.
+///   The gate does hold a description the write itself introduces or changes to the page floor (4):
+///   that needs the page on disk, so it is `pre_write::refuse_thin_description`, not a code here.
 /// - `publish-globally-not-symlinked` / `publish-globally-conflict`: the write path's own
 ///   `normalize_page_until_clean` fixed point owns these (TRDD-RY0IJBJI: every state autofixes),
 ///   and `TrueNoSymlink`'s fix is commit-time symlink creation — a gate refusing on it would
@@ -15046,23 +15087,26 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
     }
 
 
-    /// Issue 436 changes lint and the write gate ONLY. The pair guard that reference, split, merge and
-    /// migrate share (`guard_downward_cross_scope`) must still refuse a USER page paired with a
-    /// symlink-published PROJECT page in BOTH orders: merge/split MOVE content, so that is a
-    /// separate decision (follow-up card).
+    /// Issue 436: the pair guard of reference, split and merge follows the lint: a USER page may be
+    /// paired with a symlink-published PROJECT page, in both orders. A page that nothing publishes,
+    /// and a LOCAL page behind a USER symlink, stay refused.
     #[cfg(unix)]
     #[test]
-    fn pair_guard_still_refuses_a_user_published_project_pair_in_both_orders() {
-        let (root, _local, project, user) = publish_link_scopes("guard-436");
+    fn pair_guard_allows_only_a_published_project_page_beside_a_user_page() {
+        let (root, local, project, user) = publish_link_scopes("guard-436");
         let (shared, reader) = (project.join("shared.md"), user.join("reader.md"));
-        std::fs::write(&shared, "---\nname: shared\n---\nP.\n").unwrap();
-        std::fs::write(&reader, "---\nname: reader\n---\nU.\n").unwrap();
+        let (plain, secret) = (project.join("plain.md"), local.join("secret.md"));
+        for p in [&shared, &reader, &plain, &secret] {
+            std::fs::write(p, "---\nname: x\n---\nP.\n").unwrap();
+        }
         std::os::unix::fs::symlink(&shared, user.join("shared.md")).unwrap();
-        let down = guard_downward_cross_scope(&reader, &shared);
-        let up = guard_downward_cross_scope(&shared, &reader);
+        std::os::unix::fs::symlink(&secret, user.join("secret.md")).unwrap();
+        let both = |a: &Path, b: &Path| {
+            [guard_downward_cross_scope(a, b).is_ok(), guard_downward_cross_scope(b, a).is_ok()]
+        };
+        let got = [both(&reader, &shared), both(&reader, &plain), both(&reader, &secret), both(&shared, &secret)];
         let _ = std::fs::remove_dir_all(&root);
-        assert!(down.is_err(), "USER -> published PROJECT pair must stay refused by the verbs");
-        assert!(up.is_err(), "published PROJECT -> USER pair must stay refused by the verbs");
+        assert_eq!(got, [[true, true], [false, false], [false, false], [false, false]]);
     }
 
     /// Two distinct USER stores (`MEMGREP_USER_MEM_ROOT` and `WIKIMEM_USER_SCOPE_PATH` differ): a
@@ -16114,10 +16158,9 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         }
 
         // The proposed bytes: publish-globally: true → commit's normalize loop owns creating the
-        // USER-side link. Everything else matches the step-3 gate's passing surface (thin
-        // description etc. are grandfathered — no floor finding on this shape).
+        // USER-side link. Everything else matches the step-3 gate's passing surface.
         let proposed = "---\nname: p\nocd: 2026-01-01\nlmd: 2026-01-02\npublish-globally: true\n\
-                        description: \"d\"\n---\nbody\n\n## Notes and lessons learned\n";
+                        description: \"a / b / c / d\"\n---\nbody\n\n## Notes and lessons learned\n";
         let link = user_root.join("p.md");
 
         let res = crate::pre_write::write_gated(&page, proposed);

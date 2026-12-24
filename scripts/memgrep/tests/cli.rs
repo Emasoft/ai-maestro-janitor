@@ -5135,7 +5135,7 @@ fn lint_flags_a_raw_control_byte_at_error_and_echoes_no_page_content() {
 #[test]
 fn update_mem_topic_repairs_a_control_byte_sitting_in_frontmatter() {
     let d = TempDir::new("ctrlbyte-repair-frontmatter");
-    let bad_desc = format!("a fact with a stray byte here{CONTROL_BYTE} in the frontmatter");
+    let bad_desc = format!("one / two / three / a fact with a stray byte here{CONTROL_BYTE} in the frontmatter");
     d.write(
         "corrupt.md",
         &format!(
@@ -5145,7 +5145,7 @@ fn update_mem_topic_repairs_a_control_byte_sitting_in_frontmatter() {
     );
     let page = d.join("corrupt.md");
     let old_fixture = TempFixture::new("old-fm.txt", &bad_desc);
-    let clean_desc = "a fact with the stray byte removed in the frontmatter";
+    let clean_desc = "one / two / three / a fact with the stray byte removed in the frontmatter";
     let new_fixture = TempFixture::new("new-fm.txt", clean_desc);
 
     let (out, err, code) = run_full(&[
@@ -7140,4 +7140,300 @@ fn atom_provenance_flags_are_found_by_find_claude_mem_ref() {
 
     assert!(found.contains(&id) && found.contains("def456"), "{found}");
     assert!(!std::fs::read_to_string(page).unwrap().contains("abc123"));
+}
+
+/// Run one gated page write (`replace-mem-topic` with the whole content) and return its result.
+fn replace_page(d: &TempDir, page: &str, content: &str) -> (String, String, i32) {
+    d.write("next.txt", content);
+    let next = d.join("next.txt");
+    run_full(&["replace-mem-topic", "--page", page, "--content-file", next.to_str().unwrap()])
+}
+
+/// #446: the write gate holds a description to the lint minimum on every write path, and leaves an
+/// old thin page editable as long as the edit does not touch its description.
+#[test]
+fn write_paths_refuse_a_description_below_the_lint_minimum() {
+    let d = TempDir::new("desc-floor-446");
+    let text = |desc: &str, body: &str| {
+        format!(
+            "---\nname: p\ndescription: \"{desc}\"\nocd: 2026-01-01\nlmd: 2026-01-01\n---\n\
+             {body}\n\n## Notes and lessons learned\n"
+        )
+    };
+    let full = text("one / two / three / four", "body");
+    d.write("p.md", &full);
+    let page = d.join("p.md");
+    let page = page.to_str().unwrap();
+    let refused = |(_, err, code): (String, String, i32), what: &str| {
+        assert_ne!(code, 0, "{what} must be refused");
+        assert!(err.contains("page-description-too-few-phrases"), "{what}: {err}");
+    };
+
+    // Whole-page content, exact-text update, and the removal of the description.
+    refused(replace_page(&d, page, &text("one / two", "body")), "replace-mem-topic");
+    d.write("old.txt", "one / two / three / four");
+    d.write("new.txt", "one / two");
+    let (old, new) = (d.join("old.txt"), d.join("new.txt"));
+    let update = [
+        "update-mem-topic", "--page", page, "--old-file", old.to_str().unwrap(), "--new-file",
+        new.to_str().unwrap(),
+    ];
+    refused(run_full(&update), "update-mem-topic");
+    let (_, err, code) =
+        replace_page(&d, page, &full.replace("description: \"one / two / three / four\"\n", ""));
+    assert_ne!(code, 0, "dropping the description must be refused");
+    assert!(err.contains("page-no-description"), "{err}");
+    assert_eq!(std::fs::read_to_string(page).unwrap(), full, "a refusal writes nothing");
+
+    // A new page from content.
+    let root = d.join("local");
+    std::fs::create_dir_all(&root).unwrap();
+    for (desc, ok) in [("", false), ("one / two", false), ("one / two / three / four", true)] {
+        d.write("c.txt", &text(desc, "body").replace("name: p\n", "name: made\n"));
+        let out = run_full_env(
+            &[
+                "new-mem-topic", "--scope", "local", "--name", "made", "--content-file",
+                d.join("c.txt").to_str().unwrap(),
+            ],
+            "WIKIMEM_LOCAL_SCOPE_PATH",
+            root.to_str().unwrap(),
+        );
+        if ok {
+            assert_eq!(out.2, 0, "{}", out.1);
+        } else {
+            assert_ne!(out.2, 0, "`{desc}` must be refused");
+            assert!(out.1.contains(if desc.is_empty() { "page-no-description" } else { "too-few-phrases" }), "{}", out.1);
+        }
+    }
+
+    // An old page below the minimum: a body edit passes, also with the description re-quoted; a
+    // description edit that stays below does not; one that reaches the minimum does.
+    d.write("p.md", &text("one / two", "body"));
+    assert_eq!(replace_page(&d, page, &text("one / two", "new body")).2, 0);
+    let requoted = text("one / two", "b").replace("\"one / two\"", "'one / two'");
+    assert_eq!(replace_page(&d, page, &requoted).2, 0);
+    refused(replace_page(&d, page, &text("one / two / three", "b")), "a short extension");
+    assert_eq!(replace_page(&d, page, &full).2, 0);
+}
+
+/// #386: `update-mem-topic` on the harness index names the helper that repoints its links.
+#[test]
+fn update_mem_topic_on_memory_md_names_the_redirect_helper() {
+    let d = TempDir::new("memory-md-386");
+    let index = "- [Old](old.md) — hook\n";
+    d.write("MEMORY.md", index);
+    d.write("old.txt", "old.md");
+    d.write("new.txt", "new.md");
+
+    let (_, err, code) = run_full(&[
+        "update-mem-topic", "--page", d.join("MEMORY.md").to_str().unwrap(), "--old-file",
+        d.join("old.txt").to_str().unwrap(), "--new-file", d.join("new.txt").to_str().unwrap(),
+    ]);
+
+    assert_ne!(code, 0);
+    assert!(err.contains("scripts/memory_md_redirect_cli.py"), "{err}");
+    assert_eq!(std::fs::read_to_string(d.join("MEMORY.md")).unwrap(), index);
+}
+
+/// A hub whose link sections hold atoms (the #358 shape), and the two pages it links.
+fn hub_358(d: &TempDir) -> (String, String) {
+    let head = |name: &str| {
+        format!(
+            "---\nname: {name}\ndescription: \"one / two / three / four\"\nocd: 2026-01-01\n\
+             lmd: 2026-01-01\n---\n"
+        )
+    };
+    for leaf in ["leaf-a", "leaf-b", "leaf-c"] {
+        d.write(
+            &format!("{leaf}.md"),
+            &format!("{}body\n\n## See also\n\n- [[hub]]\n\n## Notes and lessons learned\n", head(leaf)),
+        );
+    }
+    let hub = format!(
+        "{}^ATOM-LIVE-0358 [desc: \"the live fact\", keywords: live, ocd: 2026-01-01, lmd: 2026-01-01]\n\
+         the live fact\n\n\
+         ## Applies to\n\n- [[leaf-c]]\n\n\
+         ^ATOM-FRST-0358 [desc: \"first\", keywords: first, ocd: 2026-01-01, lmd: 2026-01-01]\n\
+         - [[leaf-a]] — first text. [^1]\n\n    indented code line\n\n\
+         ^ATOM-SCND-0358 [desc: \"second\", keywords: second, ocd: 2026-01-01, lmd: 2026-01-01]\n\n\
+         - [[leaf-b]] — second text.\n\n\
+         ## Superseded\n\n\
+         ^ATOM-GONE-0358 [desc: \"gone\", keywords: gone, status: superseded, ocd: 2026-01-01, lmd: 2026-01-01]\n\
+         old fact\n\n\
+         ## Notes and lessons learned\n\n\
+         [^1]: [id: ATOM-LESS-0358, status: valid, keywords: k, ocd: 2026-01-01, lmd: 2026-01-01] \
+         DO NOT x, BECAUSE y. DO z instead.\n",
+        head("hub")
+    );
+    d.write("hub.md", &hub);
+    (d.join("hub.md").to_str().unwrap().to_string(), hub)
+}
+
+/// #358 item 4: the move verb lifts an atom out of a link section, keeps its id, its lesson and
+/// every link (as a bare bullet where the atom stood), and touches no other atom.
+#[test]
+fn move_mem_atom_lifts_an_atom_above_the_footer_and_keeps_its_links() {
+    let d = TempDir::new("move-358");
+    let (page, before) = hub_358(&d);
+
+    let (out, err, code) = run_full(&["move-mem-atom", "--page", &page, "--atom", "ATOM-FRST-0358"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("ATOM-FRST-0358"), "{out}");
+    let after = std::fs::read_to_string(&page).unwrap();
+
+    let expected = before
+        .replace(
+            "^ATOM-FRST-0358 [desc: \"first\", keywords: first, ocd: 2026-01-01, lmd: 2026-01-01]\n\
+             - [[leaf-a]] — first text. [^1]\n\n    indented code line\n\n",
+            "",
+        )
+        .replace("- [[leaf-c]]\n", "- [[leaf-c]]\n- [[leaf-a]]\n")
+        .replace(
+            "the live fact\n\n## Applies to",
+            "the live fact\n\n\
+             ^ATOM-FRST-0358 [desc: \"first\", keywords: first, ocd: 2026-01-01, lmd: 2026-01-01]\n\
+             - [[leaf-a]] — first text. [^1]\n\n    indented code line\n\n## Applies to",
+        );
+    assert_eq!(after, expected);
+
+    // The second atom of the section follows; the page then has no misplaced atom left.
+    let (_, err, code) = run_full(&["move-mem-atom", "--page", &page, "--atom", "SCND0358"]);
+    assert_eq!(code, 0, "{err}");
+    let done = std::fs::read_to_string(&page).unwrap();
+    assert!(done.contains("- [[leaf-c]]\n- [[leaf-a]]\n- [[leaf-b]]\n\n## Superseded"), "{done}");
+    assert!(done.find("^ATOM-FRST-0358") < done.find("^ATOM-SCND-0358"), "{done}");
+    let (lint, _) = run_with_code(&["lint", "--no-fix", d.as_str()]);
+    for code in ["foreign-content-in-link-section", "link-one-sided", "lesson-uncited"] {
+        assert!(!lint.contains(code), "{code}: {lint}");
+    }
+
+    // An atom already in place is a no-op.
+    let (out, _, code) = run_full(&["move-mem-atom", "--page", &page, "--atom", "ATOM-FRST-0358"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("already above"), "{out}");
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), done);
+}
+
+/// #358 item 4: what the move verb refuses, and the dry run, leave the page byte-identical.
+#[test]
+fn move_mem_atom_refusals_and_dry_run_write_nothing() {
+    let d = TempDir::new("move-refuse-358");
+    let (page, before) = hub_358(&d);
+    let mv = |extra: &[&str]| {
+        run_full(&[&["move-mem-atom", "--page", page.as_str()], extra].concat())
+    };
+
+    let (out, err, code) = mv(&["--atom", "ATOM-FRST-0358", "--dry-run"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("- [[leaf-c]]\n- [[leaf-a]]\n"), "the dry run shows the page: {out}");
+    for (extra, needle) in [
+        (vec!["--atom", "ATOM-GONE-0358"], "superseded"),
+        (vec!["--atom", "ATOM-LESS-0358"], "lesson"),
+        (vec!["--atom", "ATOM-NONE-0358"], "no atom answering"),
+        (vec!["--atom", "ATOM-FRST-0358", "--base-sha256", "00"], "reread"),
+    ] {
+        let (_, err, code) = mv(&extra);
+        assert_ne!(code, 0, "{extra:?} must be refused");
+        assert!(err.contains(needle), "{extra:?}: {err}");
+    }
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), before);
+    let help = run(&["move-mem-atom", "--help"]);
+    assert!(help.contains("--base-sha256") && help.contains("EXAMPLES"), "{help}");
+}
+
+/// #436, the issue's reproducer, plus the verbs: a USER page and a PROJECT page that a symlink in
+/// the USER root publishes can be linked, split and merged; an unpublished one stays refused.
+#[cfg(unix)]
+#[test]
+fn a_symlink_published_page_can_be_referenced_split_and_merged_from_user_scope() {
+    let d = TempDir::new("published-436");
+    let (user, project) = (d.join("user"), d.join("project"));
+    let page = |name: &str, atom: &str| {
+        format!(
+            "---\nname: {name}\ndescription: \"one / two / three / four\"\nocd: 2026-01-01\n\
+             lmd: 2026-01-01\npublish-globally: {}\n---\n\
+             ^{atom} [desc: \"a fact\", keywords: k, ocd: 2026-01-01, lmd: 2026-01-01]\na fact\n\n\
+             ^{atom}X [desc: \"a fact\", keywords: k, ocd: 2026-01-01, lmd: 2026-01-01]\nmore\n\n\
+             ## Notes and lessons learned\n",
+            name == "shared-page"
+        )
+    };
+    for dir in [&user, &project] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::fs::write(project.join("shared-page.md"), page("shared-page", "ATOM-SHRD-0436")).unwrap();
+    std::fs::write(project.join("inner.md"), page("inner", "ATOM-INNR-0436")).unwrap();
+    std::fs::write(user.join("reader.md"), page("reader", "ATOM-READ-0436")).unwrap();
+    std::os::unix::fs::symlink(project.join("shared-page.md"), user.join("shared-page.md")).unwrap();
+    let mg = |args: &[&str]| {
+        let out = memgrep_cmd(env!("CARGO_BIN_EXE_memgrep"))
+            .args(args)
+            .env("WIKIMEM_USER_SCOPE_PATH", &user)
+            .env("MEMGREP_USER_MEM_ROOT", &user)
+            .env("WIKIMEM_PROJECT_SCOPE_PATH", &project)
+            .output()
+            .expect("failed to run memgrep");
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        (text(&out.stdout) + &text(&out.stderr), out.status.success())
+    };
+    let s = |p: std::path::PathBuf| p.to_str().unwrap().to_string();
+    let (reader, shared, inner) =
+        (s(user.join("reader.md")), s(project.join("shared-page.md")), s(project.join("inner.md")));
+
+    for (from, to) in [(&reader, &inner), (&inner, &reader)] {
+        let (out, ok) = mg(&["reference-mem-topic", "--page", from, "--to", to]);
+        assert!(!ok && out.contains("PORTABILITY"), "an unpublished pair stays refused: {out}");
+    }
+    let (out, ok) = mg(&["reference-mem-topic", "--page", &reader, "--to", &shared]);
+    assert!(ok, "{out}");
+    let (out, ok) =
+        mg(&["reference-mem-atom", "--page", &shared, "--atom", "ATOM-SHRD-0436", "--to", &reader]);
+    assert!(ok, "{out}");
+    let (out, ok) = mg(&[
+        "lint", s(user.clone()).as_str(), s(project.clone()).as_str(), "--no-fix", "--select",
+        "link-downward-cross-scope",
+    ]);
+    assert!(ok, "the reproducer of the issue: {out}");
+
+    // Split: a part of the published page goes to a new USER page; the other way makes a new
+    // PROJECT page, which nothing publishes yet.
+    let split = |page: &str, atom: &str, into: &str, name: &str| {
+        mg(&[
+            "split-mem-topic", "--page", page, "--atoms", atom, "--into", into, "--name", name,
+            "--description", FIXTURE_PAGE_DESC,
+        ])
+    };
+    let (out, ok) = split(&shared, "ATOM-SHRD-0436X", &s(user.join("part.md")), "part");
+    assert!(ok, "{out}");
+    let (out, ok) = split(&reader, "ATOM-READ-0436X", &s(project.join("new.md")), "new");
+    assert!(!ok && out.contains("PORTABILITY"), "{out}");
+
+    // `migrate-mem-atom --leave-link` has its own copy of the pair check.
+    for (to, allowed) in [(&inner, false), (&shared, true)] {
+        let (out, ok) = mg(&[
+            "migrate-mem-atom", "ATOM-READ-0436X", "--from", &reader, "--to", to, "--leave-link",
+        ]);
+        assert_eq!(ok, allowed, "{out}");
+    }
+
+    let (out, ok) = mg(&["merge-mem-topic", "--from", &reader, "--into", &shared]);
+    assert!(ok, "{out}");
+    assert!(std::fs::read_to_string(&shared).unwrap().contains("^ATOM-READ-0436 "));
+}
+
+/// #371: `[[link]]` in prose shows the syntax; every other missing target is still broken.
+#[test]
+fn links_broken_ignores_the_placeholder_word_link() {
+    let d = TempDir::new("placeholder-371");
+    d.write("a.md", "---\nname: a\n---\neach leaving a [[link]] back, `[[code]]`, [[Link]]\n\n[[links]]\n");
+
+    let broken = run(&["links", "--broken", d.as_str()]);
+    assert!(!broken.contains("-> link ") && !broken.contains("-> Link "), "{broken}");
+    assert!(broken.contains("-> links "), "a real target stays checked: {broken}");
+    assert!(!broken.contains("code"), "{broken}");
+
+    // A page that is really called `link` is a real target again.
+    d.write("link.md", "---\nname: link\n---\nbody\n");
+    let all = run(&["links", d.as_str()]);
+    assert!(all.contains("-> link ") && all.contains("link.md"), "{all}");
 }
