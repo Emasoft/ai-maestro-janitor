@@ -353,6 +353,8 @@ async function main(): Promise<{ code: number; stdout: string }> {
   const writeSkipped = {} as Record<WriteSkipReason, number>
   for (const reason of WRITE_SKIP_REASONS) writeSkipped[reason] = 0
   const writeSkipRecords: Array<{ path: string; reason: WriteSkipReason }> = []
+  // janitor#454: the git causes already printed, one line each.
+  const gitCauses = new Set<string>()
   let residualTotal = 0
   const residualRecords: Array<{ path: string; kind: string; count: number }> = []
   let filesNotScanned = 0
@@ -403,6 +405,16 @@ async function main(): Promise<{ code: number; stdout: string }> {
     findingsNotRedacted += found
     if (reply?.outcome === 'skip') {
       writeSkipped[reply.reason]++
+      if (reply.gitCause !== undefined) {
+        // Rebuilt from the typed fields, each held to a short code, so no free text of the worker reaches this stream.
+        const { step, status, signal, errorCode } = reply.gitCause
+        const code = (value: string | null): string => (value !== null && /^[A-Za-z0-9_-]{1,32}$/.test(value) ? value : 'none')
+        const line = `shield-scan: git check failed: step ${code(step)}, exit status ${Number.isInteger(status) ? status : 'none'}, signal ${code(signal)}, spawn error ${code(errorCode)}\n`
+        if (!gitCauses.has(line)) {
+          gitCauses.add(line)
+          process.stderr.write(line)
+        }
+      }
       writeSkipRecords.push({ path: item.rel, reason: reply.reason })
     }
   }

@@ -25,28 +25,34 @@ export function checkWriteTarget(path: string, root: string): 'ok' | Extract<Wri
 // The state of a git operation that rewrites the work tree, per repo (spec R7): the files of a repo in the middle of one are left alone.
 const GIT_OPERATION_PATHS = ['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'BISECT_LOG']
 
-// WHY the cause of a 'failed' answer is written to stderr (janitor#454): a release run got git-check-failed once and nothing said why. It names folders and git's own message, never file text. Once per repo top, because the check runs for every file about to be written. A caller that runs this in a process whose stderr is discarded (the scan worker) still shows nothing.
+// WHY the cause of a 'failed' answer is written to stderr (janitor#454): a release run got git-check-failed once and nothing said why. It names folders and git's own message, never file text. Once per repo top, because the check runs for every file about to be written. The scan worker's stderr is discarded, so it also passes on GitCause: numbers and codes only, never git's text.
+export interface GitCause { step: 'git-entry' | 'rev-parse' | 'path-count'; status: number | null; signal: string | null; errorCode: string | null }
+const noExit = { status: null, signal: null, errorCode: null }
 const reportedTops = new Set<string>()
-function gitFailed(top: string, cause: string): 'failed' {
+function gitFailed(top: string, text: string, cause: GitCause, onFailed: ((cause: GitCause) => void) | undefined): 'failed' {
+  onFailed?.(cause)
   if (!reportedTops.has(top)) {
     reportedTops.add(top)
-    process.stderr.write(`shield git check failed in ${top}: ${cause}\n`)
+    process.stderr.write(`shield git check failed in ${top}: ${text}\n`)
   }
   return 'failed'
 }
 
 // WHY git rev-parse --git-path and not a look at <top>/.git: in a linked worktree .git is a file and the state lives in the worktree's own git dir, which only git can name. WHY a git failure is its own answer (no write) and not "no operation": a repo whose state cannot be read is not known to be idle. WHY no cache: this runs only for a file about to be written, and a cached answer could be stale by the time a merge starts during a long run.
-export function gitOperation(real: string): 'none' | 'operation' | 'failed' {
+export function gitOperation(real: string, onFailed?: (cause: GitCause) => void): 'none' | 'operation' | 'failed' {
   const dir = dirname(real)
   const top = findGitTop(dir)
   if (top === null) return 'none'
-  if (!top.readable) return gitFailed(top.dir, 'its .git entry could not be read')
+  if (!top.readable) return gitFailed(top.dir, 'its .git entry could not be read', { step: 'git-entry', ...noExit }, onFailed)
   const args = ['-c', 'core.fsmonitor=false', '-C', dir, 'rev-parse']
   for (const name of GIT_OPERATION_PATHS) args.push('--git-path', name)
   const done = spawnSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
-  if (done.status !== 0) return gitFailed(top.dir, `git rev-parse: exit status ${done.status}, signal ${done.signal}, spawn error ${done.error?.message ?? 'none'}, stderr: ${done.stderr?.trim() ?? ''}`)
+  if (done.status !== 0) {
+    const cause: GitCause = { step: 'rev-parse', status: done.status, signal: done.signal, errorCode: (done.error as NodeJS.ErrnoException | undefined)?.code ?? null }
+    return gitFailed(top.dir, `git rev-parse: exit status ${done.status}, signal ${done.signal}, spawn error ${done.error?.message ?? 'none'}, stderr: ${done.stderr?.trim() ?? ''}`, cause, onFailed)
+  }
   const paths = done.stdout.split('\n').filter((line) => line !== '')
-  if (paths.length !== GIT_OPERATION_PATHS.length) return gitFailed(top.dir, `git rev-parse answered ${paths.length} paths, expected ${GIT_OPERATION_PATHS.length}`)
+  if (paths.length !== GIT_OPERATION_PATHS.length) return gitFailed(top.dir, `git rev-parse answered ${paths.length} paths, expected ${GIT_OPERATION_PATHS.length}`, { step: 'path-count', ...noExit }, onFailed)
   // The paths are relative to the folder git ran in (-C dir).
   return paths.some((path) => existsSync(resolve(dir, path))) ? 'operation' : 'none'
 }

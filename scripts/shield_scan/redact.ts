@@ -6,6 +6,7 @@ import { redactAll, type Pass } from '../../hooks/secret-shield/pipeline.ts'
 import { addHits, propagates, type Hits } from '../../hooks/secret-shield/patterns.ts'
 import { SHIELD_MARKER, shieldMarker } from '../../hooks/secret-shield/marker.ts'
 import type { VaultEntry } from './vault.ts'
+import type { GitCause } from './writeguard.ts'
 
 // The core exports the grammar of its own marker `mark(kind)` = [JANITOR-REDACTED:<kind>] only as MARK_BODY, with no capture group, so it is rebuilt here with the kind captured; the unit test pins the two against each other.
 export const CORE_MARKER = String.raw`\[JANITOR-REDACTED:([A-Za-z0-9_-]+)\]`
@@ -20,7 +21,7 @@ export type WriteSkipReason = (typeof WRITE_SKIP_REASONS)[number]
 export type RedactJob = { minAgeMs: number; root: string }
 
 // The worker's last reply for a file with findings when the job asks for redact (the protocol is in worker.ts): written (with the kinds and counts of what the re-scan of the final text still found, never any text), left as it was and why, or a vault failure (fixed text) that ends the run.
-export type RedactReply = { t: 'redact'; outcome: 'written'; values: number; residual: Hits; homeRewrites: number; rounds: number } | { t: 'redact'; outcome: 'skip'; reason: WriteSkipReason } | { t: 'redact'; outcome: 'vault-error'; message: string }
+export type RedactReply = { t: 'redact'; outcome: 'written'; values: number; residual: Hits; homeRewrites: number; rounds: number } | { t: 'redact'; outcome: 'skip'; reason: WriteSkipReason; gitCause?: GitCause } | { t: 'redact'; outcome: 'vault-error'; message: string }
 
 
 /** One thing the alignment found in a text: text kept as it is, or the exact stretch that one core marker (or a run of touching ones) replaced, with the kind of the first marker. */
