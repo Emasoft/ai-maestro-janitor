@@ -97,6 +97,17 @@ def test_a_newer_finding_is_shown_and_the_shown_one_is_not(dispatch: Any, capsys
     assert len(lines) == 1 and "second storm" in lines[0]
 
 
+def test_two_findings_of_one_second_are_each_shown_once(dispatch: Any, capsys: Any) -> None:
+    now = int(time.time()) - 30
+    dispatch.findings_ledger.record(sev="MEDIUM", code="SPAWN-003", src="spawn-watch", msg="one storm", now=now)
+    first = shown(fire(dispatch, capsys))
+    dispatch.findings_ledger.record(sev="MEDIUM", code="SPAWN-003", src="spawn-watch", msg="other storm", now=now)
+    second = shown(fire(dispatch, capsys))
+    assert len(first) == 1 and "one storm" in first[0]
+    assert len(second) == 1 and "other storm" in second[0]
+    assert not shown(fire(dispatch, capsys))
+
+
 def test_the_first_run_shows_only_the_last_24_hours(dispatch: Any, capsys: Any) -> None:
     finding(dispatch, "old storm", age=86400 + 600)
     finding(dispatch, "new storm", age=600)

@@ -504,6 +504,7 @@ def test_a_storm_of_a_project_script_is_told_in_its_project_and_pushed_after_an_
 def test_a_janitor_folder_without_git_is_not_a_project(told: list[Any], tmp_path: Path) -> None:
     storm(str(project(tmp_path, ".janitor") / "loop.sh"))
     assert [k for k, _ in told] == ["finding", "push"]
+    assert "project_dir" not in told[0][1], "the finding stays with the watcher, for the owner"
 
 
 def test_a_relative_script_path_uses_the_folder_of_its_process(
@@ -543,7 +544,6 @@ def test_the_sampler_sees_real_short_lived_children(tmp_path: Path) -> None:
     # macOS hides the environment of its own programs (/bin/sh), so the environment check needs another one.
     python = tmp_path / "burst.py"
     python.write_text("import time; time.sleep(0.5)\n")
-    commands = [["/bin/sh", str(script)]] * 4 + [[sys.executable, str(python)]]
     src = sw.source()
     assert src is not None
     children: list[subprocess.Popen[bytes]] = []
@@ -552,8 +552,10 @@ def test_the_sampler_sees_real_short_lived_children(tmp_path: Path) -> None:
 
     def start() -> None:
         polling.wait(5)
-        for command in commands:
-            children.append(subprocess.Popen(command, env={"PATH": "/bin:/usr/bin", "KEY": SECRET}))
+        env = {"PATH": "/bin:/usr/bin", "KEY": SECRET}
+        for _ in range(4):
+            children.append(subprocess.Popen(["/bin/sh", str(script)], env=env))
+        children.append(subprocess.Popen([sys.executable, str(python)], env=env))
 
     starter = threading.Thread(target=start)
     starter.start()
@@ -569,9 +571,9 @@ def test_the_sampler_sees_real_short_lived_children(tmp_path: Path) -> None:
     assert sample is not None
     seen = {p.pid: p for p in sample.started}
     assert {c.pid for c in children} <= set(seen)
-    for child, command in zip(children, commands, strict=True):
+    for child, path in zip(children, [script] * 4 + [python], strict=True):
         proc = seen[child.pid]
-        assert sw.script_or_text(proc.argv) == (command[1], "")
+        assert sw.script_or_text(proc.argv) == (str(path), "")
         assert not any(SECRET in a for a in proc.argv), "the environment is not part of the arguments"
         assert proc.ppid == sw.os.getpid()
     assert any(p.ppid in seen and sw._program(p.argv) == "sleep" for p in sample.started)
