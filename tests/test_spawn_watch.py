@@ -480,7 +480,7 @@ def storm(script: str) -> None:
     (False, 2 * 3600, ["finding", "push"]),
     (False, None, ["finding", "push"]),
 ])
-def test_a_storm_of_a_project_script_is_told_in_its_project_and_pushed_when_no_session_runs(
+def test_a_storm_of_a_project_script_is_told_in_its_project_and_pushed_after_an_hour_without_heartbeat(
     told: list[Any], tmp_path: Path, git_is_a_file: bool, beat_age: int | None, told_how: list[str]
 ) -> None:
     root = project(tmp_path, ".janitor/logs", "tools")
@@ -491,7 +491,8 @@ def test_a_storm_of_a_project_script_is_told_in_its_project_and_pushed_when_no_s
     if beat_age is not None:
         beats = root / ".janitor/logs/heartbeat-fires.log"
         beats.write_text("fire")
-        os.utime(beats, (time.time() - beat_age,) * 2)
+        then = time.time() - beat_age
+        os.utime(beats, (then, then))
     storm(str(root / "tools/loop.sh"))
     assert [k for k, _ in told] == told_how
     finding = told[0][1]
@@ -523,7 +524,11 @@ def test_a_project_folder_is_looked_up_once_per_tally(tmp_path: Path, monkeypatc
     root = project(tmp_path, ".janitor", ".git")
     asked: list[str] = []
     real = sw.fleet_scan.find_janitor_root
-    monkeypatch.setattr(sw.fleet_scan, "find_janitor_root", lambda where: asked.append(where) or real(where))
+    def find(where: str) -> str | None:
+        asked.append(where)
+        return real(where)
+
+    monkeypatch.setattr(sw.fleet_scan, "find_janitor_root", find)
     script_tallies(script=str(root / "loop.sh"), runs=5)
     assert asked == [str(root)]
 

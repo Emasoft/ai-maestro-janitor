@@ -29,8 +29,8 @@ def dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     for _, name in state._PANE_ID_ENV_VARS:
         monkeypatch.delenv(name, raising=False)
-    for module in ("dispatch", "global_state", "state"):
-        sys.modules.pop(module, None)
+    for stale in ("dispatch", "global_state", "state"):
+        sys.modules.pop(stale, None)
     spec = importlib.util.spec_from_file_location("dispatch_spawn_notice", str(_ROOT / "scripts" / "dispatch.py"))
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -65,6 +65,28 @@ def test_a_finding_reaches_stdout_once_beside_the_quiet_token(dispatch: Any, cap
     assert "[janitor-quiet]" in lines
     assert not any("something else" in line for line in lines)
     assert not shown(fire(dispatch, capsys))
+
+
+def test_the_line_goes_through_the_real_detector_filters(
+    dispatch: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, list[str]] = {}
+
+    def spy(name: str) -> None:
+        real = getattr(dispatch, name)
+
+        def wrapper(*args: str) -> str:
+            seen.setdefault(name, []).append(args[-1])
+            return real(*args)
+
+        monkeypatch.setattr(dispatch, name, wrapper)
+
+    for name in ("_quiet_filter", "_drop_ticketed_blocks", "_drop_suppressed_lines"):
+        spy(name)
+    finding(dispatch, "filtered storm")
+    lines = shown(fire(dispatch, capsys))
+    assert len(lines) == 1
+    assert seen == {name: [lines[0]] for name in ("_quiet_filter", "_drop_ticketed_blocks", "_drop_suppressed_lines")}
 
 
 def test_a_newer_finding_is_shown_and_the_shown_one_is_not(dispatch: Any, capsys: Any) -> None:
