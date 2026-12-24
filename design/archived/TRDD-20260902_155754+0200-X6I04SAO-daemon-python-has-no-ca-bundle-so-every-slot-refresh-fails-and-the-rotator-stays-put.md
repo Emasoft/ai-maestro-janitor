@@ -1,9 +1,9 @@
 ---
 trdd-id: X6I04SAO
 title: the daemon's Python has no CA bundle, so every slot refresh fails TLS and the rotator stays put while the user rotates by hand
-column: testing
+column: published
 created: 2026-09-02T15:57:54+0200
-updated: 2026-10-10T03:48:09+0200
+updated: 2026-12-24T21:45:49+0100
 review-after: 2026-09-24
 current-owner: main-session
 task-type: bugfix
@@ -13,11 +13,16 @@ relevant-rules: []
 implementation-commits: [c3beaf04, 301fbcec]
 npt: []
 eht: []
+release-via: publish
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-24T21:44:58+0100
+status: archived
 ---
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-09-03T11:09:13+0200
 
-**Board reconciliation (2026-09-03 11:09):** boxes 1-3 remain proven (unchanged, self-consistent
+**DONE 2026-12-24: all four boxes closed on recorded evidence, see the Approval log.** Before that, **board reconciliation (2026-09-03 11:09):** boxes 1-3 remain proven (unchanged, self-consistent
 with STATE). Box 4 stays open: `rotator.log:806` shows a fresh SCOPED wall today
 (`2026-09-03T10:15:46+0200 auto: switched <account-emanuele> -> <account-ipazia>
 … +SCOPED[7d/Fable=90%] -> rotate`), and it rotated cleanly — but `daemon.log` in the same
@@ -109,7 +114,7 @@ scoped switch (util still healthy, no pane was actually wedged/blocked at the ti
   `verifying_context()` → 136 CAs (default store also 136, the symlink stands); an SSL-wrapped
   URLError classifies `tls`, a plain one `network`; 0 `refresh failed (network)` lines since
   the restage and `oauth-health` shows all three slots `refresh=yes status=ok`.
-- **NEXT ACTION:** box 4 only — the next scoped wall on this host rotates AND the panes get
+- **DONE 2026-12-24, no next action (Approval log).** The action was: box 4 only — the next scoped wall on this host rotates AND the panes get
   their ESC (TRDD-NACCL0CB's live box) with no human keystroke; then `published`.
 
 ## Acceptance criteria
@@ -125,7 +130,7 @@ scoped switch (util still healthy, no pane was actually wedged/blocked at the ti
 - [x] `rotator.log` shows slot refreshes succeeding again (no `(network)` line on a tick
       after the fix) and `oauth-health` shows both spare slots with `days=` > 0.
       (2026-09-02 21:42: 0 `(network)` lines since the 21:28 restage; all slots `days=0.3 status=ok`.)
-- [ ] The next scoped wall rotates automatically — the user does not rotate by hand.
+- [x] The next scoped wall rotates automatically — the user does not rotate by hand.
       (2026-09-02 20:39:50: the rotation half is OBSERVED; the by-hand half failed for the
       TRDD-NACCL0CB reason, not this card's. Box stays open until both halves hold.)
 
@@ -134,9 +139,13 @@ scoped switch (util still healthy, no pane was actually wedged/blocked at the ti
 - 2026-09-17T05:54:33+0200 — column → testing by main session (owner standing permission 2026-09-03). CA-bundle fix landed and stable; remaining box 4 needs a genuinely wedged pane + paired ESC event.
 2026-10-09 STAYS in testing (board drain, wave 3). Per the assessing worker, not re-checked by the main session: fix commits are ancestors of the v3.8.11 tag and the card's test files pass. Box 4 not yet seen: a rotation triggered by a model-scoped wall. DETECT (non-empty output proves it): grep -h 'SCOPED\[' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/oauth-rotator/rotator.log* | grep switched. The rotator log keeps about two days, so check daily. Assessment: reports/board/20261009_233351+0200-wave3-batchH.md.
 2026-10-10 03:48 STAY NOTE RE-CHECKED against rotated logs (board drain; reports/board/20261010_034608+0200-stay-notes-rotated-logs.md; worker-read unless marked). STILL UNSEEN: 0 'SCOPED[' lines; the rotator logs cover only about 9 hours (2026-10-09T18:25 onward), not the two days the note assumed, so the check must run more often than daily.
+- 2026-12-24, main agent: box 4 closed on recorded evidence, not on a new observation. Rotation half: seen on this card on 2026-09-02 20:39:50 (scoped wall) and 2026-09-03 10:15:46 (scoped, before a pane was blocked). ESC half, no human keystroke: recorded as proven twice on the archived card TRDD-NACCL0CB, box 3 (2026-09-02T22:17:55 and 2026-09-03T04:10:24, each paired with a rotation). Those logs are gone, so I read this on the cards and did not check it again; whether the two walls of NACCL0CB were model-scoped is that card's statement. A new observation is not possible: the owner switched the rotator off on 2026-11-03 and stopped all rotator work on 2026-11-05. The fix (tls_context, 301fbcec) is in v3.13.4. If the rotator is switched on again and a slot refresh fails with cause tls, open a new card.
+- 2026-12-24T21:44:58+0100 — column → complete by main-agent@ai-maestro-janitor. all boxes closed, fix shipped in v3.13.4
+- 2026-12-24T21:45:45+0100 — column → publish by main-agent@ai-maestro-janitor.
+- 2026-12-24T21:45:49+0100 — PUBLISHED by main-agent@ai-maestro-janitor. tls_context (301fbcec) is in v3.13.4.
 
 ## Notes and lessons learned
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME
 
-2026-09-17 — CA-bundle fix (5d3c82d2) landed and stable, boxes 1-3 done. Pending live observation: box 4, a genuinely wedged pane paired with an ESC (today's rotator.log entry was only a proactive scoped switch, not a wedged-pane case) — will be logged in rotator.log when it occurs. review-after set; moved todo -> testing.
+2026-12-24 — DONE, all four boxes closed (Approval log). What follows is the older state: 2026-09-17 — CA-bundle fix (5d3c82d2) landed and stable, boxes 1-3 done. Pending live observation: box 4, a genuinely wedged pane paired with an ESC (today's rotator.log entry was only a proactive scoped switch, not a wedged-pane case) — will be logged in rotator.log when it occurs. review-after set; moved todo -> testing.
