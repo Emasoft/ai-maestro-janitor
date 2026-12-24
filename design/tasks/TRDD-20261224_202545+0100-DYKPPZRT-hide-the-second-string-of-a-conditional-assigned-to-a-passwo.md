@@ -25,8 +25,8 @@ Found 2026-12-24 in the copy of the shield that the janitor ships, with made-up 
 
 Reported to the library as https://github.com/Emasoft/secrets-shield-core/issues/26, because the owner ordered one shared library (TRDD-RYFF7ZZR). Next step: read the answer there. If the library hides it, the adoption brings the fix and this card closes with a test on the adopted version. If the adoption is not close, add the rule and its tests to our copy.
 
-Done when: both lines are hidden, and a conditional on result words such as pass and fail,
- that is not assigned to a secret name behaves as before.
+Done when: both lines are hidden, and a conditional on result words such as pass and fail that is not assigned to a secret name behaves as before.
+
 
 ## Approval log
 
