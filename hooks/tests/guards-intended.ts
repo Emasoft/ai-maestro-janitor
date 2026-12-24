@@ -80,14 +80,18 @@ export const CHANGES: readonly Change[] = [
   },
   {
     hook: "pre-tool-pkg-guard",
-    why: "a form the mod does not follow is refused, never taken for an absent key; and where a safe setting is at stake, a file it cannot show to be sound is refused in its own words, a few sound files among them",
+    why: "a form the mod does not follow is refused, never taken for an absent key; and where the edit touches a safe setting, a file it cannot show to be sound is refused in its own words",
     cases: {
-      ...refused({ deny: "would hold a line this guard does not follow" }, "yaml: a tab before the value"),
-      ...refused({ deny: "would hold a line this guard does not follow" }, ...["a quote never closed", "a second document", "a row too deep", "a control character", "a list among keys", "a key among items", "a row between two depths", "a tab for depth", "a colon in a value", "an alias of nothing", "a list never closed",
-        "a block text too high", "an empty row too deep in a block text", "a colon alone", "a sign at the start", "sound, but a list over several lines", "sound, but a text over several lines"].map(title => `yaml: ${title}`)),
+      ...refused({ deny: "would hold a line this guard does not follow" }, ...["a tab before the value", "a quote never closed", "a second document", "a list never closed", "a colon alone"].map(title => `yaml: ${title}`)),
       "yaml: a merge of nothing": { deny: "would hold a key this guard does not follow" },
       "yaml: a safe value over several lines before": { deny: "minimumReleaseAge removed (was 7200" },
     },
+  },
+  {
+    hook: "pre-tool-pkg-guard",
+    why: "an edit that keeps every line of a guarded setting passes, even when it breaks the YAML file elsewhere: Python took such a file for an empty one and the setting for removed, but no parser reads it (TRDD-WUIN2IGF, wiring decision 3)",
+    cases: refused(null, ...["a row too deep", "a control character", "a list among keys", "a key among items", "a row between two depths", "a tab for depth", "a colon in a value", "an alias of nothing", "a block text too high", "an empty row too deep in a block text",
+      "a sign at the start"].map(title => `yaml: ${title}`)),
   },
   {
     hook: "post-edit-wikimem-lint",

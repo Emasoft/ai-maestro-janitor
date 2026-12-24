@@ -3080,6 +3080,42 @@ def _phase_autofix_mode_reminder() -> None:
         print(line)
 
 
+_MOD_MIN_CLAUDE_CODE = "2.1.353"
+
+
+def _phase_mod_missing() -> None:
+    """One line a day when the janitor mod does not run in this session (TRDD-WUIN2IGF).
+
+    WHY: every guard of a tool call is in the mod (hooks/janitor-mods.ts). Where Claude Code does not load it, a session
+    has no guard at all and nothing else says so. The mod writes .janitor/state/mod-alive/<session id> at session start
+    and at every prompt, so the prompt of this very heartbeat has written it (hooks/sessions/register.ts, stampAlive).
+
+    The folders above the working directory count too: without CLAUDE_PROJECT_DIR this program takes the git top level
+    for the project, while the mod writes below the folder that Claude Code was started in.
+
+    Never fails the heartbeat. Not a finding: the condition can be seen again at any time.
+    """
+    try:
+        session = os.environ.get("CLAUDE_CODE_SESSION_ID", "").strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,80}", session) is None:
+            return
+        here = Path.cwd()
+        if any((folder / ".janitor" / "state" / "mod-alive" / session).is_file() for folder in (state.project_root(), here, *here.parents)):
+            return
+        line = dedupe.emit_once(
+            state.state_dir() / "mod-missing-seen.txt",
+            f"{session}@{datetime.now().astimezone():%Y%m%d}",
+            f"[mod-missing] The janitor mod does not run in this session, so its guards are off. Causes: Claude Code older than "
+            f"{_MOD_MIN_CLAUDE_CODE} (see `claude --version`), mods switched off, or an organisation that keeps hook events from "
+            "plugins. If the janitor was updated while this session was open, run /reload-plugins.",
+        )
+        if line is not None:
+            print(line)
+    except Exception as exc:  # noqa: BLE001 -- a missing notice must not cost the heartbeat
+        with contextlib.suppress(Exception):
+            state.log_line("dispatch", f"mod-missing check failed: {exc}")
+
+
 def _phase_heartbeat_renew() -> None:
     """Emit a bare `[janitor-renew]` marker when the cron approaches 7-day expiry.
 
@@ -4547,6 +4583,9 @@ def main() -> int:
 
     # Phase 1.55: autofix-OFF daily reminder. Free no-op when ON (default).
     _phase_autofix_mode_reminder()
+
+    # Phase 1.55b: a session without the janitor mod has no guards, and only the heartbeat can say so.
+    _phase_mod_missing()
 
     # Phase 1.56: Tier 2 guarded action — branch-protection baseline applier.
     # No-op unless guard_mode_enabled AND autofix_enabled AND every safety

@@ -76,6 +76,17 @@ def test_the_entry_assembly_collects_the_mod_suites_only_when_asked(tmp_path: Pa
     assert not (tmp_path / "hooks" / "secret-shield").exists()
 
 
+@pytest.mark.parametrize("group", ["guards", "turns", "sessions"])
+def test_the_assembly_of_a_group_holds_its_tests_and_its_recording(tmp_path: Path, group: str) -> None:
+    """A group whose tests stand in hooks/tests gets them, and none of another group; the recording they import comes along."""
+    expected = shield_runner.assemble_plugin_dir(tmp_path, group, _REPO / "hooks" / group)
+    here = _REPO / "hooks"
+    assert expected == sorted(p.relative_to(_REPO).as_posix() for p in [*(here / group).rglob("*.test.ts"), *(here / "tests").glob(f"{group}*.test.ts")])
+    assert expected
+    assert any((tmp_path / "tests" / "fixtures" / "mod-parity" / group).iterdir())
+    assert {p.name for p in (tmp_path / "hooks").iterdir() if p.is_dir()} <= {group, "tests"}
+
+
 @needs_claude
 def test_a_deliberately_failing_shield_test_fails_the_script(tmp_path: Path) -> None:
     """A failing test(...) injected into a copy of the mod makes the script exit 1 (the card's Done-when)."""

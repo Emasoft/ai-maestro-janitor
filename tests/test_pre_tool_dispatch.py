@@ -20,10 +20,10 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "lib"))
 
 from exe_path import exe  # noqa: E402
+from mod_wiring import handlers, hook_programs  # type: ignore[import-not-found]  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 HOOKS = ROOT / "scripts" / "hooks"
-HOOKS_JSON = ROOT / "hooks" / "hooks.json"
 
 
 def _load() -> ModuleType:
@@ -56,12 +56,11 @@ def _run(answers: dict[str, object], tool: str = "Bash") -> tuple[int, dict, lis
     return code, json.loads(out)["hookSpecificOutput"] if out else {}, problems, asked
 
 
-def test_hooks_json_starts_one_process_for_every_tool_call() -> None:
-    groups = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
-    hooks = [h for g in groups for h in g["hooks"]]
-    assert [g.get("matcher", "*") for g in groups] == ["*"]
-    assert len(hooks) == 1 and hooks[0]["command"].endswith("scripts/hooks/pre-tool-dispatch.py")
-    assert hooks[0]["timeout"] > dispatch.DEADLINE_S + 10, "the deadline must fire well before the kill of the harness"
+def test_no_process_is_started_for_a_tool_call() -> None:
+    """The mod judges the call inside Claude Code; this dispatcher beside it would judge it twice (TRDD-WUIN2IGF)."""
+    assert "PreToolUse" not in hook_programs()
+    [handler] = handlers("classic.PreToolUse")
+    assert "guardsPreToolUse($" in handler and "tool_name" not in handler, "the guards must see every tool"
 
 
 def test_every_pre_tool_guard_on_disk_is_listed_and_exists() -> None:

@@ -52,6 +52,16 @@ export async function isFile($: EngineInterface, path: string): Promise<boolean>
   return (await kindOf($, path)) === "file"
 }
 
+/** A folder that is no link: Python code that writes below it accepts nothing else. */
+export async function isRealFolder($: EngineInterface, path: string): Promise<boolean> {
+  try {
+    const { kind, isLink } = await $.fs.stat(path)
+    return kind === "dir" && !isLink
+  } catch {
+    return false
+  }
+}
+
 export async function exists($: EngineInterface, path: string): Promise<boolean> {
   try {
     return await $.fs.exists(path)

@@ -1,6 +1,7 @@
 import { isSoundYaml, mayName, readJson, readNpmrc, readToml, readYaml, Unreadable, type Value, type Values } from "./config-text"
 import { field, type Answer, type Call, type Io } from "./io"
 import { basename, count, cut, isNotNo, normalise, path, repr, rx, strip } from "./py"
+import { keepsSettings, withoutTakenIn } from "./yaml-entries"
 
 // Keeps an agent from switching off a package manager's safety setting to get a stuck install through (janitor#8):
 //   A  a Bash command with a flag that skips a check
@@ -102,15 +103,30 @@ function heldYaml(text: string, safest: Values): Values {
 
 /**
  * What `compare` says of a YAML file before and after an edit. For the Python guard a broken file was an empty one, since nothing
- * reads it. That a file is broken cannot be told here, only that it is sound: any other counts as empty as well.
+ * reads it. That a file is broken cannot be told here, only that it is sound: any other counts as empty as well, unless the edit
+ * keeps every line that sets a guarded key. Then nothing got weaker, so only what plainly stands there is judged. This is less
+ * than Python did for a file that the edit breaks elsewhere, which pnpm and yarn refuse as well.
  */
 function yaml(before: string, after: string, safest: Values, compare: (before: Values, after: Values) => string | null): string | null {
-  const none: Values = new Map()
-  const was = heldYaml(before, safest)
-  const now = readYaml(after, [...safest.keys()]).values
-  const verdict = compare(was, now) ?? (isSoundYaml(before) ? null : compare(none, now))
-  if (verdict === null && compare(was, none) !== null && !isSoundYaml(after)) throw new Unreadable("a line this guard does not follow")
-  return verdict
+  const keys = [...safest.keys()]
+  if (keepsSettings(before, after, keys)) {
+    try {
+      const held = readYaml(after, keys).values
+      return compare(held, held)
+    } catch (err) {
+      if (err instanceof Unreadable) return null
+      throw err
+    }
+  }
+  const judge = (old: string, text: string): string | null => {
+    const none: Values = new Map()
+    const was = heldYaml(old, safest)
+    const now = readYaml(text, keys).values
+    const verdict = compare(was, now) ?? (isSoundYaml(old) ? null : compare(none, now))
+    if (verdict === null && compare(was, none) !== null && !isSoundYaml(text)) throw new Unreadable("a line this guard does not follow")
+    return verdict
+  }
+  return judge(before, after) ?? judge(withoutTakenIn(before, keys), withoutTakenIn(after, keys))
 }
 
 const workspace: Check = (before, after, threshold) =>

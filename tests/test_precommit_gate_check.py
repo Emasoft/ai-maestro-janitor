@@ -24,9 +24,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "scripts" / "lib"))
 import precommit_wiring as pw  # noqa: E402
 from exe_path import exe  # noqa: E402
+from mod_wiring import handlers, hook_programs  # type: ignore[import-not-found]  # noqa: E402
 
 _HOOK = _ROOT / "scripts" / "hooks" / "on-prompt-submit-precommit-gate.py"
-_HOOKS_JSON = _ROOT / "hooks" / "hooks.json"
 _DATA_NAME = "ai-maestro-janitor-ai-maestro-plugins"
 _STUB = "shield-hook-stub.py"
 _PROMPT = "please refactor the parser module"
@@ -405,14 +405,13 @@ def test_the_common_path_is_fast(box: Box) -> None:
     assert overhead < 0.1, f"hook added {overhead * 1000:.0f} ms (hook {min(hook_times) * 1000:.0f} ms, bare {min(bare_times) * 1000:.0f} ms)"
 
 
-def test_hooks_json_registers_it_once_under_user_prompt_submit() -> None:
-    """One UserPromptSubmit entry, through the fail-open wrapper, with the 10 s timeout."""
-    data = json.loads(_HOOKS_JSON.read_text(encoding="utf-8"))
-    found = [h for group in data["hooks"]["UserPromptSubmit"] for h in group["hooks"]
-             if "on-prompt-submit-precommit-gate.py" in h["command"]]
-    assert len(found) == 1
-    assert found[0]["timeout"] == 10
-    assert found[0]["command"].startswith("bash ${CLAUDE_PLUGIN_ROOT}/hooks/hook-run.sh ")
+def test_the_mod_checks_the_gate_once_for_each_prompt() -> None:
+    """One handler for a prompt, in the mod, and no program beside it (TRDD-WUIN2IGF)."""
+    assert "UserPromptSubmit" not in hook_programs()
+    assert len(handlers("classic.UserPromptSubmit")) == 1
+    turns = (_ROOT / "hooks" / "turns" / "register.ts").read_text(encoding="utf-8")
+    handler = turns[turns.index("export async function turnsUserPromptSubmit(") :]
+    assert handler[: handler.index("\n}\n")].count("precommitGate(") == 1
 
 
 

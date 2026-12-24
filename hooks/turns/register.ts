@@ -7,10 +7,10 @@ import {
 import { INVITE, invitesRecall, isExcludedDir, isNotePath, projectSlug } from "./autorecall"
 import { AUTH_FAILED_NAME, AUTO_COMMIT, GATE, LEDGER, MACHINE_TYPED_DIR, METER, PENDING, RATE_LIMITED_FLAG, RATE_LIMITED_SINCE_FILE } from "./data"
 import {
-  appendLine, exists, fileMark, findProgram, gitRead, isFile, kindOf, listDir, logTo, readTail, readText, realPath, removeFile,
+  appendLine, exists, fileMark, findProgram, gitRead, isFile, isRealFolder, kindOf, listDir, logTo, readTail, readText, realPath, removeFile,
   startDetached, update, writeWhole,
 } from "./io"
-import { globalStateDir, inFolder, killSwitches, placeOf, upwards, type Place, type StateEnv } from "./paths"
+import { controlDir, globalStateDir, inFolder, killSwitches, placeOf, upwards, type Place, type StateEnv } from "./paths"
 import { parseManifest, startedAgent, withAgent, withoutAgent, type Agent } from "./pending-agents"
 import {
   declaresRepoOwner, gateInstruction, hasIgnoreGap, isKnownLauncher, isManagedHook, isThrottled, probeInput, skipsGateCheck,
@@ -24,7 +24,7 @@ import {
   authFailedMarker, billingFinding, capturedLine, eventLine, failureOf, harnessAgent, isLoginFailure, loginLine, rotatorRoots, snapshotLine,
 } from "./stop-failure"
 import { fireKind, holdsAnswer, kindLine, parseLog, rollingSum, tailEntries, turnUsage, usageLine } from "./token-meter"
-import { parseObject, pyJson, pyStrip, truthy } from "./text"
+import { parseObject, pyJson, pyStrip, sha256, truthy } from "./text"
 import {
   COUNTER_NAME, frontmatterNumber, INTERNAL_ERROR, memoryBody, memoryFile, memoryFileName, nextNumber, notFound, NOTHING_TO_SAVE,
   parseCounter, parseHit, previousUserMessage, resultsText, SAVE_FAILED, saved, screenChunks, searchDone, SEARCH_UNAVAILABLE,
@@ -519,7 +519,7 @@ async function commitGate($: EngineInterface, at: Place, root: string, e: Event<
   }
 }
 
-/** The turn-end commit (TRDD-NK0MF1P1): every switch, then `git status`, then the worker when there is work. */
+/** The turn-end commit (TRDD-NK0MF1P1): every switch, then `git status`, then the daemon or the worker when there is work. */
 async function turnEndCommit($: EngineInterface, at: Place, e: Event<"classic.Stop">): Promise<void> {
   // Inactive janitor: no data folder, or the machine-wide stop. Nothing is written then.
   if ((await kindOf($, at.data)) !== "dir") return

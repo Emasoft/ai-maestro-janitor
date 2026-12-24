@@ -46,7 +46,7 @@ function plain(word: string): Value {
   return word
 }
 
-const YAML_LINE_END = /\r\n?|[\n\x85\u2028\u2029]/
+export const YAML_LINE_END = /\r\n?|[\n\x85\u2028\u2029]/
 /** Without the blanks of YAML around it. Any other space, such as a no-break space, belongs to the value. */
 const trim = (text: string): string => text.replace(/^[ \t]+|[ \t]+$/g, "")
 

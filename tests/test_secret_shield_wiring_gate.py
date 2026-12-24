@@ -389,7 +389,9 @@ def test_every_test_file_beside_the_entry_is_run() -> None:
     assert set(runner._ENTRY_MODS) == set(GROUPS)
     import publish
 
-    assert set(runner._MIN_PASSED) == set(publish._MOD_TESTS)
+    # The release asks for the names in _MOD_TESTS, and the entry brings its own groups along.
+    assert set(runner._MIN_PASSED) == {*publish._MOD_TESTS, *runner._TESTED_WITH_ENTRY}
+    assert runner._ENTRY_MOD in publish._MOD_TESTS
 
 
 def _combined_tree(root: Path) -> tuple[Path, tuple[Path, ...]]:
