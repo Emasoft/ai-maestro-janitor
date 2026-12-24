@@ -237,7 +237,7 @@ test("background agents still running: the main agent is nudged 20 s after its t
   await w.to(2 * MIN + 21 * SEC)
   expect(w.submits.length).toBe(1)
   // An agent that starts, ends or keeps the session busy says nothing about the main agent.
-  await $.turn.complete({ turnId: "sub", agentId: "a1", answer: "", durationMs: 0, reason: "answer" })
+  await $.turn.complete({ turnId: "sub", agentId: "a1", answer: "", durationMs: 0, reason: "answer", isAborted: false })
   await $.turn.start({ turnId: "sub2", agentId: "a2", text: "go" })
   await $.session.state({ status: "busy" })
   await w.to(3 * MIN)
@@ -248,7 +248,7 @@ test("a turn of the main agent is never nudged, however many background agents e
   const w = engine(on)
   await start($)
   await begin($, w)
-  await $.turn.complete({ turnId: "sub", agentId: "a1", answer: "", durationMs: 0, reason: "answer" })
+  await $.turn.complete({ turnId: "sub", agentId: "a1", answer: "", durationMs: 0, reason: "answer", isAborted: false })
   await w.to(10 * MIN, 5 * SEC)
   expect(w.submits.length).toBe(0)
   expect(w.runs.length).toBe(0)
@@ -416,6 +416,50 @@ test("a nudge that a hook refused is tried again after 5 min, with or without th
   expect(said(w.statuses, "nudge refused: a hook said no")).toBe(true)
   w.world.drop = null
   await w.to(5 * MIN + 45 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
+test("a refused first nudge of a session: a worked turn ends the wait, the next nudge comes 20 s after it", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
+  await start($)
+  await w.to(30 * SEC)
+  expect(w.submits.length).toBe(1)
+  w.world.drop = null
+  await begin($, w)
+  await w.to(2 * MIN, 5 * SEC)
+  await end($, w)
+  await w.to(2 * MIN + 19 * SEC)
+  expect(w.submits.length).toBe(1)
+  await w.to(2 * MIN + 21 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
+test("a refused first nudge of a session: a turn under a minute leaves the 5 min wait", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
+  await start($)
+  await w.to(30 * SEC)
+  w.world.drop = null
+  await begin($, w)
+  await w.to(80 * SEC, 5 * SEC)
+  await end($, w)
+  await w.to(5 * MIN + 19 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(1)
+  await w.to(5 * MIN + 21 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
+test("a worked turn that ended before the refused nudge does not end its wait", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
+  await start($)
+  await begin($, w)
+  await w.to(90 * SEC, 5 * SEC)
+  await end($, w)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(1)
+  w.world.drop = null
+  await w.to(6 * MIN + 49 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(1)
+  await w.to(6 * MIN + 51 * SEC)
   expect(w.submits.length).toBe(2)
 })
 
@@ -652,6 +696,17 @@ test("failed reads in a row wait 5, then 10 min and never longer", () => {
     h = f.history
   }
   expect(waits).toEqual([5, 10, 10, 10, 10, 10])
+})
+
+test("the waits are measured from the later of the last read without a nudge and the last failure", () => {
+  const worked = { lastTurnMs: WORKED_MS }
+  // A refused nudge or a failed ledger write leaves no board read behind: the failure alone starts the wait.
+  expect(reason(worked, { failedAt: -1, retryAt: NOW + MIN })).toBe("fetch")
+  // The turn lies between the two times, in either order: it says nothing about the newer wait.
+  expect(reason(worked, { noNudgeFetchAt: 1, failedAt: -1, retryAt: NOW + MIN })).toBe("retry-wait")
+  expect(reason(worked, { noNudgeFetchAt: -1, failedAt: 1, retryAt: NOW + MIN })).toBe("retry-wait")
+  expect(reason(worked, { noNudgeFetchAt: -2, failedAt: -1, retryAt: NOW + MIN })).toBe("fetch")
+  expect(afterError(freshHistory(), 5, "x").history.failedAt).toBe(5)
 })
 
 test("the CLI line is parsed and checked; anything else is an error", () => {

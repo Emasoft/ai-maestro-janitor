@@ -114,10 +114,12 @@ export type History = {
   retryAt: number
   /** Epoch ms of the last board read that ended in no nudge; null after a nudge. */
   noNudgeFetchAt: number | null
+  /** Epoch ms of the last failed step (board read, ledger write or refused nudge); null after a nudge. */
+  failedAt: number | null
 }
 
 export function freshHistory(): History {
-  return { sent: [], lastSentAt: null, lastSignature: null, unchanged: 0, backoffNotified: false, errors: 0, retryAt: 0, noNudgeFetchAt: null }
+  return { sent: [], lastSentAt: null, lastSignature: null, unchanged: 0, backoffNotified: false, errors: 0, retryAt: 0, noNudgeFetchAt: null, failedAt: null }
 }
 
 /** Why the mod holds back until the person sends a prompt of their own: they pressed Stop. */
@@ -220,9 +222,11 @@ export function decide(input: DecideInput): Decided {
   if (gate.status !== "idle" || gate.idleSince === null) return skip(h, "not-idle", null)
   if (now - gate.idleSince < GRACE_MS) return skip(h, "grace", gate.idleSince + GRACE_MS)
   if (gate.draft.trim() !== "" && now - gate.draftSince < TYPING_MS) return skip(h, "draft", gate.draftSince + TYPING_MS)
-  // A turn of real work after the last board read ends the waits that read set (a failed read, a lease held elsewhere, a drained
-  // board): the cause may be gone, and one more read per worked turn is cheap. A read that finds the lease taken does not renew it.
-  const workedSinceRead = workedAfter(gate, h.noNudgeFetchAt)
+  // A turn of real work after the last wait began ends that wait (a failed read, ledger write or nudge, a lease held elsewhere, a
+  // drained board): the cause may be gone, and one more try per worked turn is cheap. A read that finds the lease taken does not renew it.
+  // WHY the later of the two: a refused nudge leaves no read behind, and a turn worked before the newest wait must not end it.
+  const waitFrom = h.noNudgeFetchAt === null || (h.failedAt !== null && h.failedAt > h.noNudgeFetchAt) ? h.failedAt : h.noNudgeFetchAt
+  const workedSinceRead = workedAfter(gate, waitFrom)
   if (now < h.retryAt && !workedSinceRead) return skip(h, "retry-wait", h.retryAt)
   if (h.lastSentAt !== null && now - h.lastSentAt < MIN_GAP_MS) return skip(h, "min-gap", h.lastSentAt + MIN_GAP_MS)
   const recent = h.sent.filter(t => now - t < HOUR_MS)
@@ -232,6 +236,7 @@ export function decide(input: DecideInput): Decided {
     return skip({ ...h, retryAt: at }, "hour-cap", at, `${STATUS_PREFIX}${MAX_PER_HOUR} nudges in the last hour, next one in ${minutes(at - now)} min`)
   }
   // The same turn also ends the floor: an agent that resumed by itself during the read must not wait 5 min at its next idle.
+  // Only a turn after the newest wait counts, so a failure later than that read holds the floor too.
   if (h.noNudgeFetchAt !== null && !workedSinceRead && now - h.noNudgeFetchAt < FETCH_FLOOR_MS) return skip(h, "fetch-floor", h.noNudgeFetchAt + FETCH_FLOOR_MS)
   // No progress over K nudges under one signature: wait before the next read, then nudge once
   // more whatever the board says; a new signature at that read starts the count over.
@@ -295,6 +300,7 @@ export function afterSubmit(h: History, signature: string, now: number): History
     errors: 0,
     retryAt: 0,
     noNudgeFetchAt: null,
+    failedAt: null,
   }
 }
 
@@ -304,7 +310,7 @@ export function afterError(h: History, now: number, reason: string): { history: 
   const wait = (ERROR_BACKOFF_MIN[Math.min(errors, ERROR_BACKOFF_MIN.length) - 1] ?? 10) * 60_000
   const retryAt = now + wait
   return {
-    history: { ...h, errors, retryAt },
+    history: { ...h, errors, retryAt, failedAt: now },
     retryAt,
     status: `${STATUS_PREFIX}board check failed (${cleanText(reason, 120)}), next try in ${minutes(wait)} min`,
   }
