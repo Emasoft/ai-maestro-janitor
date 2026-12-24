@@ -4,7 +4,7 @@ title: Hide the second string of a conditional assigned to a password
 column: todo
 status: tasked
 created: 2026-12-24T20:25:45+0100
-updated: 2026-12-24T20:25:45+0100
+updated: 2026-12-24T20:47:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -31,3 +31,7 @@ Done when: both lines are hidden, and a conditional on result words such as pass
 ## Approval log
 
 - 2026-12-24T20:25:45+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Answer of the library
+
+- 2026-12-24, issue 26: v0.4.0 and the current code both leave the second string visible, and also the default behind || and ?? (password = env.PW || a string). It is listed in KNOWN-MISSES for 0.5.0 and planned for 0.6.0. This card covers all three forms.
