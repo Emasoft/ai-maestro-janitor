@@ -57,6 +57,18 @@
   ],
   "overrides": [
     {
+      "filename": "design/tasks/TRDD-20261224_141409+0100-JA7BSWQK-*.md",
+      "words": ["logprocesses"]
+    },
+    {
+      "filename": ["scripts/lib/keychain_health.py", "tests/test_keychain_health.py"],
+      "words": ["dldb"]
+    },
+    {
+      "filename": "scripts/memgrep/tests/cli.rs",
+      "words": ["requoted", "frst", "scnd", "shrd", "innr"]
+    },
+    {
       "filename": ["scripts/**", "tests/**"],
       "dictionaries": ["node"]
     },
