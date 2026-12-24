@@ -361,24 +361,6 @@ def _try_unblock(
         print(line)
 
 
-def _last_touched_epoch(path: Path, project_root: Path) -> int:
-    """Prefer git last-commit timestamp, fall back to mtime for uncommitted files.
-
-    Bounded by a 5s timeout — `git log -1` is normally instant but a
-    corrupted refs pack would otherwise hang the whole heartbeat.
-    """
-    proc = state.run_subprocess(
-        ["git", "-C", str(project_root), "log", "-1", "--format=%ct", "--", str(path)],
-        timeout=5,
-        detector_name="trdd-drift",
-    )
-    if proc is not None and proc.returncode == 0:
-        out = proc.stdout.strip()
-        if out.isdigit():
-            return int(out)
-    return state.file_mtime(path)
-
-
 def _autofix_frontmatter(path: Path) -> str | None:
     """Repair `path`'s frontmatter prelude in place; return what was removed, or None.
 
@@ -482,6 +464,8 @@ def main() -> int:
     except (OSError, ValueError):
         pass  # no snapshot yet — every `issue:` predicate on THIS repo stays unsatisfied (None)
 
+    commit_epochs = trdd_common.last_commit_epochs(root, detector_name="trdd-drift")
+
     for scope, f in trdds:
         status, column = _parse_trdd_state(f)
 
@@ -541,7 +525,7 @@ def main() -> int:
         # orders the board.
         #
         # This is the FIRST consumer of `updated:` in this detector — staleness is judged from git
-        # commit time (`_last_touched_epoch`), never from the frontmatter — and that is exactly why
+        # commit time (`last_commit_epochs`), never from the frontmatter — and that is exactly why
         # nothing validated the field: it had no reader.
         try:
             fm_head = f.read_text(encoding="utf-8")[:4096]
@@ -630,7 +614,7 @@ def main() -> int:
         # repo and is in no git at all — asking git about it is meaningless, so use its
         # mtime directly rather than relying on `git log` to fail quietly on a foreign path.
         touched = (
-            _last_touched_epoch(f, root)
+            commit_epochs.get(f.name) or state.file_mtime(f)
             if scope == trdd_common.PROJECT
             else state.file_mtime(f)
         )

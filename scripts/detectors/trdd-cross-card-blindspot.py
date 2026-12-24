@@ -83,6 +83,7 @@ class _Card:
     ext_refs: list[str] = field(default_factory=list)  # raw external-refs elements
     body: str = ""
     title: str = ""
+    body_refs: frozenset[str] = frozenset()  # upper-cased ids the body names, read once per card
 
 
 def _normalize_ref(ref: str) -> str:
@@ -118,8 +119,7 @@ def _references(card: _Card, target_uid: str) -> bool:
     """
     if _mentions_uid(card.ext_refs, target_uid):
         return True
-    t = target_uid.upper()
-    return any(uid.upper() == t for uid in trdd_common.extract_trdd_refs(card.body))
+    return target_uid.upper() in card.body_refs
 
 
 
@@ -286,7 +286,8 @@ def _parse_card(path: Path, scope: str) -> _Card | None:
     tm = _FM_TITLE_RE.search(fm.group(1))
     title = tm.group(1).strip() if tm else ""
     body = text[fm.end():]
-    return _Card(uid=uid, scope=scope, ext_refs=ext_refs, body=body, title=title)
+    body_refs = frozenset(ref.upper() for ref in trdd_common.extract_trdd_refs(body))
+    return _Card(uid=uid, scope=scope, ext_refs=ext_refs, body=body, title=title, body_refs=body_refs)
 
 
 def main() -> int:
@@ -353,10 +354,10 @@ def main() -> int:
             if uid not in bucket:
                 bucket.append(uid)
 
-    new_pairs: list[str] = []
-    # The dedupe key of each newly-emitted pair, in the SAME order as `new_pairs`, so the
-    # ones the display cap drops can have their seen-mark rolled back below.
-    new_keys: list[str] = []
+    # WHY the seen file is read once and only the NAMED pairs are written: a board of 500 cards gives over 13,000 pairs, and
+    # one locked read, append and rewrite of the file per pair took 280 s, past the detector time limit.
+    already = dedupe.seen_keys(seen)
+    new_pairs: list[tuple[str, str]] = []  # (dedupe key, text), in the order found
     # Every pair key still DETECTED this run (new or already seen). Seen keys outside this set
     # are pairs that cleared; see the sweep below (TRDD-61PLV7WS).
     detected_keys: set[str] = set()
@@ -373,9 +374,8 @@ def main() -> int:
             dedupe_key = _ref_pair_key(key, a, b)
             detected_keys.add(dedupe_key)
             msg = f"TRDD-{a} & TRDD-{b} (shared ref: {state.sanitize_for_drift_line(ref_display[key])})"
-            if dedupe.emit_once(seen, dedupe_key, msg) is not None:
-                new_pairs.append(msg)
-                new_keys.append(dedupe_key)
+            if already is not None and dedupe_key not in already:
+                new_pairs.append((dedupe_key, msg))
 
     # Signal 2 (TRDD-4EKZ81MV): shared rare vocabulary, independent of any
     # shared `external-refs:` value — this is what catches a card with no
@@ -393,33 +393,27 @@ def main() -> int:
         dedupe_key = _content_pair_key(a, b, shared_words)
         detected_keys.add(dedupe_key)
         msg = f"TRDD-{a} & TRDD-{b} (shared vocabulary: {state.sanitize_for_drift_line(words_shown)})"
-        if dedupe.emit_once(seen, dedupe_key, msg) is not None:
-            new_pairs.append(msg)
-            new_keys.append(dedupe_key)
+        if already is not None and dedupe_key not in already:
+            new_pairs.append((dedupe_key, msg))
 
     # STALE-KEY SWEEP (TRDD-61PLV7WS, TRDD-37H7QFSF). A seen key outlived its pair forever, so a
     # pair that was cross-linked (or dropped off the board) and later came back stayed silent.
     # Forget every seen pair key this run did not detect. ONLY after a complete scan: an
-    # unreadable card, or a capped display (the cap rolls its own keys back below and must not
-    # be mixed with this sweep), means "not detected" does not prove "cleared".
-    if scan_complete and len(new_pairs) <= _MAX_LISTED and seen.exists():
-        for stale in seen.read_text(encoding="utf-8").splitlines():
-            if stale.startswith(_KEY_PREFIXES) and stale not in detected_keys:
-                dedupe.emit_forget(seen, stale)
+    # unreadable card means "not detected" does not prove "cleared".
+    if scan_complete and already:
+        dedupe.emit_forget_many(seen, {k for k in already if k.startswith(_KEY_PREFIXES) and k not in detected_keys})
 
     if not new_pairs:
         state.rotate_log_if_big("trdd-cross-card-blindspot")
         return 0
 
-    # `emit_once` above MARKED every new pair as seen, but only `_MAX_LISTED` of them are
-    # actually NAMED below — so without this, pairs past the cap are reported once as an
-    # anonymous "+N more" and then never surface again, on any later fire. Forget the ones we
-    # are not naming so the next fire can name them; the cap is a line-length budget, not a
-    # licence to drop findings.
-    for dropped_key in new_keys[_MAX_LISTED:]:
-        dedupe.emit_forget(seen, dropped_key)
-
-    shown = ", ".join(new_pairs[:_MAX_LISTED])
+    # Mark ONLY the pairs named below: the cap is a line-length budget, not a licence to drop
+    # findings, so the unnamed ones stay new and the next fire can name them.
+    listed = [msg for key, msg in new_pairs[:_MAX_LISTED] if dedupe.emit_once(seen, key, msg) is not None]
+    if not listed:
+        state.rotate_log_if_big("trdd-cross-card-blindspot")
+        return 0  # another run named them in the meantime
+    shown = ", ".join(listed)
     if len(new_pairs) > _MAX_LISTED:
         shown += f", +{len(new_pairs) - _MAX_LISTED} more (re-reported next run)"
     print(
