@@ -619,7 +619,11 @@ keeping the SAME id (a `-v2` duplicate is the anti-pattern). An atom's dated sup
 ARE its changelog and TRAVEL with it on a `migrate-mem-atom`. Only a pure typo / formatting slip
 is edited in place.
 
-**After EVERY edit, prove it:** `memgrep validate <page> && memgrep lint <page>`. `lint` is
+**After EVERY edit, prove it:** `memgrep lint <LOCAL root> <PROJECT root> <USER root>` (the three memory
+folders of the scope table; a missing one is ignored). Linting the page or its own root alone does NOT see a
+downward link (a PROJECT or USER page naming a LOCAL one): both ends must be among the roots. `memgrep validate
+<page>` does not check links: it reports the SQLite index state (`NONE` = no index at that path, not "no
+findings") and duplicated sections. `lint` is
 deterministic + FP-free — it catches an unquoted desc, a body-less lesson, an oversized atom, a
 supersession missing its `SUPERSEDED BODY:`, a dangling footnote, and a one-sided `[[link]]`. A
 non-zero exit is a defect to fix NOW, before moving on.
