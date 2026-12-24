@@ -147,7 +147,7 @@ def _folder_class(project: Path, path: str) -> str:
     if not os.path.relpath(path, project).startswith(".."):
         return "inside the project"
     real = os.path.realpath(path)
-    temps = (os.path.realpath(tempfile.gettempdir()), os.path.realpath("/tmp"))
+    temps = (os.path.realpath(tempfile.gettempdir()), os.path.realpath("/tmp"))  # nosec B108 -- only compared with, nothing is written there
     if any(real.startswith(temp + os.sep) for temp in temps):
         return "in a temp folder"
     if path.startswith(str(Path.home()) + os.sep):
