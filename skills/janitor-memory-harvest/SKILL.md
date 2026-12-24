@@ -149,13 +149,15 @@ memgrep recall "<the note's subject, in the user's words>" "$MEMDIR"
   scope roots), REQUIRED `keywords:` (recall surface) AND REQUIRED `desc:"…"` — a ≤200-char
   QUOTED PROSE summary of the atom body (the surface memgrep lists per hit).
 
-  **In BOTH branches (UPDATE and CREATE), stamp PROVENANCE on every mirrored atom** —
-  the wikimem-model's harvested-atom props: add `claude_mem_ref: <buffer-note rel-path>`
-  plus `claude_mem_hash: <sha256-16 of the buffer note's content>` to the atom's leading
-  block-property marker (the same content hash the step-4 watermark stores). This is the
-  atom's provenance back to its source buffer note; without it
-  `memgrep find-claude-mem-ref <buffer.md>` returns nothing forever and a re-harvest
-  cannot tell which wiki atoms came from which buffer note.
+  **In BOTH branches (UPDATE and CREATE), stamp PROVENANCE on every mirrored atom**: the
+  buffer note's rel-path and the sha256-16 of its content (the step-4 watermark hash). Without it
+  `memgrep find-claude-mem-ref <buffer.md>` finds nothing. On an existing page, create the atom with
+  the flags; in whole-page content, write the props `claude_mem_ref:` and `claude_mem_hash:` in its marker:
+
+  ```bash
+  printf %s "$BODY" | memgrep new-mem-atom --page <path> --keywords "<10+ phrases>" --desc "<summary>" \
+    --claude-mem-ref <rel-path> --claude-mem-hash <hash>   # each ONE token: no spaces, commas, quotes, brackets
+  ```
 
   Then `memgrep reindex "$MEMDIR"`.
   **The buffer note is left exactly as it was** — you mirror its content into a curated page at the scope root, you
