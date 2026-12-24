@@ -40,8 +40,8 @@ WHAT TO BUILD: a daemon chore `spawn-watch`.
 
 ## Decisions after the review of the first build
 
-2026-12-24, main agent. First build: reports/smart-worker/20261224_184128+0100-spawn-watch.md (38 tests, 39 guards seen red, not yet run in a live daemon or on Linux). Changed before the commit:
+2026-12-24, main agent. First build: reports/smart-worker/20261224_184128+0100-spawn-watch.md (38 tests, 39 guards seen red, not yet run in a live daemon or on Linux). Changed after it (the autocommit plugin had already committed the first build as 1a0839323). These lines win over the points above:
 - The search for the plugin that holds an inline command gets 15 s per beat in all, and its answers are kept until the installed plugins change. Before: 4 to 10 s per command, again in every beat.
-- An inline command with no known source gives a finding only, no push: nobody can act on it.
-- A script inside a project (a folder with .janitor and .git) belongs to that project, with the limits of a session command. A publish run without a session above it is then no longer a system script.
+- An inline command with no known source keeps finding and push, as in point 4. A first decision to drop the push was taken back the same day: a cut search could leave a real culprit unnamed, and the owner ordered that an anomaly is always told. A cut search is tried again, longest waiting first.
+- A script inside a project (a folder with .janitor and .git) keeps the script limits of point 3, but its finding goes to that project and no push is sent. Two different culprits never count as one recurring finding (ledger-to-card).
 - Point 4 said that the next heartbeat shows a project its finding. No heartbeat code did that; dispatch.py gets a phase for it.
