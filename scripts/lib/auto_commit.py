@@ -9,14 +9,11 @@ OWNER ORDERS 2026-12-20 (verbatim):
    and provided with a on/off switch that an agent could decide to use in case it needs to do
    something that must not be committed."
 
-WHY A STOP COMMAND HOOK AND NOT A MOD: a mod loads through the "modules" key of hooks/hooks.json,
-and tests/test_secret_shield_wiring_gate.py refuses every modules value but the nudge entry while
-the blockers of TRDD-2V7OAUPE are open. So scripts/hooks/on-stop.py (an already registered Stop
-hook) calls on_stop() here. When the gate opens, a turn.complete mod can run the same CLI.
-
-FLOW: on_stop() runs the cheap gates inside the 10 s Stop hook budget, then starts a DETACHED
-worker (scripts/auto_commit_cli.py run), because the repo hooks a commit runs (ubs, pytest, the
-shield scans) can take minutes. The worker (run_once) checks every gate again.
+WHO STARTS IT (TRDD-HYHUEHDK): the mod (hooks/turns/auto-commit.ts) runs the cheap gates at each turn end and, when there
+is something to commit, asks the daemon by a file (commit_requests.py). Without a daemon that can do it, the mod starts
+the worker (scripts/auto_commit_cli.py run) itself. The commit is not made in the mod, because git started by a mod runs
+with the repository hooks switched off, and those hooks (ubs, pytest, the shield scans) can take minutes. The worker
+(run_once) checks every gate again. on_stop() here is what the mod replaced; scripts/hooks/on-stop.py still calls it.
 
 WHAT IS COMMITTED: the tracked changes of the project repo (modified, deleted, type change,
 renamed, index-added) plus untracked paths that match the allow_new_globs setting. Never ignored
