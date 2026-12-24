@@ -4,7 +4,7 @@ title: Watch for process storms and tell the culprit
 column: dev
 status: tasked
 created: 2026-12-24T14:14:09+0100
-updated: 2026-12-24T14:14:09+0100
+updated: 2026-12-24T20:10:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -37,3 +37,11 @@ WHAT TO BUILD: a daemon chore `spawn-watch`.
 ## Approval log
 
 - 2026-12-24T14:14:09+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Decisions after the review of the first build
+
+2026-12-24, main agent. First build: reports/smart-worker/20261224_184128+0100-spawn-watch.md (38 tests, 39 guards seen red, not yet run in a live daemon or on Linux). Changed before the commit:
+- The search for the plugin that holds an inline command gets 15 s per beat in all, and its answers are kept until the installed plugins change. Before: 4 to 10 s per command, again in every beat.
+- An inline command with no known source gives a finding only, no push: nobody can act on it.
+- A script inside a project (a folder with .janitor and .git) belongs to that project, with the limits of a session command. A publish run without a session above it is then no longer a system script.
+- Point 4 said that the next heartbeat shows a project its finding. No heartbeat code did that; dispatch.py gets a phase for it.
