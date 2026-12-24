@@ -3080,6 +3080,35 @@ def _phase_autofix_mode_reminder() -> None:
         print(line)
 
 
+def _phase_spawn_watch_notice() -> None:
+    """Show each new `spawn-watch` finding of THIS project once (TRDD-JA7BSWQK).
+
+    WHY: the daemon writes a storm into the ledger of the project that caused it, which is otherwise
+    shown only at session start, so a running session would not hear of it. Printed directly, so the
+    detector filters do not see it: an owner-ignored code is dropped here, by the severity rule of
+    `record()`.
+    """
+    try:
+        stamp = state.state_dir() / "spawn-watch-shown.ts"
+        last = state.read_int_state(stamp, int(time.time()) - 86400)  # no stamp yet: the last 24 h
+        fresh = [
+            e for e in findings_ledger.entries()
+            if e.get("src") == "spawn-watch" and isinstance(e.get("ts"), int) and e["ts"] > last
+        ]
+        if not fresh:
+            return
+        for entry in fresh:
+            sev = str(entry.get("sev", "")).upper()
+            if sev not in findings_ledger.NEVER_SUPPRESSED_SEVERITIES and findings_ledger.is_suppressed(str(entry.get("code", ""))):
+                continue
+            line = findings_ledger.render_line(entry)
+            print(line)
+            _log_drift_printed("spawn-watch", line)
+        state.atomic_write(stamp, str(max(e["ts"] for e in fresh)))
+    except Exception as exc:  # noqa: BLE001 - a ledger read must never break the heartbeat
+        state.log_line("dispatch", f"spawn-watch notice failed: {exc}")
+
+
 def _phase_heartbeat_renew() -> None:
     """Emit a bare `[janitor-renew]` marker when the cron approaches 7-day expiry.
 
@@ -4552,6 +4581,9 @@ def main() -> int:
 
     # Phase 1.55: autofix-OFF daily reminder. Free no-op when ON (default).
     _phase_autofix_mode_reminder()
+
+    # Phase 1.555: a storm the daemon traced to this project since the last fire.
+    _phase_spawn_watch_notice()
 
     # Phase 1.56: Tier 2 guarded action — branch-protection baseline applier.
     # No-op unless guard_mode_enabled AND autofix_enabled AND every safety

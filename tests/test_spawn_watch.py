@@ -5,6 +5,7 @@ from __future__ import annotations
 import collections
 import itertools
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -138,13 +139,18 @@ def test_a_search_past_its_deadline_names_nobody_and_is_not_remembered(
 
 
 class Searches:
-    """A stand-in search: the command `found` belongs to plugin p, any other to nobody."""
+    """A stand-in search: the command `found` belongs to plugin p, any other to nobody.
+
+    A command named in `costs` takes that many seconds of the fake clock and is cut.
+    """
 
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *names: str) -> None:
         self.texts: list[str] = []
         self.deadlines: set[object] = set()
         self.roots = [Path("/plugins/a")]
         self.names = names
+        self.costs: dict[str, float] = {}
+        self.clock = 0.0
         self.cache: dict[str, Any] = {}
         monkeypatch.setattr(sw, "installed_roots", lambda: self.roots)
         monkeypatch.setattr(sw, "_search_inline_owner", self.search)
@@ -152,12 +158,22 @@ class Searches:
     def search(self, text: tuple[str, ...], _roots: object, **kw: object) -> tuple[sw.Culprit | None, bool]:
         self.texts.append(text[0])
         self.deadlines.add(kw["deadline"])
-        return (sw.Culprit("plugin", "p@m", "plugin p", version="2") if text[0] == "found" else None), True
+        self.clock += self.costs.get(text[0], 0.0)
+        owner = sw.Culprit("plugin", "p@m", "plugin p", version="2") if text[0] == "found" else None
+        return owner, text[0] not in self.costs
 
     def beat(self) -> dict[str, tuple[int, str]]:
         tallies = {f"inline:{n}": sw.Tally(sw.Culprit("inline", n, "x", text=(n,)), 200) for n in self.names}
         out = sw.name_inline(tallies, 20.0, self.cache)
         return {k: (t.count, t.culprit.version) for k, t in out.items()}
+
+
+def slow(monkeypatch: pytest.MonkeyPatch, **costs: float) -> Searches:
+    searches = Searches(monkeypatch, *costs)
+    searches.costs = costs
+    clock = types.SimpleNamespace(monotonic=lambda: searches.clock, time=lambda: searches.clock)
+    monkeypatch.setattr(sw, "time", clock)
+    return searches
 
 
 def test_a_remembered_answer_is_not_searched_again(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -174,6 +190,29 @@ def test_all_commands_of_one_beat_share_one_budget(monkeypatch: pytest.MonkeyPat
     assert len(searches.deadlines) == 1
 
 
+def test_two_slow_commands_are_both_tried_within_two_beats(monkeypatch: pytest.MonkeyPatch) -> None:
+    searches = slow(monkeypatch, first=15.0, second=15.0)
+    for _ in range(3):
+        searches.beat()
+    assert searches.texts == ["first", "second", "first"]
+
+
+def test_a_command_that_got_only_the_rest_of_the_budget_goes_first_next(monkeypatch: pytest.MonkeyPatch) -> None:
+    searches = slow(monkeypatch, first=14.0, second=14.0)
+    for _ in range(2):
+        searches.beat()
+    assert searches.texts == ["first", "second", "second", "first"]
+
+
+def test_a_finished_search_is_no_longer_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    searches = slow(monkeypatch, first=15.0)
+    searches.beat()
+    assert list(searches.cache["tried"]) == ["first"]
+    searches.costs = {}
+    searches.beat()
+    assert searches.cache["tried"] == {}
+
+
 def test_a_changed_plugin_list_empties_the_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     searches = Searches(monkeypatch, "nobody")
     searches.beat()
@@ -187,6 +226,12 @@ def test_the_memory_keeps_at_most_200_owners(monkeypatch: pytest.MonkeyPatch) ->
     searches.beat()
     assert len(searches.cache["owners"]) == 200
     assert "c0" not in searches.cache["owners"] and "c200" in searches.cache["owners"]
+
+
+def test_the_memory_keeps_at_most_200_waiting_searches(monkeypatch: pytest.MonkeyPatch) -> None:
+    searches = slow(monkeypatch, **{f"c{i}": 0.0 for i in range(201)})
+    searches.beat()
+    assert len(searches.cache["tried"]) == 200
 
 
 def test_the_state_file_keeps_the_memory_and_no_command_text(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -395,22 +440,23 @@ def test_a_system_script_gives_one_finding_and_one_push(told: list[Any]) -> None
     assert [k for k, _ in told] == ["finding", "push"]
 
 
-def test_an_unnamed_command_gets_a_finding_and_no_push(told: list[Any]) -> None:
-    assert sw.tell(sw._inline(["sh", "-c", "true"], "true"), "text") == "finding"
-    assert [k for k, _ in told] == ["finding"]
-    finding = told[0][1]
-    assert (finding["sev"], finding["code"], finding["src"]) == ("MEDIUM", sw.CODE_OTHER, "spawn-watch")
-    assert "actor" not in finding
-
-
 # ---------- a script inside a project
 
 
-def script_keys(script: str, folder: str = "", runs: int = 1) -> set[str]:
-    table = {7: sw.Proc(7, 1, "x", ["bash", script])}
-    table.update({8 + i: sw.Proc(8 + i, 7, "x", ["date"]) for i in range(runs)})
-    sample = sw.Sample(table, [p for p in table.values() if p.pid > 7], 0, 20.0, 0.1, 1)
-    return set(sw.tally(sample, lambda _pid: folder))
+def script_tallies(*folders: str, script: str, runs: int = 1) -> tuple[sw.Sample, dict[str, sw.Tally]]:
+    """One `bash <script>` per folder (one with no folder when none is given), each starting `runs` processes."""
+    table: dict[int, sw.Proc] = {}
+    where = {7 + i: folder for i, folder in enumerate(folders or ("",))}
+    for shell in where:
+        table[shell] = sw.Proc(shell, 1, "x", ["bash", script])
+        table.update({1000 * shell + i: sw.Proc(1000 * shell + i, shell, "x", ["date"]) for i in range(runs)})
+    sample = sw.Sample(table, [p for p in table.values() if p.pid >= 1000], 0, 20.0, 0.1, 1)
+    return sample, sw.tally(sample, lambda pid: where.get(pid, ""))
+
+
+def addressed(script: str, *folders: str) -> set[tuple[str, str]]:
+    """(key, project folder) of every culprit."""
+    return {(k, t.culprit.folder) for k, t in script_tallies(*folders, script=script)[1].items()}
 
 
 def project(tmp_path: Path, *marks: str) -> Path:
@@ -420,28 +466,57 @@ def project(tmp_path: Path, *marks: str) -> Path:
     return root
 
 
-@pytest.mark.parametrize("git_is_a_file", [False, True])
-def test_a_script_in_a_project_belongs_to_that_project(tmp_path: Path, git_is_a_file: bool) -> None:
-    root = project(tmp_path, ".janitor", "tools")
+def storm(script: str) -> None:
+    """Two samples in a row at 8 starts/s, told through the real `tell`."""
+    sample, tallies = script_tallies(script=script, runs=160)
+    saved: dict[str, Any] = {}
+    for i in range(2):
+        saved = sw.judge(saved, tallies, sample, NOW + i * 900, sw.tell, lambda _line: None)
+
+
+@pytest.mark.parametrize(("git_is_a_file", "beat_age", "told_how"), [
+    (False, 60, ["finding"]),
+    (True, 60, ["finding"]),
+    (False, 2 * 3600, ["finding", "push"]),
+    (False, None, ["finding", "push"]),
+])
+def test_a_storm_of_a_project_script_is_told_in_its_project_and_pushed_when_no_session_runs(
+    told: list[Any], tmp_path: Path, git_is_a_file: bool, beat_age: int | None, told_how: list[str]
+) -> None:
+    root = project(tmp_path, ".janitor/logs", "tools")
     if git_is_a_file:
         (root / ".git").write_text("gitdir: x")
     else:
         (root / ".git").mkdir()
-    assert script_keys(str(root / "tools/loop.sh")) == {f"session:{root}"}
+    if beat_age is not None:
+        beats = root / ".janitor/logs/heartbeat-fires.log"
+        beats.write_text("fire")
+        os.utime(beats, (time.time() - beat_age,) * 2)
+    storm(str(root / "tools/loop.sh"))
+    assert [k for k, _ in told] == told_how
+    finding = told[0][1]
+    assert (finding["sev"], finding["code"], finding["src"], finding["project_dir"]) == (
+        "HIGH", sw.CODE_OTHER, "spawn-watch", str(root)
+    )
 
 
-def test_a_janitor_folder_without_git_is_not_a_project(tmp_path: Path) -> None:
-    root = project(tmp_path, ".janitor")
-    assert script_keys(str(root / "loop.sh")) == {f"script:{root}/loop.sh"}
+def test_a_janitor_folder_without_git_is_not_a_project(told: list[Any], tmp_path: Path) -> None:
+    storm(str(project(tmp_path, ".janitor") / "loop.sh"))
+    assert [k for k, _ in told] == ["finding", "push"]
 
 
 def test_a_relative_script_path_uses_the_folder_of_its_process(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = project(tmp_path, ".janitor", ".git")
-    assert script_keys("tools/loop.sh", folder=str(root)) == {f"session:{root}"}
+    assert addressed("tools/loop.sh", str(root)) == {(f"script:{root}/tools/loop.sh", str(root))}
     monkeypatch.chdir(root)  # the watcher own folder must not stand in for an unknown one
-    assert script_keys("tools/loop.sh") == {"script:tools/loop.sh"}
+    assert addressed("tools/loop.sh") == {("script:tools/loop.sh", "")}
+
+
+def test_the_same_relative_path_in_two_projects_stays_two_culprits(tmp_path: Path) -> None:
+    one, two = (project(tmp_path / name, ".janitor", ".git") for name in ("one", "two"))
+    assert {folder for _, folder in addressed("tools/loop.sh", str(one), str(two))} == {str(one), str(two)}
 
 
 def test_a_project_folder_is_looked_up_once_per_tally(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -449,7 +524,7 @@ def test_a_project_folder_is_looked_up_once_per_tally(tmp_path: Path, monkeypatc
     asked: list[str] = []
     real = sw.fleet_scan.find_janitor_root
     monkeypatch.setattr(sw.fleet_scan, "find_janitor_root", lambda where: asked.append(where) or real(where))
-    script_keys(str(root / "loop.sh"), runs=5)
+    script_tallies(script=str(root / "loop.sh"), runs=5)
     assert asked == [str(root)]
 
 
