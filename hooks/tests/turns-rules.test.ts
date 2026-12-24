@@ -300,7 +300,7 @@ const ENDING = { ...SESSION, stop_hook_active: false, background_tasks: [] }
 
 /** A repository with one changed file, and a daemon that gave a sign of life `beatAge` seconds ago (null: none). */
 function repository(on: any, { beatAge = 5 as number | null, files = {}, env = {}, status = "## main\0 M a.txt\0" } = {}) {
-  const beat = beatAge === null ? {} : { [`${CONTROL}/commit-requests.last-run.ts`]: String(NOW - beatAge) }
+  const beat: Record<string, string> = beatAge === null ? {} : { [`${CONTROL}/commit-requests.last-run.ts`]: String(NOW - beatAge) }
   const made = world(on, { ...REPO, [`${STATE}/x`]: "", ...beat, ...files }, env)
   made.w.git = [{ args: STATUS, exitCode: 0, stdout: status }]
   on("classic.Stop", () => ({}))

@@ -14,8 +14,8 @@ HOW. `claude plugin test <dir>` refuses a bare mod directory ("no hooks module t
 hooks/hooks.json naming one in "modules""), and a minimal plugin.json fails two userConfig tests. So
 the mod is assembled in a fresh temp dir: the repo's full .claude-plugin/plugin.json, a
 hooks/hooks.json holding ONLY {"modules": ["./<mod>/register.ts"]}, and a copy of the mod.
-The repo's own hooks/hooks.json is never read or written: it must not carry a "modules" key until
-the wiring gate (tests/test_secret_shield_wiring_gate.py) allows it. The run is pointed at the temp
+The repo's own hooks/hooks.json, which loads hooks/janitor-mods.ts, is never read or written here
+(`--mod janitor-mods` assembles that entry). The run is pointed at the temp
 dir, never at the repo root: _corpus_dev/ holds untrusted *.test.ts that a root discovery would run.
 
 Exit 0: the run passed, reported at least the mod's floor of passing tests, and every test file of the copy appeared in its output. Exit 1: anything else, with
@@ -62,12 +62,11 @@ _DEFAULT_TIMEOUT_SEC = 300
 # Claude Code 2.1.354, TRDD-GOLIQHY3); a removed nudge test must lower it in the same commit.
 # harness-command 29 is its exact count (one file, hooks/harness-command/tests/harness-command.test.ts,
 # measured 2026-12-22 on Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
-# janitor-mods 28 is its exact count (one file, hooks/tests/janitor-mods.test.ts, measured 2026-12-22 on
-# Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
-# guards N, turns N and sessions N are exact counts too (measured 2026-12-23 on Claude Code 2.1.354, TRDD-WUIN2IGF).
+# janitor-mods 62, guards 78, turns 297 and sessions 88 are exact counts too (hooks/tests and hooks/sessions/tests,
+# measured 2026-12-24 on Claude Code 2.1.354, TRDD-WUIN2IGF); a removed test must lower its count in the same commit.
 _MIN_PASSED = {
-    "secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 40, "harness-command": 29, "janitor-mods": 28,
-    "guards": 1, "turns": 1, "sessions": 1,
+    "secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 40, "harness-command": 29,
+    "guards": 78, "turns": 297, "sessions": 88, "janitor-mods": 62,
 }
 
 # hooks/janitor-mods.ts is one file that loads five groups, not a hooks/<mod> folder (TRDD-O6ZCSAK6, TRDD-WUIN2IGF).
@@ -261,8 +260,10 @@ def assemble_plugin_dir(tmp: Path, mod: str, mod_dir: Path, with_mod_tests: bool
         shared_tests = _REPO / "hooks" / "tests"
     if mod == _ENTRY_MOD or mod in _TESTS_IN_SHARED_FOLDER:
         (hooks / "tests").mkdir()
-        for file in sorted(shared_tests.glob(f"{mod}*")):
-            shutil.copy2(file, hooks / "tests" / file.name)
+        for file in sorted(shared_tests.iterdir()):
+            # The worlds are helpers without tests: the test of the entry runs on the one of the turns group.
+            if file.name.startswith(mod) or file.name.endswith("-world.ts"):
+                shutil.copy2(file, hooks / "tests" / file.name)
     if mod in _RECORDED_MODS:
         # The tests import the recording by its path from the repo root.
         recorded = Path("tests") / "fixtures" / "mod-parity" / mod

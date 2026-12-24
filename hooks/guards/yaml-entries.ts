@@ -122,7 +122,8 @@ function guardedLines(text: string, keys: readonly string[]): string[] {
   const sets = (rows: readonly string[]): boolean => {
     const found = KEY.exec(rows[0]!.trimStart())
     const key = found?.[1] ?? found?.[2]?.replaceAll("''", "'") ?? found?.[3]
-    return key === undefined || key === "<<" || /^\.\.\.[ \t]/.test(rows[0]!) || keys.includes(key)
+    // A line with the key that a quote took in counts as well: where the quote is never closed, nobody can say what it was.
+    return key === undefined || key === "<<" || /^\.\.\.[ \t]/.test(rows[0]!) || keys.includes(key) || rows.slice(1).some(row => isTakenIn(row, top, keys))
   }
   const guarded = entries.filter(sets)
   const isAnchored = guarded.some(rows => rows.some(row => row.includes("*")))

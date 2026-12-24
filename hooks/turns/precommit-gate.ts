@@ -99,7 +99,7 @@ export function isKnownLauncher(text: string): boolean {
 
 export const probeInput = (): string => `${CREDENTIAL_PROBES.join("\0")}\0`
 
-/** True when a credential class is not ignored, from `git check-ignore -v -n -z --no-index --stdin`. */
+/** True when a credential class is not ignored, by the output of `git check-ignore -v -n -z --no-index --stdin`. */
 export function hasIgnoreGap(checkIgnoreOutput: string): boolean {
   const fields = checkIgnoreOutput.split("\0")
   const ignored = new Set<string>()

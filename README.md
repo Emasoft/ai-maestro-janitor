@@ -186,8 +186,18 @@ or the legacy path on a not-yet-migrated install):
 - Kill (graceful): `kill $(cat <global-state>/daemon.pid)`
 
 The daemon NEVER touches per-project plugin state (`local-plugins-update`,
-`project-plugins-update`, `plugin-updates` remain per-session) and NEVER
-modifies your repos — it only operates on `~/.claude/plugins/`.
+`project-plugins-update`, `plugin-updates` remain per-session). In your repos it
+does two things: it makes the turn-end checkpoint commit that a session asks for
+(off with `/janitor-auto-commit-off`), and it keeps the rules of a project install
+up to date.
+
+Both are daemon tasks with environment variables of their own:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CLAUDE_PLUGIN_OPTION_DAEMON_COMMIT_REQUESTS_INTERVAL` | 60 | Seconds between two signs of life of the commit task. Sessions start their own commit program when the last one is 180 s old, so keep it well below that. A request is taken within about a second whatever the value. |
+| `CLAUDE_PLUGIN_OPTION_DAEMON_SESSION_UPKEEP_INTERVAL` | 600 | Seconds between two upkeep passes: installed rules, recommended settings, the mirror of the user memory, and failed turns whose session ended before it could record them. |
+| `CLAUDE_PLUGIN_OPTION_SESSION_UPKEEP_ENABLED` | true | Set to `0` to switch the upkeep off. |
 
 ## Immortality (self-healing daemon)
 
@@ -251,13 +261,21 @@ read directly by the daemon — set them in your project's
 
 ## Hooks
 
+The hooks are one Claude Code mod, `hooks/janitor-mods.ts`, which runs inside Claude Code: no Python program is
+started for a tool call, a prompt or the start of a session, and at a turn end only when there is a change to commit
+and no daemon to commit it. It judges tool calls, cleans MCP output, notes your presence, adds the memory and
+commit-gate reminders, asks the daemon for the turn-end commit, records failed turns and subagents, and gives a
+starting session its cards, findings and memory pages. It needs **Claude Code 2.1.353 or later**. Without it (an older
+version, mods switched off, or an organisation that keeps hook events from plugins) the session has **no guards and
+none of the rest**; the heartbeat, the daemon and the skills still work, and the heartbeat says so once a day (`[mod-missing]`).
+
 - `SessionStart` initializes `.janitor/state/`, refreshes the idle timer, and
   prints a one-line context reminder to run `/janitor-arm`.
 - `UserPromptSubmit` refreshes the idle timer.
 - `Stop` refreshes the idle timer after a successful turn.
 - `StopFailure` writes `rate-limited.flag`; the next heartbeat fire picks it
   up and emits `[janitor-resume]`.
-- `PreToolUse` (since v0.5.2): `pre-tool-pkg-guard.py` refuses
+- `PreToolUse` (since v0.5.2): the package guard (`hooks/guards/pkg-guard.ts`) refuses
   package-manager safety-bypass attempts on `Bash` / `Edit` / `Write` calls.
   Closes [issue #8](https://github.com/Emasoft/ai-maestro-janitor/issues/8) —
   the user-scope guardrail Atai Barkai called for after the 2026-05
@@ -305,7 +323,7 @@ A Claude Code mod in `hooks/secret-shield/` replaces API keys, tokens, private k
 
 It is vendored from Singh-AP/awesome-claude-mods, folder `mods/safety/secret-shield`, version 1.0.0, MIT (see `hooks/secret-shield/LICENSE` and `hooks/secret-shield/NOTICE`), and extended with the rule catalog in `hooks/secret-shield/rules/`. Known gaps are in `hooks/secret-shield/KNOWN-MISSES.md`.
 
-**Not active yet.** `hooks/hooks.json` has no `"modules"` key, so the mod is not loaded and `/janitor-secret-shield` does not exist yet. Wiring is TRDD-2V7OAUPE, blocked until its blocking cards are done, among them the write-back guard (TRDD-0Y3UW1NF) and the pre-wiring checks (TRDD-TEP6F3A3); `tests/test_secret_shield_wiring_gate.py` fails if the key is added earlier.
+**Not active yet.** `hooks/hooks.json` loads one module, `hooks/janitor-mods.ts`, and that file does not import the shield, so the shield is not loaded and `/janitor-secret-shield` does not exist yet. Wiring is TRDD-2V7OAUPE, blocked until its blocking cards are done, among them the write-back guard (TRDD-0Y3UW1NF) and the pre-wiring checks (TRDD-TEP6F3A3); `tests/test_secret_shield_wiring_gate.py` fails if it is loaded earlier.
 
 The guard comes first because, while the shield is on, Read shows the marker instead of the value. A later Write or Edit that restates that line would then write the marker over the real secret.
 
@@ -906,7 +924,7 @@ Monday at 09:00 UTC and opens a GitHub issue if anything is found.
 
 ## Prerequisites
 
-- Claude Code v2.1.98 or later (`CronCreate` / `CronDelete` / `CronList`).
+- Claude Code v2.1.353 or later. The heartbeat alone also runs on v2.1.98 (`CronCreate` / `CronDelete` / `CronList`), but the guards and all other [hooks](#hooks) are a mod that older versions do not run.
 - `gh` CLI authenticated (`gh auth login`).
 - A git repo with an `origin` remote pointing at GitHub.
 
@@ -928,13 +946,9 @@ any plugin-side change — staying on a recent CC build is recommended:
   plugin they belong to.
 - **v2.1.139** added a hook `args: string[]` exec form that spawns
   hook commands directly without a shell, removing the need to quote
-  path placeholders like `${CLAUDE_PLUGIN_ROOT}`. The janitor still
-  ships the legacy `command:` shell form to preserve the ≥ v2.1.98
-  floor; if your `${CLAUDE_PLUGIN_ROOT}` resolves to a path with
-  spaces and you are on v2.1.139+, you can convert each hook in
-  `hooks/hooks.json` from `command: "uv run --script ..."` to
-  `args: ["uv", "run", "--script", ...]` locally — both forms read
-  the same plugin code.
+  path placeholders like `${CLAUDE_PLUGIN_ROOT}`. The janitor no longer
+  needs either form: its hooks are a mod (see [Hooks](#hooks)) and
+  `hooks/hooks.json` starts no command.
 - **v2.1.142** hardened two failure modes the heartbeat
   depends on. First, plugin cache cleanup no longer deletes the
   *active* plugin version directory when install metadata is
