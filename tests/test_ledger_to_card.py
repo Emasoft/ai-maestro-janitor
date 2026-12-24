@@ -181,7 +181,7 @@ def test_one_row_of_a_janitor_process_storm_opens_one_repair_ticket(project: Pat
     _run(project)
     _run(project)
     (t,) = tickets.load_all()
-    assert (t.dedupe_key, t.code) == ("LEDGER:SPAWN-001:daemon", "LEDGER-001")
+    assert (t.dedupe_key, t.kind, t.seen_count) == ("LEDGER:SPAWN-001:daemon", "ledger-finding-harness", 2)
 
 
 @pytest.mark.parametrize("code", ["SPAWN-002", "SPAWN-003", "SPAWN-004"])

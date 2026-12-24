@@ -3084,9 +3084,9 @@ def _phase_spawn_watch_notice() -> None:
     """Show each new `spawn-watch` finding of THIS project once (TRDD-JA7BSWQK).
 
     WHY: the daemon writes a storm into the ledger of the project that caused it, which is otherwise
-    shown only at session start, so a running session would not hear of it. Printed directly, so the
-    detector filters do not see it: an owner-ignored code is dropped here, by the severity rule of
-    `record()`.
+    shown only at session start, so a running session would not hear of it. The line goes through the
+    same filters as a detector line. `_drop_suppressed_lines` only knows registered codes, so an
+    owner-ignored code is also dropped here, by the severity rule of `record()`.
     """
     try:
         stamp = state.state_dir() / "spawn-watch-shown.ts"
@@ -3101,9 +3101,10 @@ def _phase_spawn_watch_notice() -> None:
             sev = str(entry.get("sev", "")).upper()
             if sev not in findings_ledger.NEVER_SUPPRESSED_SEVERITIES and findings_ledger.is_suppressed(str(entry.get("code", ""))):
                 continue
-            line = findings_ledger.render_line(entry)
-            print(line)
-            _log_drift_printed("spawn-watch", line)
+            line = _quiet_filter("spawn-watch", _drop_suppressed_lines(findings_ledger.render_line(entry)))
+            if line:
+                print(line)
+                _log_drift_printed("spawn-watch", line)
         state.atomic_write(stamp, str(max(e["ts"] for e in fresh)))
     except Exception as exc:  # noqa: BLE001 - a ledger read must never break the heartbeat
         state.log_line("dispatch", f"spawn-watch notice failed: {exc}")
