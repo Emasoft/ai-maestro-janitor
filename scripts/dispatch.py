@@ -3637,7 +3637,10 @@ def _uncommitted_work_bit() -> str:
 
 
 _KEEP_GOING_USER_IDLE_ENV = "CLAUDE_PLUGIN_OPTION_KEEP_GOING_USER_IDLE_S"
-_KEEP_GOING_USER_IDLE_DEFAULT = 600
+# Owner, 2026-12-24: "if an agent is idle for more than 20 seconds, it must be nudged to resume work, no matter if the user is present
+# or not (unless the user itself wrote a message in the last 20 seconds)". It was 600 s, which kept every session quiet for ten
+# minutes after each message of the owner.
+_KEEP_GOING_USER_IDLE_DEFAULT = 20
 _KEEP_GOING_AGENT_STALE_ENV = "CLAUDE_PLUGIN_OPTION_KEEP_GOING_AGENT_STALE_S"
 _KEEP_GOING_AGENT_STALE_DEFAULT = 900
 
@@ -3680,7 +3683,7 @@ def _presence_last_input_epoch() -> int | None:
 
 
 def _keep_going_user_idle_threshold() -> int:
-    """The configured USER-IDLE threshold (default 600s), never <= 0."""
+    """The configured USER-IDLE threshold (default 20s), never <= 0."""
     threshold = state.coerce_int(
         os.environ.get(_KEEP_GOING_USER_IDLE_ENV, ""),
         _KEEP_GOING_USER_IDLE_DEFAULT,
@@ -3974,8 +3977,8 @@ def _keep_going_deferred_to_nudge_mod(sd: Path, now: int) -> bool:
 
 def _phase_keep_going_nudge() -> None:
     """Emit a never-stop continue-nudge to keep an unattended session working — but ONLY
-    when there is nobody visibly making progress: the USER is idle AND at least one
-    pending background agent looks stalled (TRDD-TWF7DXXR).
+    when the main agent has work it could do: a pending background agent looks stalled, or
+    the board holds a card to work (TRDD-TWF7DXXR, changed by the owner 2026-12-24).
 
     WHY (TRDD-TKNSTP82 Part B, user 2026-07-02; DEFAULT-ON user 2026-07-16): a healthy
     heartbeat detects drift and re-arms dead crons, but on its own it never tells an
@@ -3983,12 +3986,17 @@ def _phase_keep_going_nudge() -> None:
     though the janitor was firing the whole time. This phase EMITS a resume-shaped nudge
     but does NOT early-return — the detector roster downstream runs exactly as before.
 
+    OWNER RULE 2026-12-24: an agent idle for more than 20 s is nudged whether or not the user is
+    present, unless the user wrote a message in the last 20 s. A heartbeat turn only starts when the
+    main agent is idle, so live background agents are no reason to stay quiet either: they work,
+    the main agent does not. With them the board decides, as with no agent at all.
+
     THE GATE (TRDD-TWF7DXXR, measured 2026-09-15): firing unconditionally on every due
     heartbeat produced 4 identical "continue" cues in 25 minutes while every pending
     agent was alive and working — pure churn, not survival. The gate is TWO checks,
     BOTH required:
       (a) USER IDLE — `_user_idle_seconds` shows no real prompt within
-          `_keep_going_user_idle_threshold()` (default 600s; missing/unreadable presence
+          `_keep_going_user_idle_threshold()` (default 20s; missing/unreadable presence
           -> fail OPEN to idle, an unattended session must still be nudged).
       (b) AGENT STALE — `_any_pending_agent_stale` shows at least one non-stopped
           pending agent whose transcript is missing or older than
@@ -4044,7 +4052,7 @@ def _phase_keep_going_nudge() -> None:
         return
     # THE GATE (TRDD-TWF7DXXR) — see docstring. Both checks fail OPEN (toward emitting),
     # so a broken presence file or an unreadable manifest can never silence the pulse;
-    # only PROOF that a human is present AND every pending agent is alive suppresses it.
+    # only PROOF that the user wrote just now, or that the board holds nothing new, suppresses it.
     idle_s = _user_idle_seconds(now)
     user_idle = idle_s is None or idle_s >= _keep_going_user_idle_threshold()
     if not user_idle:
@@ -4062,13 +4070,13 @@ def _phase_keep_going_nudge() -> None:
     # with an open `dev`/`todo` card nobody is touching were indistinguishable. The
     # board itself is the tie-breaker.
     agent_total = _pending_agent_count()
-    if agent_total == 0:
+    if agent_total == 0 or not _any_pending_agent_stale(now):
         try:
             workable_ids: frozenset[str] | None = _board_workable_ids()
         except Exception:  # noqa: BLE001 - an unreadable board must never go quiet
             workable_ids = None
         if workable_ids is not None and not workable_ids:
-            state.log_line("dispatch", "keep-going: suppressed (no pending agents, no dev/todo card)")
+            state.log_line("dispatch", "keep-going: suppressed (no stalled agent, no dev/todo card)")
             return
         attn = _attention_summary()
         if workable_ids is not None and not _board_nudge_signature_changed(
@@ -4079,9 +4087,6 @@ def _phase_keep_going_nudge() -> None:
                 f"keep-going: board unchanged since last nudge ({len(workable_ids)} cards) — quiet",
             )
             return
-    elif not _any_pending_agent_stale(now):
-        state.log_line("dispatch", f"keep-going: suppressed (all {agent_total} agents live)")
-        return
     if attn is None:
         attn = _attention_summary()
     attn_clause, attn_signature = attn

@@ -13,6 +13,8 @@ import { World } from "./turns-world"
 // Run: scripts/run_secret_shield_tests.py --mod janitor-mods.
 
 const SHARED = ["session.start", "session.state", "session.stop", "prompt.submit"]
+// turn.start runs the nudge and then the guards, turn.complete the nudge alone.
+const OF_TURN = ["turn.start", "turn.complete"]
 const NUDGE = "nudge"
 const HARNESS = "harness-command"
 const T0 = 1_700_000_000_000
@@ -110,14 +112,15 @@ const START = { surface: "terminal", isInteractive: true, cwd: "/work" }
 const CASES = [
   { name: "session.start", event: "session.start", e: START, at: "after", effect: "scheduled" },
   { name: "session.state idle", event: "session.state", e: { status: "idle" }, at: "after", effect: "scheduled" },
-  { name: "session.state busy", event: "session.state", e: { status: "busy" }, at: "before", effect: "cancelled" },
+  { name: "session.state waiting", event: "session.state", e: { status: "waiting" }, at: "before", effect: "cancelled" },
   { name: "session.stop", event: "session.stop", e: { isTurnRunning: false }, at: "before", effect: "cancelled" },
   { name: "prompt.submit", event: "prompt.submit", e: { text: "go on", wait: false, origin: { kind: "composer" } }, at: "before", effect: "cancelled" },
 ] as const
 
-test("each event is registered once; the shared ones come first, then the two tools, then the events of one group", () => {
+test("each event is registered once; the shared ones come first, then those of a turn, then the two tools, then the events of one group", () => {
   const rows = registered()
-  expect(rows.map(r => r.event)).toEqual([...SHARED, "tool.call", "tool.call", ...OWNED.slice(0, 3).map(([, event]) => event), "turn.step", ...OWNED.slice(3).map(([, event]) => event)])
+  const owned = OWNED.map(([, event]) => event)
+  expect(rows.map(r => r.event)).toEqual([...SHARED, ...OF_TURN, "tool.call", "tool.call", ...owned.slice(0, 2), "turn.step", ...owned.slice(2)])
   const tools = rows.filter(r => r.event === "tool.call")
   const names = [RUN_TOOL_FULL, LIST_TOOL_FULL]
   for (const [i, tool] of tools.entries()) {
@@ -188,6 +191,38 @@ for (const c of CASES) {
   })
 }
 
+test("turn.start: the nudge and the guards both see it, a throw in either is logged, and next runs once", async () => {
+  for (const broken of [[], [NUDGE], ["guards"], [NUDGE, "guards"]]) {
+    const f = fake()
+    await f.begin()
+    let reads = 0
+    let readsAtNext = 0
+    // guards calls nothing that could fail here, but each mod reads agentId once, nudge first: the second read is that of guards.
+    const e = {
+      turnId: "t",
+      text: "go",
+      get agentId() {
+        reads += 1
+        if (reads === 2 && broken.includes("guards")) throw new Error("agentId refused")
+        return undefined
+      },
+    }
+    if (broken.includes(NUDGE)) f.w.cancelThrows = [NUDGE]
+    const result = await hookOf("turn.start")(f.$, e, async (seen: unknown) => {
+      readsAtNext = reads
+      return f.next(seen)
+    })
+    f.w.cancelThrows = []
+    // Counted before the toBe(e) below, which reads every field of the event once more.
+    expect([readsAtNext, reads]).toEqual([2, 2])
+    expect(result).toBe(f.answer)
+    expect(f.w.nexts.length).toBe(1)
+    expect(f.w.nexts[0]).toBe(e)
+    expect(f.w.cancelled).toEqual([NUDGE])
+    expect(f.w.logs.map(l => [l.text.split(" threw")[0], l.to]).sort()).toEqual([...broken].sort().map(mod => [`janitor-mods: ${mod} turn.start`, "debug"]))
+  }
+})
+
 test("both mods throwing in one event: two log lines, next once, the result comes back", async () => {
   const f = fake()
   await f.begin()
@@ -210,12 +245,12 @@ test("a log call that throws does not cost the event either", async () => {
   expect(f.w.nexts.length).toBe(1)
 })
 
-test("both mods note a Stop and a busy session before anything is awaited", async () => {
-  for (const [event, e] of [["session.stop", { isTurnRunning: true }], ["session.state", { status: "busy" }]] as const) {
+test("both mods note a Stop and a session that waits before anything is awaited", async () => {
+  for (const [event, e] of [["session.stop", { isTurnRunning: true }], ["session.state", { status: "waiting" }]] as const) {
     const f = fake()
     await f.begin()
     const running = hookOf(event)(f.$, e, f.next)
-    // Still in the same turn of the event loop: a busy that folds in behind an idle must win.
+    // Still in the same turn of the event loop: a move that folds in behind an idle must win.
     expect(f.w.cancelled).toEqual([NUDGE, HARNESS])
     expect(f.w.nexts.length).toBe(1)
     await running
@@ -250,6 +285,8 @@ function engine(on: any, nowDeniedAt = 0) {
   pass("session.state", e => ({ status: e.status }))
   pass("session.stop", e => ({ isTurnRunning: e.isTurnRunning }))
   pass("prompt.submit", e => ({ text: e.text, origin: e.origin }))
+  pass("turn.start", e => ({ turnId: e.turnId }))
+  pass("turn.complete", e => ({ text: e.answer }))
   on("session.id", () => ({ value: "s1" }))
   on("session.root", () => ({ value: ROOT }))
   on("session.info", () => ({ value: { transcriptPath: "", state: { status: "idle" } } }))
@@ -301,7 +338,9 @@ test("loaded by the engine, each event reaches Claude Code once and both mods wo
   await $.session.stop({ isTurnRunning: false } as any)
   await $.prompt.submit({ text: "go on", wait: false, origin: { kind: "composer" } } as any)
   await $.session.state({ status: "busy" } as any)
-  expect(w.fired).toEqual(["session.start", "session.stop", "prompt.submit", "session.state"])
+  await $.turn.start({ turnId: "t1", text: "go on" } as any)
+  await $.turn.complete({ turnId: "t1", answer: "", durationMs: 0, reason: "answer" } as any)
+  expect(w.fired).toEqual(["session.start", "session.stop", "prompt.submit", "session.state", "turn.start", "turn.complete"])
   expect(String((await $.tool.call({ tool: LIST_TOOL_FULL } as any)).result)).toContain("built-in: compact")
   expect(threw(w.logs)).toEqual([])
 })
@@ -326,9 +365,9 @@ test("in the engine, the nudge failing at session start leaves harness-command r
 
 // ---------- The groups guards, turns and sessions (TRDD-WUIN2IGF) ----------
 
-/** The events of one group, in the order they are registered. */
+/** The classic events, each of one group, in the order they are registered. */
 const OWNED: readonly [string, string][] = [
-  ["guards", "classic.PreToolUse"], ["guards", "classic.PostToolUse"], ["guards", "turn.start"],
+  ["guards", "classic.PreToolUse"], ["guards", "classic.PostToolUse"],
   ["turns", "classic.UserPromptSubmit"], ["turns", "classic.Stop"], ["turns", "classic.StopFailure"], ["turns", "classic.SubagentStart"], ["turns", "classic.SubagentStop"],
   ["sessions", "classic.SessionStart"], ["sessions", "classic.SessionEnd"], ["sessions", "classic.ConfigChange"], ["sessions", "classic.FileChanged"],
 ]
@@ -337,6 +376,7 @@ const PAYLOADS: Readonly<Record<string, any>> = {
   "classic.PreToolUse": { ...WHO, tool: "Bash", tool_use_id: "t", command: "ls" },
   "classic.PostToolUse": { ...WHO, tool_name: "Bash", tool_input: { command: "ls" }, tool_response: "ok" },
   "turn.start": { turnId: "t", text: "go" },
+  "turn.complete": { turnId: "t", answer: "", durationMs: 0, reason: "answer" },
   "classic.UserPromptSubmit": { ...WHO, prompt: "an ordinary prompt" },
   "classic.Stop": { ...WHO, stop_hook_active: false },
   "classic.StopFailure": { ...WHO, error: "rate_limit" },
@@ -357,7 +397,8 @@ function deaf() {
   return { $, logs }
 }
 
-for (const [group, event] of OWNED) {
+const OF_A_TURN: typeof OWNED = [["nudge and guards", "turn.start"], ["nudge", "turn.complete"]]
+for (const [group, event] of [...OF_A_TURN, ...OWNED]) {
   test(`${event}: where every call of ${group} fails, the event goes on once with its own result`, async () => {
     const { $, logs } = deaf()
     const answer = { from: "below" }
@@ -381,7 +422,7 @@ for (const [group, event] of OWNED) {
 }
 
 test("each classic event lets the event go on when its handler ran out of time", async () => {
-  for (const [, event] of OWNED.filter(([, name]) => name.startsWith("classic."))) {
+  for (const [, event] of OWNED) {
     const answer = { from: "below" }
     expect(await registered().find(r => r.event === event)?.onError({}, PAYLOADS[event], async () => answer), event).toBe(answer)
   }
@@ -419,7 +460,7 @@ function project(on: any) {
   on("settings.read", () => ({ value: {} }))
   on("vcs.detect", () => ({ vcs: "git", root: "/p", mainRoot: "/p", revision: null, branch: "main", defaultBranch: null, remote: null }))
   const reached: string[] = []
-  for (const [, event] of OWNED.filter(([, name]) => name.startsWith("classic."))) on(event, () => { reached.push(event); return {} })
+  for (const [, event] of OWNED) on(event, () => { reached.push(event); return {} })
   const text = (path: string): string | undefined => world.at(path)?.text
   return { world, clock, reached, text, NOW, requests: `${DATA}/global-state/commit-requests/` }
 }

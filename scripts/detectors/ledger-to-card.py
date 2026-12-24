@@ -99,6 +99,12 @@ REPEAT_WINDOW_SECS = 7 * 86400
 # now also sets actor="human"; the code entry covers rows already in the ledger without an actor.
 _HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "FLEET-AWAITING-DISMISS", "ITERM-AUTOMATION-TCC", "REPO-OUTSIDE-PUBLISH", "REPO-RELEASE-GAP"})
 
+# WHY (janitor#415): each row of these codes is about one dropped dispatch: an expired claim, or an orphaned record,
+# deduped by its id (the legacy one-record slot is re-armed only once a later record is healthy). Two such rows far apart
+# are two separate items, not one lasting condition, so the two-fires-an-hour-apart rule does not apply to them: only
+# REPEAT_COUNT distinct fires make a recurrence.
+_ONE_ROW_PER_ITEM_CODES = frozenset({"MEMPASS-STALE-CLAIM", "MEMPASS-ORPHANED"})
+
 _SEV_TO_TICKET = {
     "CRITICAL": "critical",
     "HIGH": "high", "ERROR": "high", "MAJOR": "high",
@@ -208,7 +214,8 @@ def _candidates() -> list[Candidate]:
         # sharing a `ts` are ONE observation, so the repeat test counts distinct `ts` values. `Candidate.count` stays
         # the row count (card text only). Actionable repeats still card: they have distinct ts (janitor#370).
         distinct_fires = len({int(e["ts"]) for e in counted})
-        if not is_open and not (distinct_fires >= REPEAT_COUNT or (distinct_fires >= 2 and last - first >= REPEAT_SPAN_S)):
+        lasting = code not in _ONE_ROW_PER_ITEM_CODES and distinct_fires >= 2 and last - first >= REPEAT_SPAN_S
+        if not is_open and not (distinct_fires >= REPEAT_COUNT or lasting):
             continue
         # WHY: the src table is coarse (one src, e.g. "daemon", covers findings with different remedies), so the
         # emitting detector can mark one entry human-only (actor="human", janitor#234). Such a group is the owner's

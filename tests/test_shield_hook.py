@@ -1011,6 +1011,24 @@ def test_an_extensionless_shell_script_is_handed_to_ubs(box: Box) -> None:
     assert "--files bin/tool " in args and "bin/notes" not in args, args
 
 
+@pytest.mark.parametrize(("exits", "committed", "runs"), [("2 0", True, 2), ("2 2", False, 2), ("2 1", False, 2), ("1 0", False, 1)])
+def test_a_ubs_scan_that_could_not_complete_is_run_once_more(box: Box, exits: str, committed: bool, runs: int) -> None:
+    """janitor#447: exit 2 (partial scan) gets one more run; a finding (exit 1) is final and a second exit 2 still refuses."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    log = _fake_ubs(box)
+    ubs = box.base / "fake-tools" / "ubs"
+    ubs.write_text(f'#!/bin/sh\necho run >> "{log}"\nset -- {exits}\n[ "$(grep -c run "{log}")" -eq 1 ] || shift\nexit "$1"\n', encoding="utf-8")
+    _stage(box, "a.py", GOOD_PY)
+    done = box.commit()
+    assert (done.returncode == 0) is committed, _out(done)
+    assert log.read_text(encoding="utf-8").count("run") == runs
+    if not committed:
+        finding = exits != "2 2"
+        assert ("UBS reported critical findings" in _out(done)) is finding, _out(done)
+        assert ("UBS could not complete its scan" in _out(done)) is not finding, _out(done)
+
+
 @pytest.mark.parametrize("value", ["abc", "59", "3601"])
 def test_a_bad_ubs_timeout_in_git_config_refuses_the_commit(box: Box, value: str) -> None:
     """janitor#405: a timeout that is not a whole number of seconds from 60 to 3600 refuses, naming the git config key."""

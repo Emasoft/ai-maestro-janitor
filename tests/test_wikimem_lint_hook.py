@@ -8,7 +8,8 @@ plain Edit tool, passed the author's own `memgrep validate`, and was only caught
 by the heartbeat detector. Three facts made that possible, and each has a test here:
   * the write VERBS lint, but the Edit tool is a sanctioned bypass that memgrep never sees;
   * `validate` does not check what `lint` checks (link law / scope / footnotes);
-  * `validate` prints NONE and exits 0 even for a path that DOES NOT EXIST.
+  * `validate` prints NONE and exits 0 for a page whose folder has no search index (until
+    janitor#407 it did so even for a path that did not exist).
 """
 
 import json
@@ -196,12 +197,12 @@ def test_a_vanished_path_is_not_linted(tmp_path):
 # --- the premise that made the incident possible ------------------------------
 
 
-def test_validate_reports_clean_for_a_path_that_does_not_exist(tmp_path):
-    """MEASURED 2026-08-06 and the reason this gate exists: `memgrep validate` prints NONE and
-    exits 0 for a nonexistent path, so gating on validate alone gates on nothing.
+def test_validate_passes_a_broken_page_without_an_index_but_not_a_missing_path(tmp_path):
+    """The reason this gate exists: `memgrep validate` checks the search index, not the page, so a
+    page with no index passes whatever is wrong with it, and gating on validate alone gates on nothing.
 
-    If memgrep ever fixes this, the test fails loudly — at which point the hook's message about
-    validate should be revisited rather than left asserting something untrue.
+    A missing path passed too until janitor#407; it now prints MISSING and exits 1. If the first half
+    ever changes, revisit what the hook's message says about validate.
     """
     import user_mem_lib
 
@@ -210,9 +211,12 @@ def test_validate_reports_clean_for_a_path_that_does_not_exist(tmp_path):
         import pytest
 
         pytest.skip("memgrep not installed")
-    proc = subprocess.run(
-        [binary, "validate", str(tmp_path / "definitely-not-a-real-page-9f3a.md")],
-        capture_output=True, text=True, timeout=60,
-    )
-    assert proc.returncode == 0
-    assert "NONE" in proc.stdout
+    broken = tmp_path / "broken.md"
+    broken.write_text("no frontmatter at all [[nowhere]]\n", encoding="utf-8")
+
+    def validate(page: Path) -> tuple[int, str]:
+        proc = subprocess.run([binary, "validate", str(page)], capture_output=True, text=True, timeout=60)
+        return proc.returncode, proc.stdout.split()[0]
+
+    assert validate(broken) == (0, "NONE")
+    assert validate(tmp_path / "definitely-not-a-real-page-9f3a.md") == (1, "MISSING")

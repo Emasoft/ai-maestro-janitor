@@ -12,7 +12,8 @@ secrets exactly, so it searches for those bytes (scripts/lib/env_secrets.py).
 REPORT-ONLY. It never rewrites, moves or deletes a file: in-place redaction of untracked files was left to the
 owner (it is irreversible), and a hit in a tracked or staged file must be handled by a human anyway. A finding
 carries the variable NAME, the path, the line and a keyed fingerprint, never the value. Rotating the secret is
-the human's decision.
+the human's decision. A proposal card (janitor#389) carries neither the name nor the fingerprint: it names the local
+state file <state dir>/env-secret-on-disk.findings.json, where they are.
 
 Limits, stated in every finding: an overwritten file can survive in snapshots and backups; a value that was
 already printed into a conversation has already been sent; a secret that was transformed (compressed, split,
@@ -41,6 +42,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import zlib
 from pathlib import Path
@@ -132,6 +134,51 @@ def _portable(project: Path, path: str) -> str:
 def _display(project: Path, path: str) -> str:
     shown = _portable(project, path)
     return shown if len(shown) <= _PATH_SHOWN else "…" + shown[-(_PATH_SHOWN - 1):]
+
+
+def _file_kind(path: str) -> str:
+    """The kind of a file as a card may say it: its extension only, never its name."""
+    suffix = os.path.splitext(path)[1][:12]
+    return f"a {suffix} file" if suffix else "a file without extension"
+
+
+def _folder_class(project: Path, path: str) -> str:
+    """Which class of folder holds `path`, so a card can say it without spelling the folder out."""
+    if not os.path.relpath(path, project).startswith(".."):
+        return "inside the project"
+    real = os.path.realpath(path)
+    temps = (os.path.realpath(tempfile.gettempdir()), os.path.realpath("/tmp"))  # nosec B108 -- only compared with, nothing is written there
+    if any(real.startswith(temp + os.sep) for temp in temps):
+        return "in a temp folder"
+    if path.startswith(str(Path.home()) + os.sep):
+        return "in the home folder, outside the project"
+    return "outside the project"
+
+
+def _write_findings(project: Path, target: Path, flagged: dict[str, list[str]], by_path: dict[str, list[env_secrets.Hit]], named: list[tuple[str, str]]) -> None:
+    """janitor#389: the details a card must not carry (variable name, line, fingerprint) stay in this local state file.
+
+    One entry list per flagged path, for as long as the path stays flagged; a value in a file NAME is kept under `name:<folder>`."""
+    try:
+        old = json.loads(target.read_text(encoding="utf-8"))
+        kept = {str(key): list(value["entries"]) for key, value in old.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        kept = {}
+    findings: dict[str, dict] = {}
+    for path, fingerprints in flagged.items():
+        hits = sorted(by_path.get(path, []), key=lambda h: (h.line, h.name))
+        new = [{"name": h.name, "line": h.line, "form": h.form, "fingerprint": h.fingerprint} for h in hits]
+        seen_now = {h.fingerprint for h in hits}
+        older = [e for e in kept.get(path, []) if e.get("fingerprint") in fingerprints and e.get("fingerprint") not in seen_now]
+        findings[path] = {"entries": new + older}
+    for key, entries in kept.items():
+        if key.startswith("name:") and os.path.isdir(key[len("name:"):]):
+            findings[key] = {"entries": entries}
+    for folder, name in named:
+        entries = findings.setdefault(f"name:{folder}", {"entries": []})["entries"]
+        if {"name": name} not in entries:
+            entries.append({"name": name})
+    state.atomic_write(target, json.dumps(findings, indent=2, sort_keys=True))
 
 
 def _fingerprints(value: object) -> list[str]:
@@ -300,6 +347,8 @@ def _pass(sdir: Path) -> int:
     for hit in report.hits:
         by_path.setdefault(hit.path, []).append(hit)
     raised = 0
+    findings_file = sdir / f"{_NAME}.findings.json"
+    findings_shown = os.path.relpath(findings_file, project)
     # Each edge of the covered range moves in its own order (hi up, lo down), so the cap must hold back the hits farthest from the
     # edge it serves: sorted by path, the same files won the per-fire cap on every pass while the edge sat in front of the others,
     # and those were never raised. raise_order puts the changes above hi first (oldest first), then the backlog newest first.
@@ -314,13 +363,14 @@ def _pass(sdir: Path) -> int:
         synced = any(marker in path for marker in _SYNCED_MARKERS)
         display = _display(project, path)
         shown_names = state.sanitize_for_drift_line(", ".join(names))
+        entries_word = "entry" if len(hits) == 1 else "entries"
         raised += 1
         r = issue_catalog.raise_issue(
             "CRED-002",
             where=f"file:{_portable(project, path)}",
             path=display,
-            found=f"{', '.join(names)} at line {first.line} (form {first.form}, fingerprint {first.fingerprint}); the file is {status}"
-                  + ("; inside a synced folder" if synced else ""),
+            found=f"{len(hits)} {entries_word} in {_file_kind(path)} {_folder_class(project, path)} (the file is {status}"
+                  + (", synced folder" if synced else "") + f"); names and lines: {findings_shown}",
             evidence=[f"file:{_portable(project, path)}:{first.line}"],
             design_scope="local",  # janitor#389: a leaked-secret card must not land in the git-tracked design/
         )
@@ -351,7 +401,7 @@ def _pass(sdir: Path) -> int:
             "CRED-002",
             where=f"name:{_portable(project, folder)}",
             path=shown_folder,
-            found=f"{name}: the value is written in a file name in this folder; the file was not read",
+            found=f"1 entry: the value is in the NAME of a file in a folder {_folder_class(project, folder)}, file not read; details: {findings_shown}",
             evidence=[f"folder:{_portable(project, folder)}"],
             design_scope="local",  # janitor#389: a leaked-secret card must not land in the git-tracked design/
         )
@@ -465,6 +515,7 @@ def _pass(sdir: Path) -> int:
     # raise failed, is read again next pass). A purged batch (its name is gone from disk) leaves both the positions and done.
     new_done = {batch for batch in (trash_done | set(trash.exhausted)) if batch in present and batch not in trash_holds}
     new_positions = {batch: position for batch, position in new_positions.items() if batch in present and batch not in new_done}
+    _write_findings(project, findings_file, flagged, by_path, sorted(set(report.secret_named)))
     # ONE dict, ONE atomic write: the state file is rewritten whole by every pass, so a trash key written anywhere else
     # would be erased by the next write of this dict (and the covered range by the next write of the trash key).
     state.atomic_write(cursor_file, json.dumps({

@@ -15,6 +15,7 @@ mod md;
 mod jev;
 mod mem_delete;
 mod mem_merge;
+mod mem_move;
 mod mem_reference;
 mod mem_replace;
 mod mem_split;
@@ -479,6 +480,7 @@ const VERB_TABLE: &[(&str, &str, &str, &str)] = &[
     ("replace-mem-topic", "write", "replace a page's COMPLETE content in one gated write (--content-file/--content -; --retire-atom declares dissolved ids)", ""),
     ("delete-mem-topic", "write", "retire a PAGE to .trashcan/ (never unlinks; refuses if linked-to)", ""),
     ("delete-mem-atom", "write", "remove one atom and renumber its [^N] footnotes", ""),
+    ("move-mem-atom", "write", "lift one atom above the footer sections of its page, keeping id, lessons and links", ""),
     ("merge-mem-topic", "write", "fold one page into another, tombstoning the source", ""),
     ("merge-mem-atom", "write", "fold one atom into another on the same page", ""),
     ("split-mem-topic", "write", "move atoms out to a NEW page; lessons travel, links wired both ways", ""),
@@ -723,6 +725,7 @@ fn main() -> Result<()> {
         // that outlives the page it pointed at.
         Some("delete-mem-topic") => return mem_delete::cmd_delete_topic_cli(&raw[2..]),
         Some("delete-mem-atom") => return mem_delete::cmd_delete_atom_cli(&raw[2..]),
+        Some("move-mem-atom") => return mem_move::cmd_move_atom_cli(&raw[2..]),
         // MERGE / SPLIT — both RESHAPE the corpus, so both refuse rather than improvise: an atom
         // id is cited from other pages, so a collision is an error, never a silent rename; and a
         // moved atom's [^N] lessons travel WITH it, because a lesson stranded on the old page is

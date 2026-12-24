@@ -6,7 +6,7 @@
 //   {"t":"whole","bytes":n,"hits":{kind:count}[,"jsonlNotJson":n]}  the whole-file result; when it holds no hit the job ends here; for a .jsonl or .ndjson file (JSON-aware, jsonl.ts) jsonlNotJson counts its non-blank lines that are not JSON
 //   {"t":"lines","hits":[[kind,line,count],...]} the per-line result of a file whose whole-file result holds a hit; with "redact" the job goes on:
 //   {"t":"redact","outcome":"written","values":n,"residual":{kind:count},"homeRewrites":n,"rounds":n}  the file was replaced; n values are in the vault; residual holds the kinds and counts the passes still find between the markers of the new text after the last round (empty when none); homeRewrites counts the home paths rewritten last (not vaulted); rounds is how many redaction rounds ran (1 to 3)
-//   {"t":"redact","outcome":"skip","reason":<write skip reason>}   the file was left as it was
+//   {"t":"redact","outcome":"skip","reason":<write skip reason>[,"gitCause":{"step","status","signal","errorCode"}]}   the file was left as it was; gitCause only with git-check-failed (numbers and codes, no git text)
 //   {"t":"redact","outcome":"vault-error","message":<fixed text>}  the vault failed: the file was left as it was and the run ends with exit 2
 // A .jsonl or .ndjson file is counted and redacted JSON-aware (jsonl.ts, spec R6): its per-line hits come from the same walk as its whole-file hits, and a file whose JSON line could not be hidden without breaking it (or whose rewrite would leave a line that parsed before unparseable) is skipped as json-broken.
 // With "redact" the redaction runs HERE and the values never leave this process: not on stdout, not on stderr, not in a message.
@@ -23,7 +23,7 @@ import { BINARY_PROBE_BYTES } from './fileset.ts'
 import { finalText, finalTextAligned, HOME_KIND, HOME_ONLY, markerFreeHits, planRedaction, residualHits, restoreCheck, sweepPlan, vaultEntries, withoutHome, type Plan, type RedactJob, type RedactReply, type WriteSkipReason } from './redact.ts'
 import { brokenLines, isJsonlPath, jsonlHits, newNonce, parses, planJsonl, skipReasonOf, type JsonlStats, type LineHit } from './jsonl.ts'
 import type { Vault, VaultEntry } from './vault.ts'
-import { checkWriteTarget, gitOperation, writeAtomic } from './writeguard.ts'
+import { checkWriteTarget, gitOperation, writeAtomic, type GitCause } from './writeguard.ts'
 
 // WHY a cap: each round plans, vaults and re-scans the whole text again, and a value that survives three rounds is a rule gap, which the run reports as residual and does not chase.
 // WHY an env variable: a test-only hook like SHIELD_SCAN_TEST_LOCATE_DELAY_MS below, shipped in the code as that one is. No real input is known that survives 3 rounds, so a test lowers the cap to reach the residual path end to end. It can only lower the cap, never raise it; any other value throws when the module loads (fail fast, no fallback).
@@ -92,9 +92,10 @@ async function redactFile(path: string, data: Buffer, before: BigIntStats, text:
     // WHY minAgeMs > 0: with 0 no file is recent, even one whose mtime is a few milliseconds ahead of this clock.
     if (job.minAgeMs > 0 && Date.now() - Number(before.mtimeMs) < job.minAgeMs) return skipReply('recent')
     if (!Buffer.from(text, 'utf8').equals(data)) return skipReply('not-utf8')
-    const operation = gitOperation(real)
+    let gitCause: GitCause | undefined
+    const operation = gitOperation(real, (cause) => { gitCause = cause })
     if (operation === 'operation') return skipReply('git-operation')
-    if (operation === 'failed') return skipReply('git-check-failed')
+    if (operation === 'failed') return { t: 'redact', outcome: 'skip', reason: 'git-check-failed', gitCause }
     if (plan === null) return skipReply(jsonl === null ? 'align-error' : skipReasonOf(jsonl.causes))
     // The marker passes only: the home pass writes no marker, so it stays out of the plan, the sweep and the re-scan and runs last (below).
     const markers = withoutHome(passes)

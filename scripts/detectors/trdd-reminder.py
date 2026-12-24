@@ -120,25 +120,6 @@ def _parse_trdd_state(path: Path) -> tuple[str, str, int | None]:
     return (status, column, created)
 
 
-def _last_touched_epoch(path: Path, project_root: Path, fallback: int) -> int:
-    """Prefer git last-commit timestamp, fall back to mtime then to `fallback`.
-
-    Bounded by a 5s timeout — `git log -1` is normally instant but a
-    corrupted refs pack would otherwise hang the heartbeat.
-    """
-    proc = state.run_subprocess(
-        ["git", "-C", str(project_root), "log", "-1", "--format=%ct", "--", str(path)],
-        timeout=5,
-        detector_name="trdd-reminder",
-    )
-    if proc is not None and proc.returncode == 0:
-        out = proc.stdout.strip()
-        if out.isdigit():
-            return int(out)
-    mtime = state.file_mtime(path)
-    return mtime if mtime > 0 else fallback
-
-
 def _session_key() -> str:
     """Prefer CLAUDE_SESSION_ID for true session scoping; else hostname+date.
 
@@ -180,6 +161,7 @@ def main() -> int:
     seen = state.state_dir() / f"trdd-reminder-session-{session}.txt"
 
     entries: list[str] = []
+    commit_epochs = trdd_common.last_commit_epochs(root, detector_name="trdd-reminder")
     for scope, f in trdds:
         status, column, created = _parse_trdd_state(f)
         # Remind about TRDDs that are actively in flight: v1 status
@@ -207,7 +189,7 @@ def main() -> int:
         # the `fallback` (now) and make every local TRDD look permanently fresh, i.e. never
         # stale, which is the exact opposite of what this nag exists to surface.
         touched = (
-            _last_touched_epoch(f, root, fallback=now)
+            commit_epochs.get(f.name) or state.file_mtime(f) or now
             if scope == trdd_common.PROJECT
             else (state.file_mtime(f) or now)
         )

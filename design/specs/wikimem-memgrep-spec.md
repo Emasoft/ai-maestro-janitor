@@ -1066,6 +1066,7 @@ update-mem-atom
 replace-mem-topic
 delete-mem-topic
 delete-mem-atom
+move-mem-atom
 merge-mem-topic
 merge-mem-atom
 split-mem-topic
@@ -1155,6 +1156,20 @@ the file first.` Verbs invoked WITHOUT the flag are still lost-update-safe, beca
 now happens under the lock. `migrate-mem-atom` locks BOTH scopes, ordered by lock path, so two
 migrations in opposite directions cannot deadlock.
 
+The write gate `MUST` also refuse:
+
+- **a frontmatter that is never closed** (GitHub #445): the page opens with `---` and either no
+  `---`/`...` line follows, or a line of the block up to the first one is not frontmatter. A
+  frontmatter line is blank, indented, a `- ` item, a `# ` comment or a `key:` line at column 0; a
+  `##` heading is body. A `---` rule in the body of a sound page is legal.
+- **a new or changed description below the lint minimum** (GitHub #446): when the write introduces
+  or changes the page `description:`, it is held to the `page-description-too-few-phrases` minimum
+  (4, `MEMGREP_LINT_MIN_PAGE_PHRASES`), and it may not be dropped (`page-no-description`). "Changed"
+  compares the set of distinct phrases, so re-quoting and removing repeats pass, and an old page
+  below the minimum stays editable while its description is not touched. The phrase union of
+  `merge-mem-topic` is not a new description. `new-mem-topic` in content mode refuses content
+  without a description.
+
 `WM-CLI-12` **update-mem-topic-is-the-replace-primitive** (TRDD-7YHT3FNK) — `memgrep
 update-mem-topic --page <PAGE> --old-file <F1> --new-file <F2>` (was `edit`) is the sanctioned
 replace-X-with-Y primitive for a live page: raw bytes, plain substring, NEVER a regex. It `MUST`
@@ -1162,7 +1177,8 @@ apply only when the old text matches the page exactly and UNIQUELY. Zero matches
 `--base-sha256` mismatch, `MUST` produce the WM-CLI-11 refusal verbatim and write nothing; more
 than one match `MUST` be refused naming the count unless `--replace-all` opts in explicitly. It
 exists so an agent can edit a page WITHOUT reading the whole page into context — which is why it,
-and not raw shell, is the scriptable path.
+and not raw shell, is the scriptable path. On the harness index `MEMORY.md` the verb `MUST` refuse before reading anything and name the helper
+`scripts/memory_md_redirect_cli.py`, which repoints the links of merged-away pages (GitHub #386).
 
 Their flags, which WM-CLI-10 holds them to:
 
@@ -1299,6 +1315,19 @@ Exactly one of `--with-lessons` (also delete the `[^N]:` definitions the atom re
 SHARED with another atom on the same page) applies when the atom owns lessons; `--dry-run` prints
 the plan and mutates nothing.
 
+`WM-CLI-30` **move-mem-atom** (GitHub #358 item 4) — `memgrep move-mem-atom --page <PAGE> --atom
+<ID>` moves one atom INSIDE its page: the marker line and the body, byte-identical, go to where
+`new-mem-atom` would insert them, above the earliest of the link sections, `## Superseded` and the
+Notes heading. It is the repair verb for `atom-after-footer` (WM-LINT-11) and for an atom in a link
+section (WM-LINT-12). When the atom stood in a link section, every page link of its body that the
+section does not already carry as a bullet `MUST` stay there as a bare `- [[target]]` bullet, placed
+with the section's own bullets above its first atom. The id, the props, the `[^N]` citations and
+every other atom stay unchanged. `lmd:` is not bumped (WM-NOTE-04: no fact changes). One gated atomic
+write under the scope lock (WM-CLI-11). An atom already above the footer is a no-op with exit 0. It
+refuses, writing nothing: an unknown id, a lesson id, a `status: superseded` atom, and an atom
+followed by `[^N]:` definitions with no heading between. It carries `--dry-run` (prints the resulting
+page) and the WM-CLI-11 `--base-sha256` guard. A move to ANOTHER page is `migrate-mem-atom`.
+
 `WM-CLI-20` **merge-mem-topic / merge-mem-atom** — `memgrep merge-mem-topic --from <PAGE> --into
 <PAGE>` folds every atom + lesson of `--from` into `--into`, renumbering footnotes to labels free
 on the destination, then tombstones the source page (never deletes it — WM-LES-06 applied to a
@@ -1382,7 +1411,8 @@ debounces ~500 ms behind writes — a consumer `MUST NOT` re-query in the same t
 `--to <NOTE>` (that note's out-links) and `--from <NOTE>` (its backlinks). They are REPORTS, not
 lints: a broken link may be a legitimate forward reference — WM-WIKI explicitly permits authoring
 `[[name]]` before the page exists — so failing on one would punish the authoring order the model
-allows.
+allows. A link whose target is exactly the word `link` (any case) while no page answers to that name shows
+the wikilink syntax in prose: it is not an edge and is never reported broken (GitHub #371).
 
 `fact`/`recall`/`find`/`atom` carry `--full-notes`: keep each lesson's leading `[...]` metadata
 prefix, which is STRIPPED by default. The prefix carries the lesson's address (`id`, `status`,
@@ -1724,7 +1754,7 @@ applies, because they call for different repairs:
 | target | reason | the fix |
 |---|---|---|
 | → LOCAL (from PROJECT or USER) | **PRIVACY** — a page NAME and topic are disclosure even when the body is not, and PROJECT memory is PUSHED | relocate the fact, or genericise the reference; the LINK stays forbidden, but a USER page may name a private note in plain text (no link) unless that discloses undisclosed project or machine information (owner 2026-12-11) |
-| USER → PROJECT | **PORTABILITY** — USER memory is inherited by every project, but a project can be deleted, moved or renamed. EXCEPTION (owner 2026-12-11): a PROJECT page published to USER scope by a symlink directly in the USER root is linkable from USER; lint and the write gate share one predicate | move the project-specific fact down into PROJECT scope, or publish the page |
+| USER → PROJECT | **PORTABILITY** — USER memory is inherited by every project, but a project can be deleted, moved or renamed. EXCEPTION (owner 2026-12-11): a PROJECT page published to USER scope by a symlink directly in the USER root is linkable from USER; lint, the write gate and the pair guard of `reference-mem-*`, `split-mem-topic`, `merge-mem-topic` and `migrate-mem-atom --leave-link` share one predicate, in both orders of the pair (GitHub #436) | move the project-specific fact down into PROJECT scope, or publish the page |
 
 Scope is derived from the PATH. The one subtle discriminator is that `.claude/projects/`
 (**plural**) is the machine-private LOCAL root while `.claude/project/` (**singular**) is the

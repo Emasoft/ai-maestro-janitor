@@ -23,13 +23,14 @@ candidate report + ONE drift line. This detector NEVER mutates a TRDD's
 full STATE, exactly as the memory-librarian surfaces but never mutates.
 
 Project-scoped; READ-ONLY on the repo except its own report + drift line; no
-network beyond the local `git tag --contains` / `git log` it already needs.
+network, only local git reads, each one call for the whole board.
 Low cadence (≈ daily); per-(TRDD,verdict) seen-file dedupe so a still-open
 candidate is not re-nagged every heartbeat.
 """
 
 from __future__ import annotations
 
+import bisect
 import dataclasses
 import io
 import os
@@ -72,41 +73,47 @@ from exe_path import exe  # noqa: E402
 _MAX_LISTED = 8
 
 
-def _released_tags_for(sha: str, root: Path) -> list[str]:
-    """Return the `v*` release tags that contain `sha` (empty if none / on error).
+def _first_releases(shas: list[str], root: Path) -> dict[str, str]:
+    """Commit -> the release tag (`v*`) it went out with, from ONE `git name-rev`; empty on any git error.
 
-    `git tag --contains <sha>` lists every tag whose history includes the
-    commit; we keep only the `v*`-prefixed release tags (the project's release
-    tags are `v0.21.0` etc.). Bounded by a short timeout — a corrupt refs pack
-    would otherwise hang the heartbeat.
+    For the evidence text of the report only. Whether a commit is released at all is `_CommitSet`'s answer.
     """
+    if not shas:
+        return {}
     proc = state.run_subprocess(
-        ["git", "-C", str(root), "tag", "--contains", sha, "v*"],
-        timeout=8,
+        ["git", "-C", str(root), "name-rev", "--refs=refs/tags/v*", "--name-only", *shas],
+        timeout=30,
         detector_name="trdd-state-reconciliation",
     )
     if proc is None or proc.returncode != 0:
-        return []
-    return [ln.strip() for ln in proc.stdout.splitlines() if ln.strip().startswith("v")]
+        return {}
+    # `v3.1.0~12^2` = 12 commits before that tag; one line per sha, in the order asked
+    return {sha: re.split(r"[~^]", name.removeprefix("tags/"))[0] for sha, name in zip(shas, proc.stdout.split(), strict=False)}
 
 
-def _commit_at_head(sha: str, root: Path) -> bool:
-    """True iff `sha` is reachable from HEAD (`git merge-base --is-ancestor <sha> HEAD`).
+class _CommitSet:
+    """Commits reachable from some revisions, from ONE `git rev-list`; a card may cite a commit by a short sha.
 
-    The Check-8 seam (TRDD-4ZSYW21E): broader than `_released_tags_for` — every tagged commit
-    is also at HEAD, but the reverse is not true between releases. Exit 0 = ancestor (reachable),
-    1 = not an ancestor, anything else (bad sha, corrupt repo) is UNKNOWN and fails CLOSED (never
-    flag on an inconclusive read — the opposite bias from `_commit_touches_impl`, because Check 8
-    is already the weaker rung and a false "shipped" here would out-rank nothing worse to trust).
+    WHY (owner order 2026-12-24): this was one `git merge-base` and one `git tag --contains` per cited commit, hundreds of
+    processes per run. Fails CLOSED like those calls did: any git error, an unknown or an ambiguous sha reads as "not in it".
     """
-    proc = state.run_subprocess(
-        ["git", "-C", str(root), "merge-base", "--is-ancestor", sha, "HEAD"],
-        timeout=8,
-        detector_name="trdd-state-reconciliation",
-    )
-    if proc is None:
-        return False
-    return proc.returncode == 0
+
+    def __init__(self, root: Path, *revisions: str) -> None:
+        proc = state.run_subprocess(
+            ["git", "-C", str(root), "rev-list", *revisions],
+            timeout=30,
+            detector_name="trdd-state-reconciliation",
+        )
+        self._shas = sorted(proc.stdout.split()) if proc is not None and proc.returncode == 0 else []
+
+    def __contains__(self, sha: str) -> bool:
+        sha = sha.strip().lower()
+        if len(sha) < 4:  # git's own minimum for an abbreviation
+            return False
+        at = bisect.bisect_left(self._shas, sha)
+        if at == len(self._shas) or not self._shas[at].startswith(sha):
+            return False
+        return at + 1 == len(self._shas) or not self._shas[at + 1].startswith(sha)
 
 
 def _idle_days(path: Path) -> float | None:
@@ -200,8 +207,8 @@ def _load_git_log(root: Path) -> list[tuple[str, str]]:
     return out
 
 
-def _commit_touches_impl(sha: str, root: Path, trdd_prefix: str) -> bool:
-    """True iff `sha` changes at least one file OUTSIDE the TRDD board (`trdd_prefix`).
+def _spec_only_commits(shas: list[str], root: Path, trdd_prefix: str) -> set[str]:
+    """Which of `shas` (full shas) change ONLY files of the TRDD board (`trdd_prefix`), from ONE `git diff-tree --stdin`.
 
     A TRDD's OWN authoring commits (`docs: add TRDD-<id8> …`, `docs(trdd): …`)
     touch only the spec under the board dir — that is authoring, not
@@ -215,22 +222,30 @@ def _commit_touches_impl(sha: str, root: Path, trdd_prefix: str) -> bool:
     the caller from the SAME `trdd_common` resolver the board scan uses — so the
     exclusion follows a project that relocated its TRDDs via TRDD_PATH.
 
-    Fail OPEN on any git error (return True): the detector is surface-only, so a
-    stray false-"shipped" candidate is caught by the human verifier, whereas
-    DROPPING a real implementation commit would MISS genuine drift — the worse
-    error for a board-drift detector.
+    Fail OPEN on any git error, and for a commit that lists no file (a merge): not in the result,
+    so it counts as implementation. The detector is surface-only, so a stray false-"shipped"
+    candidate is caught by the human verifier, whereas DROPPING a real implementation commit
+    would MISS genuine drift — the worse error for a board-drift detector.
     """
+    if not shas:
+        return set()
     proc = state.run_subprocess(
-        ["git", "-C", str(root), "diff-tree", "--no-commit-id", "--name-only", "-r", sha],
-        timeout=8,
+        ["git", "-c", "core.quotePath=false", "-C", str(root), "diff-tree", "--stdin", "--name-only", "-r"],
+        timeout=60,
         detector_name="trdd-state-reconciliation",
+        input="\n".join(shas) + "\n",
     )
     if proc is None or proc.returncode != 0:
-        return True
-    files = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-    if not files:
-        return True
-    return any(not f.startswith(trdd_prefix) for f in files)
+        return set()
+    wanted = set(shas)
+    only_spec: dict[str, bool] = {}
+    current = ""
+    for line in proc.stdout.split("\n"):
+        if line in wanted:
+            current = line
+        elif line and current:
+            only_spec[current] = only_spec.get(current, True) and line.startswith(trdd_prefix)
+    return {sha for sha, only in only_spec.items() if only}
 
 
 def _corpus_at_head(root: Path, *, timeout_s: float = 15) -> str | None:
@@ -485,11 +500,12 @@ def _write_report(main_root: Path, rows: list[dict]) -> Path | None:
         "| TRDD | scope | column | verdict | checks fired | evidence |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
+    tag_of = _first_releases([r["shipped_commits"][0] for r in rows if r["shipped_commits"]], main_root)
     for r in rows:
         uid = r["uid"] or "?"
         evidence_bits: list[str] = []
         if r["shipped_commits"]:
-            tags = ",".join(sorted(r["shipped_tags"])[:3]) or "released"
+            tags = tag_of.get(r["shipped_commits"][0], "a release")
             evidence_bits.append(
                 f"shipped in {tags} ({len(r['shipped_commits'])} commit(s) "
                 f"e.g. {r['shipped_commits'][0][:12]})"
@@ -546,7 +562,7 @@ def main() -> int:
         state.log_line("trdd-state-reconciliation", "no TRDDs in any design scope — skipping")
         return 0
 
-    # The authoring-commit prefix for `_commit_touches_impl` — derived from the SAME
+    # The authoring-commit prefix for `_spec_only_commits` — derived from the SAME
     # resolver the board uses, so a project that relocated its TRDDs via TRDD_PATH still
     # gets its authoring commits excluded. Hardcoding `design/tasks/` here (as this
     # detector used to) meant a relocated board's `docs: add TRDD-…` commits looked like
@@ -616,6 +632,8 @@ def main() -> int:
             dict.fromkeys(all_candidate_tokens - absent_tokens, False)
         )
 
+    history_failed = False
+
     def token_is_dead(token: str) -> bool:
         # ponytail: the full-history walk (`_load_ever_defined_symbols`, O(scripts/ history) —
         # ~0.8s/21MB today) only runs on the FIRST call to `_symbol_in_history` for this root,
@@ -624,9 +642,13 @@ def main() -> int:
         # or None-handled above, this function is never called with an uncached token and the
         # walk never runs at all. Ceiling: if history-walk cost ever needs to be zero even when
         # SOME tokens are absent, gate explicitly on `if absent_tokens:` before defining this.
+        nonlocal history_failed
         if token not in dead_symbol_cache:
-            in_history = _symbol_in_history(token, root)
+            # WHY one failure ends it for this run: a failed walk is not cached, so on a loaded host every
+            # further token started the full-history `git log -p` again and waited out its 30 s limit.
+            in_history = None if history_failed else _symbol_in_history(token, root)
             if in_history is None:
+                history_failed = True
                 undetermined.add(token)
             # None -> False here: SAME suppression as before the tri-state existed. The
             # value is unchanged; what changed is that we now know it happened.
@@ -672,27 +694,35 @@ def main() -> int:
         )
 
     # The git seams — loaded lazily so a project with no candidate TRDDs (the
-    # common case) pays nothing. `git log` is read once; `git tag --contains`
-    # is memoized per SHA.
-    log_lines: list[tuple[str, str]] | None = None
-    tag_cache: dict[str, list[str]] = {}
-
-    def released_tags(sha: str) -> list[str]:
-        if sha not in tag_cache:
-            tag_cache[sha] = _released_tags_for(sha, root)
-        return tag_cache[sha]
+    # common case) pays nothing. Each is one call for the whole board.
+    released: _CommitSet | None = None
 
     def commit_in_released_tag(sha: str) -> bool:
-        return bool(released_tags(sha))
+        nonlocal released
+        if released is None:
+            released = _CommitSet(root, "--tags=v*")
+        return sha in released
 
-    # Check 8's seam (TRDD-4ZSYW21E), memoized per SHA like the tag lookup above — the same
-    # commit can be shared across TRDD authoring citations and is cheap to reuse.
-    head_cache: dict[str, bool] = {}
+    # Check 8's seam (TRDD-4ZSYW21E).
+    at_head: _CommitSet | None = None
 
     def commit_at_head(sha: str) -> bool:
-        if sha not in head_cache:
-            head_cache[sha] = _commit_at_head(sha, root)
-        return head_cache[sha]
+        nonlocal at_head
+        if at_head is None:
+            at_head = _CommitSet(root, "HEAD")
+        return sha in at_head
+
+    # The commits whose subject cites an open card, and which of them only wrote the spec, for the whole board at once.
+    subject_commits: dict[str, list[str]] = {}
+    open_uids = [r.uid for r in records if r.uid is not None and not trdd_common.is_terminal_column(r.column)]
+    if open_uids:
+        log_lines = _load_git_log(root)
+        # A plain substring test first: the pattern over every subject for every card took a minute.
+        lowered = [(subject.lower(), (sha, subject)) for sha, subject in log_lines if "#" in subject or "trdd-" in subject.lower()]
+        subject_commits = {
+            uid: _subject_commits_for_uid(uid, [entry for low, entry in lowered if uid.lower() in low]) for uid in open_uids
+        }
+    spec_only = _spec_only_commits(sorted({s for shas in subject_commits.values() for s in shas}), root, impl_prefix)
 
     rows: list[dict] = []
     for rec in records:
@@ -705,16 +735,10 @@ def main() -> int:
         # `implementation-commits:` + any SHA whose subject references this uid.
         # Done only for non-terminal TRDDs so we don't `git log` a closed board.
         if candidate_for_keystone and rec.uid is not None:
-            if log_lines is None:
-                log_lines = _load_git_log(root)
             # Exclude the TRDD's OWN authoring commits (which touch only its spec
             # under the board dir) so a never-implemented backburner design doc
             # does not read as "shipped" once a release tags it (TRDD-7C787DUS).
-            subj_commits = [
-                s
-                for s in _subject_commits_for_uid(rec.uid, log_lines)
-                if _commit_touches_impl(s, root, impl_prefix)
-            ]
+            subj_commits = [s for s in subject_commits[rec.uid] if s not in spec_only]
             merged = list(dict.fromkeys([*rec.impl_commits, *subj_commits]))
             # `dataclasses.replace`, NEVER a field-by-field rebuild. The hand-written
             # constructor this replaces listed six fields and silently dropped the seventh
@@ -801,9 +825,6 @@ def main() -> int:
             continue
         verdict = dataclasses.replace(verdict, fired=fired, label=fired[0])
 
-        shipped_tags: set[str] = set()
-        for sha in verdict.shipped_commits:
-            shipped_tags.update(released_tags(sha))
         rows.append(
             {
                 "uid": verdict.uid,
@@ -812,7 +833,6 @@ def main() -> int:
                 "label": verdict.label,
                 "fired": verdict.fired,
                 "shipped_commits": verdict.shipped_commits,
-                "shipped_tags": shipped_tags,
                 "prose_mismatch": verdict.prose_mismatch,
                 "stale_blockers": verdict.stale_blockers,
                 "unnamed_blocker": verdict.unnamed_blocker,

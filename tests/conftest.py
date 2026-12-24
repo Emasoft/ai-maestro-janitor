@@ -60,7 +60,9 @@ import hashlib
 import json
 import os
 import pwd
+import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -447,7 +449,7 @@ def _security_temp_keychain_roundtrip_ok() -> bool:
     import subprocess
     import tempfile
 
-    probe_dir = tempfile.mkdtemp(prefix="janitor-probe-kc-")
+    probe_dir = tempfile.mkdtemp(prefix=f"janitor-probe-kc-{os.getpid()}-")
     kc = os.path.join(probe_dir, "probe.keychain-db")
     pw, svc, acct = "janitor-probe-pw", "janitor-conftest-probe", "probe@example.test"
     try:
@@ -589,6 +591,30 @@ def _launchd_witness() -> str | None:
         if "janitor" in label.lower():
             labels.append(label)
     return "\n".join(sorted(labels))
+
+
+# janitor#420: a killed run never reaches pytest_unconfigure, so its temp folders stay. The folder name carries the owner pid;
+# a folder without one is left alone, because nothing says whether its process is alive.
+_OWNED_TEMP_RE = re.compile(r"janitor-(?:test-session|probe-kc)-(\d+)-")
+_DEAD_TEMP_MIN_AGE_S = 86400
+
+
+def _sweep_dead_temp_folders(root: Path) -> None:
+    """Remove this user's `janitor-*` temp folders under `root` whose owner process is gone and that are over a day old."""
+    with os.scandir(root) as entries:
+        for entry in entries:
+            owner = _OWNED_TEMP_RE.match(entry.name)
+            if owner is None:
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or time.time() - info.st_mtime < _DEAD_TEMP_MIN_AGE_S:
+                    continue
+                os.kill(int(owner[1]), 0)  # signal 0 only asks whether the process exists
+            except ProcessLookupError:
+                shutil.rmtree(entry.path, ignore_errors=True)
+            except (OSError, OverflowError):
+                continue  # alive under another user, or unreadable: not ours to judge
 
 
 def _source_manifest(root: Path) -> dict[str, str]:
@@ -802,7 +828,9 @@ def pytest_configure(config: pytest.Config) -> None:
         _scripts = Path(__file__).resolve().parent.parent / "scripts"
         _GUARDED["source-tree"] = (_scripts, _source_manifest(_scripts), _source_manifest)
 
-    _SESSION_TMP = Path(tempfile.mkdtemp(prefix="janitor-test-session-"))
+    if not hasattr(config, "workerinput"):
+        _sweep_dead_temp_folders(Path(tempfile.gettempdir()))
+    _SESSION_TMP = Path(tempfile.mkdtemp(prefix=f"janitor-test-session-{os.getpid()}-"))
     home = _SESSION_TMP / "_home"
     data = home / ".claude" / "plugins" / "data" / "ai-maestro-janitor-ai-maestro-plugins"
     gsd = _SESSION_TMP / "_global-state"

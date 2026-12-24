@@ -28,9 +28,11 @@ PURE: no I/O. The detector shell runs the `security` calls through the mandated 
 
 from __future__ import annotations
 
+import plistlib
 import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
+from xml.parsers.expat import ExpatError
 
 #: The keychain item Claude Code stores its OAuth credential under. Findability of THIS item
 #: from the current security session is the difference between a working agent and one that
@@ -109,6 +111,29 @@ def dangling_entries(paths: list[str], exists) -> list[str]:
     return bad
 
 
+#: The only fields of a stored search-list entry that are ever printed (janitor#433): where it points, its type, its module.
+_STORED_KEYS = ("DbName", "SubserviceType", "GUID")
+
+
+def stored_entries(plist_bytes: bytes, dangling: list[str], home: str) -> list[str]:
+    """What the search-list preference file stores for each dangling entry, as printable rows. PURE.
+
+    `security list-keychains` shows only a path, which for the 2026-07-12 entry was empty. Nothing here says what wrote
+    the entry: the stored fields are all there is to read.
+    """
+    try:
+        entries = plistlib.loads(plist_bytes)["DLDBSearchList"]
+        rows = []
+        for entry in entries:
+            name = str(entry.get("DbName", ""))
+            full = home + name[1:] if name.startswith("~/") else name
+            if name in dangling or full in dangling:
+                rows.append("stored entry: " + " ".join(f"{key}={entry[key]!r}"[:160] for key in _STORED_KEYS if key in entry))
+    except (ValueError, KeyError, TypeError, AttributeError, ExpatError):  # plistlib.InvalidFileException is a ValueError
+        return ["stored entry: the search-list preference file could not be parsed"]
+    return rows[:5] or ["stored entry: none in the preference file matches"]
+
+
 def classify(
     *,
     list_ok: bool,
@@ -116,6 +141,7 @@ def classify(
     dangling: list[str],
     credential_findable: bool | None,
     valid: list[str] | None = None,
+    stored: list[str] | None = None,
 ) -> KeychainVerdict | None:
     """The whole decision, in one pure function. Returns the SINGLE most important verdict, or
     None when the keychain is healthy.
@@ -162,7 +188,7 @@ def classify(
                 "Fix: re-set the list to the valid keychains only "
                 f"(`security list-keychains -s {keep}`)."
             ),
-            detail=" | ".join(dangling[:5]),
+            detail=" | ".join([*dangling[:5], *(stored or [])]),
         )
     if credential_findable is False:
         return KeychainVerdict(

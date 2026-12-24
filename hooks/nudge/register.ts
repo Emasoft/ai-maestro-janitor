@@ -3,7 +3,6 @@ import type { EngineInterface, EventName, EventResult, Hook, Register } from "cl
 import {
   afterError,
   afterOwnerInput,
-  cleanText,
   decide,
   firstLine,
   freshHistory,
@@ -12,6 +11,7 @@ import {
   killSwitchPaths,
   ledgerContent,
   ledgerPath,
+  mainStatus,
   NOTIFY_TITLE,
   parseSnapshot,
   sha256Hex,
@@ -31,14 +31,15 @@ import {
   type Veto,
 } from "./logic"
 
-// Janitor idle nudge (TRDD-GOLIQHY3): when an interactive session sits idle with an empty prompt
-// box and the board still holds agent-actionable cards or open issues, type a "continue" prompt
+// Janitor idle nudge (TRDD-GOLIQHY3): when the main agent of an interactive session sits idle, whether or not
+// the person is there or background agents run, and the board still holds agent-actionable cards or open issues, type a "continue" prompt
 // as the person, from a timer, independent of the heartbeat cron. Every decision is in logic.ts.
 //
-// Observe: session.start (interactive or not, arm the timers), session.state (idle starts the
-// grace wait, busy or waiting cancels it), session.stop (the veto), prompt.submit (a prompt from
+// Observe: session.start (interactive or not, arm the timers), turn.start and
+// turn.complete of the main loop (the end starts the grace wait, a start cancels it), session.state (waiting on the
+// person cancels it, idle is the fallback for a missed end), session.stop (the veto), prompt.submit (a prompt from
 // the person lifts the veto). Do: $.clock.after and $.clock.every (grace wait, safety tick),
-// $.session.info and $.prompt.read (recheck idle and an empty box right before acting),
+// $.session.info and $.prompt.read (recheck idle, and that nobody typed in the last 20 s, right before acting),
 // $.process.run (the board CLI), $.fs (kill switch flags, uv, the presence ledger),
 // $.prompt.submit (the nudge), $.ui.status and $.ui.notify (what the person sees).
 //
@@ -58,6 +59,10 @@ type ModState = {
   busySince: number | null
   /** Length of the last turn that ended; it decides whether the agent did real work. */
   lastTurnMs: number
+  /** The running turn of the main loop, from turn.start to turn.complete; null while none runs. */
+  turnId: string | null
+  /** The last text seen in the prompt box, and when a check first saw it (epoch ms). */
+  draft: { text: string; since: number }
   /** The one pending check: a grace wait or a retry. */
   pending: Timer | null
   tick: Timer | null
@@ -77,6 +82,8 @@ const mod: ModState = {
   idleSince: null,
   busySince: null,
   lastTurnMs: 0,
+  turnId: null,
+  draft: { text: "", since: 0 },
   pending: null,
   tick: null,
   inFlight: null,
@@ -155,14 +162,18 @@ async function killSwitchSet($: EngineInterface): Promise<boolean> {
 // started typing, while the board CLI ran.
 async function readGate($: EngineInterface, now: number): Promise<Gate> {
   const info = await $.session.info()
-  const status = info.state?.status ?? mod.status
+  const session = info.state?.status ?? mod.status
+  // The engine says idle: no turn runs, whatever the turn events said.
+  if (session === "idle") mod.turnId = null
+  const status = mainStatus(session, mod.turnId !== null)
   if (status !== "idle") {
     mod.idleSince = null
     noteBusy(now)
   } else if (mod.idleSince === null) noteIdle(now, false)
   mod.status = status
   const box = await $.prompt.read()
-  return { interactive: mod.interactive, killSwitch: await killSwitchSet($), veto: mod.veto, status, idleSince: mod.idleSince, lastTurnMs: mod.lastTurnMs, draft: box.text }
+  if (box.text !== mod.draft.text) mod.draft = { text: box.text, since: now }
+  return { interactive: mod.interactive, killSwitch: await killSwitchSet($), veto: mod.veto, status, idleSince: mod.idleSince, lastTurnMs: mod.lastTurnMs, draft: box.text, draftSince: mod.draft.since }
 }
 
 async function resolveUv($: EngineInterface): Promise<string | null> {
@@ -240,12 +251,20 @@ async function carryOut($: EngineInterface, decided: Decided, now: number, sessi
   setStatus($, null)
   const result = await $.prompt.submit({ text: d.text, asUser: true })
   if (typeof result.drop === "string") {
-    // Never retried: a Stop that stands or a hook that refused it. Wait for the person.
-    mod.veto = { kind: "drop", reason: cleanText(result.drop, 120) }
-    setStatus($, vetoStatus(mod.veto))
+    // Refused by a hook or by a Stop. After a Stop the veto already holds; anything else is tried again later, because a refusal
+    // that waited for the person left an unattended session without nudges for good.
+    if (mod.veto === null) applyError($, afterError(mod.history, now, `nudge refused: ${result.drop}`), now)
     return
   }
   mod.history = decided.history
+  await keepDraft($)
+}
+
+// The nudge must not cost the person the line they left in the prompt box.
+async function keepDraft($: EngineInterface): Promise<void> {
+  const { text } = mod.draft
+  if (text === "" || (await $.prompt.read()).text !== "") return
+  await $.prompt.fill({ text })
 }
 
 async function check($: EngineInterface): Promise<void> {
@@ -290,7 +309,7 @@ async function onTick($: EngineInterface): Promise<void> {
   await check($)
 }
 
-// The four handlers are exported because hooks/janitor-mods.ts chains them with the ones of
+// The six handlers are exported because hooks/janitor-mods.ts chains them with the ones of
 // hooks/harness-command: hooks.json loads one module, and a second `on` for the same event and
 // matcher stops a module from loading. They are function declarations because the engine follows `$`
 // past an import into nothing else: a const bound to an arrow stops the module from loading too.
@@ -313,30 +332,56 @@ export async function nudgeSessionStart($: EngineInterface, e: SharedEvent<"sess
   // session.state; a load while busy raises busy again, which cancels this wait.
   const now = await $.clock.now()
   mod.status = "idle"
+  mod.turnId = null
   mod.idleSince = now
   scheduleAt($, now + GRACE_MS, now)
   return result
 }
 
+/** A turn of the main loop starts: no nudge until it ends. A background agent's turn (agentId) says nothing about the main agent. */
+export async function nudgeTurnStart($: EngineInterface, e: SharedEvent<"turn.start">, next: SharedNext<"turn.start">): SharedResult<"turn.start"> {
+  if (!mod.interactive || e.agentId !== undefined) return next(e)
+  mod.turnId = e.turnId
+  mod.idleSince = null
+  cancelPending()
+  const result = await next(e)
+  const now = await $.clock.now()
+  if (mod.turnId === e.turnId) noteBusy(now)
+  return result
+}
+
+/** The main agent's turn ended, however it ended: 20 s from here it is nudged, whether or not background agents still run. */
+export async function nudgeTurnComplete($: EngineInterface, e: SharedEvent<"turn.complete">, next: SharedNext<"turn.complete">): SharedResult<"turn.complete"> {
+  const result = await next(e)
+  // A newer turn may have started while this one was awaited.
+  if (!mod.interactive || e.agentId !== undefined || (mod.turnId !== null && mod.turnId !== e.turnId)) return result
+  mod.turnId = null
+  const now = await $.clock.now()
+  if (mod.turnId !== null) return result
+  noteIdle(now, true)
+  scheduleAt($, now + GRACE_MS, now)
+  return result
+}
+
 export async function nudgeSessionState($: EngineInterface, e: SharedEvent<"session.state">, next: SharedNext<"session.state">): SharedResult<"session.state"> {
-  // Noted before any await, so a busy that folds in behind cancels the wait at once.
+  // Noted before any await, so a wait for the person that folds in behind cancels the wait at once.
+  // `busy` alone changes nothing here: turn.start tells a turn of the main agent from a background agent.
   if (mod.interactive) {
     mod.status = e.status
-    if (e.status !== "idle") {
+    if (e.status === "waiting") {
       mod.idleSince = null
       cancelPending()
     }
   }
   const result = await next(e)
-  if (!mod.interactive) return result
+  if (!mod.interactive || e.status !== "idle" || mod.status !== "idle") return result
   const now = await $.clock.now()
-  // mod.status is read again: a later move may have been noted while this one was awaited.
-  if (e.status !== "idle") {
-    if (mod.status !== "idle") noteBusy(now)
-  } else if (mod.status === "idle") {
-    noteIdle(now, true)
-    scheduleAt($, now + GRACE_MS, now)
-  }
+  // mod.status is read again: a later move may have been noted while the clock was awaited.
+  if (mod.status !== "idle") return result
+  mod.turnId = null
+  // Already idle since turn.complete: noteIdle keeps that time, so the wait still ends 20 s after the turn.
+  noteIdle(now, true)
+  scheduleAt($, (mod.idleSince ?? now) + GRACE_MS, now)
   return result
 }
 
@@ -351,8 +396,9 @@ export function nudgeSessionStop($: EngineInterface, e: SharedEvent<"session.sto
   return next(e)
 }
 
-export function nudgePromptSubmit($: EngineInterface, e: SharedEvent<"prompt.submit">, next: SharedNext<"prompt.submit">): SharedResult<"prompt.submit"> {
-  // Observe only. A prompt starts a turn, so any pending wait goes; only the person (Enter at
+export async function nudgePromptSubmit($: EngineInterface, e: SharedEvent<"prompt.submit">, next: SharedNext<"prompt.submit">): SharedResult<"prompt.submit"> {
+  // Observe only. A prompt starts a turn and turn.start then ends the wait; until it does, the wait starts over, so a prompt that a
+  // hook refuses leaves the agent idle for 20 s more and not for good. Only the person (Enter at
   // the prompt, or Remote Control) lifts the veto, never a peer, a task notification or a plugin.
   if (mod.interactive) {
     cancelPending()
@@ -363,6 +409,13 @@ export function nudgePromptSubmit($: EngineInterface, e: SharedEvent<"prompt.sub
       }
       mod.history = afterOwnerInput(mod.history)
     }
+    if (mod.idleSince !== null) {
+      const now = await $.clock.now()
+      if (mod.idleSince !== null) {
+        mod.idleSince = now
+        scheduleAt($, now + GRACE_MS, now)
+      }
+    }
   }
   return next(e)
 }
@@ -371,5 +424,7 @@ export const register: Register = on => {
   on("session.start", nudgeSessionStart)
   on("session.state", nudgeSessionState)
   on("session.stop", nudgeSessionStop)
+  on("turn.start", nudgeTurnStart)
+  on("turn.complete", nudgeTurnComplete)
   on("prompt.submit", nudgePromptSubmit).catch(($, e, next) => next(e))
 }

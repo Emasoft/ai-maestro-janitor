@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import stat
 import time
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 import pytest
 from _fake_secrets import secret
 from _shield_redact_box import AT, MARKER_RE, REDACT, SHIELD, TOKEN, TOKEN2, VAULT, Box, read_text
+from exe_path import exe
 
 # The suite denies every real binary by default (tests/sandbox_guard.py); this file exists to run the REAL bun and the REAL git, so it opts in.
 pytestmark = pytest.mark.real_subprocess("bun", "git")
@@ -130,6 +132,22 @@ def test_repo_with_a_merge_in_progress_is_untouched_until_the_merge_ends(box: Bo
     merge_head.unlink()
     second = box.run()
     assert second.code == 0 and TOKEN not in read_text(a)
+
+
+def test_a_failed_git_check_names_its_exit_status_but_never_gits_own_text(box: Box) -> None:
+    """janitor#454: the scan worker answers the git cause as numbers and codes, and the driver prints only those; git stderr is not passed on."""
+    a = box.put(box.root / "a.txt", f"k = {TOKEN}\n")
+    box.repo(box.root, "a.txt")
+    real_git = shlex.quote(exe("git"))
+    shim = box.base / "shim" / "git"
+    box.put(shim, "#!/bin/sh\nfor a in \"$@\"; do [ \"$a\" = --git-path ] && { echo made-up-git-detail >&2; exit 7; }; done\nexec " + real_git + " \"$@\"\n")
+    shim.chmod(0o755)
+    search_path = str(shim.parent) + os.pathsep + os.environ["PATH"]
+    result = box.run(env_extra={"PATH": search_path})
+    assert result.code == 1 and read_text(a) == f"k = {TOKEN}\n"
+    assert ("a.txt", "git-check-failed") in result.skips
+    assert "shield-scan: git check failed: step rev-parse, exit status 7, signal none, spawn error none" in result.stderr
+    assert "made-up-git-detail" not in result.streams()
 
 
 def test_recent_file_is_skipped_by_default_and_redacted_once_old(box: Box) -> None:

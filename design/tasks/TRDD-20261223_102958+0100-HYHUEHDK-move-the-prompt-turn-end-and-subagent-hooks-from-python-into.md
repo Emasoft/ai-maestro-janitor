@@ -4,7 +4,7 @@ title: Move the prompt, turn end and subagent hooks from Python into the janitor
 column: dev
 status: tasked
 created: 2026-12-23T10:29:58+0100
-updated: 2026-12-23T18:46:42+0100
+updated: 2026-12-23T22:13:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -79,3 +79,4 @@ Better than today: the private memory commands no longer leave their text in the
 6. rate-limited.flag without rate-limited-since.ts counts as a failure that starts at the time of the flag file; the daemon writes the missing file and the recovery request once.
 7. New task session-upkeep, at daemon start and every 600 seconds: install_rules, install_references, remove_orphaned_rules, ensure_recommended_settings, sync_user_memory_mirror, ensure_janitor_allowed (TRDD-B5EPNXD9). Rules of a project install go to each live project root, passed as a parameter. Under the kill switch it does nothing: a deliberate stop also stops the memory mirror. Accepted.
 8. The Python hooks stay and keep working until the mod is wired, so each step can ship alone.
+- 2026-12-23T22:13:47+0100: points 1, 2, 3, 6, 7 and the daemon half of 4 are built on feat/mods-migration (70e86fa90), report reports/smart-worker/20261223_214000+0100-daemon-part.md. The mod must read the docstring of scripts/lib/commit_requests.py for file names and for the daemon-alive check (commit-requests.last-run.ts younger than 180 s). Open: three new options need a line in the README; a plugin that is only disabled still gets its upkeep; a --plugin-dir install gets none.

@@ -319,6 +319,38 @@ def trdd_files(
     return out
 
 
+def last_commit_epochs(project_dir: Path, *, detector_name: str) -> dict[str, int]:
+    """File name -> time of the last commit that touched it, for every PROJECT card in `tasks/`.
+
+    ONE `git log` for the whole board. trdd-drift and trdd-reminder used to start one `git log -1` per card: about 500
+    processes per run on this repo, 229 s on a loaded host, which is past the detector time limit (owner order
+    2026-12-24). Empty on any git failure, and a card without a commit is absent: the caller falls back to the mtime.
+    Keyed by file name, which is unique on a board, so a symlinked project root cannot break the lookup.
+    """
+    import state  # noqa: PLC0415 - lazy, so that importing this module stays free of it
+
+    tasks = project_tasks_dir(str(project_dir))
+    if tasks is None:
+        return {}
+    proc = state.run_subprocess(
+        # combined = a merge counts only when it changed the file against every parent, as `git log -1 -- <file>` does.
+        ["git", "-c", "core.quotePath=false", "-C", str(project_dir), "log", "--no-renames", "--diff-merges=combined",
+         "--name-only", "--format=%x00%ct", "--", str(tasks)],
+        timeout=60,
+        detector_name=detector_name,
+    )
+    if proc is None or proc.returncode != 0:
+        return {}
+    epochs: dict[str, int] = {}
+    epoch = 0
+    for line in proc.stdout.split("\n"):
+        if line.startswith("\x00"):
+            epoch = int(line[1:])
+        elif line:
+            epochs.setdefault(line.rsplit("/", 1)[-1], epoch)  # newest commit first
+    return epochs
+
+
 def ensure_local_design(project_dir: str | None = None) -> Path:
     """Create the LOCAL design root + its lifecycle + non-task folders. Returns the root.
 

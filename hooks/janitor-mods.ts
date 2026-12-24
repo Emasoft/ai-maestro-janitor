@@ -5,8 +5,8 @@
 //   turns                    prompts, turn ends, subagents
 //   sessions                 session start and end, changed settings and files, the proof that this module runs
 // A second `on` for the same event and matcher stops a module from loading, so each event is registered once
-// here: nudge, then harness-command, then the group that owns the event, then the rest of the chain. No decision
-// is made in this file.
+// here: nudge, then harness-command, then the group that owns the event, then the rest of the chain. turn.start runs
+// nudge, then guards, and turn.complete is the nudge's alone. No decision is made in this file.
 //
 // It may import from those five folders only: tests/test_secret_shield_wiring_gate.py follows the
 // imports from here and refuses any that reaches another mod (secret-shield, liveness, janitor-agent).
@@ -14,7 +14,7 @@ import type { EngineInterface, Register } from "claude-code"
 
 import { guardsPostToolUse, guardsPreToolUse, guardsTurnStart, guardsTurnStep } from "./guards/register"
 import { harnessPromptSubmit, harnessSessionStart, harnessSessionState, harnessSessionStop, registerHarnessTools } from "./harness-command/register"
-import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop } from "./nudge/register"
+import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop, nudgeTurnComplete, nudgeTurnStart } from "./nudge/register"
 import { sessionsConfigChange, sessionsFileChanged, sessionsSessionEnd, sessionsSessionStart, sessionsUserPromptSubmit } from "./sessions/register"
 import { turnsStop, turnsStopFailure, turnsSubagentStart, turnsSubagentStop, turnsUserPromptSubmit, turnsUserPromptSubmitFailed } from "./turns/register"
 
@@ -53,9 +53,9 @@ async function contained<E, R>(e: E, next: Pass<E, R>, mod: string, step: Step<E
   }
 }
 
-/** nudge, then harness-command, then `next`. */
-function chained<E, R>(e: E, next: Pass<E, R>, nudge: Step<E, R>, harness: Step<E, R>, onThrow: OnThrow): Promise<R> {
-  return contained(e, seen => contained(seen, next, "harness-command", harness, onThrow), "nudge", nudge, onThrow)
+/** nudge, then the mod `second`, then `next`. */
+function chained<E, R>(e: E, next: Pass<E, R>, nudge: Step<E, R>, step: Step<E, R>, onThrow: OnThrow, second = "harness-command"): Promise<R> {
+  return contained(e, seen => contained(seen, next, second, step, onThrow), "nudge", nudge, onThrow)
 }
 
 // The engine follows `$` only into a function the call names: one declared at the top of this file, or
@@ -91,6 +91,18 @@ export const register: Register = (on, options) => {
     (seen, below) => harnessPromptSubmit($, seen, below),
     (mod, err) => logThrow($, "prompt.submit", mod, err),
   )).catch(($, e, next) => next(e))
+  on("turn.start", ($, e, next) => chained(
+    e, next,
+    (seen, below) => nudgeTurnStart($, seen, below),
+    (seen, below) => guardsTurnStart($, seen, below),
+    (mod, err) => logThrow($, "turn.start", mod, err),
+    "guards",
+  ))
+  on("turn.complete", ($, e, next) => contained(
+    e, next, "nudge",
+    (seen, below) => nudgeTurnComplete($, seen, below),
+    (mod, err) => logThrow($, "turn.complete", mod, err),
+  ))
   registerHarnessTools(on)
 
   // ---------- guards: tool calls, and the token count of the running turn ----------
@@ -104,11 +116,6 @@ export const register: Register = (on, options) => {
     (seen, below) => guardsPostToolUse($, seen, below, options),
     (mod, err) => logThrow($, "classic.PostToolUse", mod, err),
   )).catch(($, e, next) => next(e))
-  on("turn.start", ($, e, next) => contained(
-    e, next, "guards",
-    (seen, below) => guardsTurnStart($, seen, below),
-    (mod, err) => logThrow($, "turn.start", mod, err),
-  ))
   // An async generator, which `contained` cannot run. It passes every step on and only adds two numbers after the last.
   on("turn.step", guardsTurnStep)
 

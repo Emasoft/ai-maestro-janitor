@@ -188,3 +188,34 @@ def emit_forget(seen_file: Path | str, key: str) -> None:
         _rewrite_seen(seen, kept)
     finally:
         _release_lock(lockdir)
+
+
+def seen_keys(seen_file: Path | str) -> set[str] | None:
+    """Every key in the seen-file, read once, for a caller that has thousands of candidates to test.
+
+    None when the file exists and cannot be read: the caller must then treat every key as seen, as emit_once does.
+    """
+    seen = Path(seen_file)
+    if not seen.exists():
+        return set()
+    lines = _read_seen_lines(seen)
+    return None if lines is None else set(lines)
+
+
+def emit_forget_many(seen_file: Path | str, keys: set[str]) -> None:
+    """emit_forget for many keys with ONE rewrite of the file. Idempotent; a missing file or key is a no-op."""
+    seen = Path(seen_file)
+    if not keys or not seen.exists():
+        return
+    lockdir = Path(str(seen) + ".lockdir")
+    if not _acquire_lock(lockdir):
+        return
+    try:
+        existing = _read_seen_lines(seen)
+        if existing is None:
+            return
+        kept = [line for line in existing if line not in keys]
+        if len(kept) != len(existing):
+            _rewrite_seen(seen, kept)
+    finally:
+        _release_lock(lockdir)
