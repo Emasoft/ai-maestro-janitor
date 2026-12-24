@@ -94,6 +94,8 @@ export type Snapshot = {
   issuesSource: "live" | "cache" | "snapshot" | "none"
   /** Seconds since the cached count was fetched; null for snapshot or none. */
   issuesAgeS: number | null
+  /** Entries of `git status --porcelain` in the project; null when unknown. Not part of signature. */
+  uncommitted: number | null
 }
 
 export type SnapshotError = { error: string }
@@ -375,6 +377,8 @@ function plural(n: number, word: string): string {
  */
 export function nudgeText(s: Snapshot): string {
   const issues = s.openIssues === null ? "" : ` and ${plural(s.openIssues, "open GitHub issue")}`
+  const n = s.uncommitted ?? 0
+  const tree = n > 0 ? ` Uncommitted: ${n} ${n === 1 ? "entry" : "entries"} in the working tree (git status), some may not be yours.` : ""
   if (s.actionable > 0) {
     const remain = `Remaining: ${plural(s.actionable, "agent-actionable card")}${issues}.`
     // Cleaned here as well as in parseSnapshot: the text must be one plain line whoever built s.
@@ -384,11 +388,11 @@ export function nudgeText(s: Snapshot): string {
       const title = cleanText(s.next.title, 100)
       const where = column === "" ? "" : ` (${column})`
       const named = title === "" ? "" : ` "${title}"`
-      return `Continue with the board: work TRDD-${id}${where}${named} and finish it, then take the next card. ${remain}`
+      return `Continue with the board: work TRDD-${id}${where}${named} and finish it, then take the next card. ${remain}${tree}`
     }
-    return `Continue with the board: take the next agent-actionable card and finish it. ${remain}`
+    return `Continue with the board: take the next agent-actionable card and finish it. ${remain}${tree}`
   }
-  return `Continue with the open GitHub issues: take the next issue, fix it and finish it. Remaining: ${plural(s.openIssues ?? 0, "open GitHub issue")}, no agent-actionable card.`
+  return `Continue with the open GitHub issues: take the next issue, fix it and finish it. Remaining: ${plural(s.openIssues ?? 0, "open GitHub issue")}, no agent-actionable card.${tree}`
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -420,7 +424,8 @@ function countOf(v: unknown): number {
  * object with columns, actionable {count, top: [{id, column, title}]} (top ranked ai_review,
  * testing, dev, plan, verify_assumptions, todo, design), non_actionable {count}, open_issues,
  * issues_source (live, cache, snapshot, none), issues_age_s, lease {held}, done, signature,
- * epoch. On a fault the CLI prints {"error": "..."} and still exits 0. Anything but a valid
+ * epoch, uncommitted (a count or null; missing or any other value reads as null, never as an
+ * error). On a fault the CLI prints {"error": "..."} and still exits 0. Anything but a valid
  * snapshot is an error, and an error means no nudge and a backoff.
  */
 export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
@@ -461,6 +466,7 @@ export function parseSnapshot(stdout: string): Snapshot | SnapshotError {
     signature: raw.signature,
     issuesSource,
     issuesAgeS: typeof age === "number" && Number.isFinite(age) && age >= 0 ? age : null,
+    uncommitted: isCount(raw.uncommitted) ? raw.uncommitted : null,
   }
 }
 

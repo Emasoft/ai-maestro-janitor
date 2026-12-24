@@ -619,6 +619,7 @@ const SNAP: Snapshot = {
   signature: "sig-1",
   issuesSource: "live",
   issuesAgeS: 0,
+  uncommitted: null,
 }
 const reason = (gate: Partial<Gate>, history: Partial<History> = {}, snapshot?: Snapshot | { error: string }, now = NOW) => {
   const d = decide({ gate: { ...GATE, ...gate }, history: { ...freshHistory(), ...history }, now, snapshot }).decision
@@ -741,6 +742,25 @@ test("the nudge text is one plain line that names the card and the issues, never
     expect(t.startsWith("[janitor-")).toBe(false)
     expect(t.toLowerCase()).not.toContain("kill switch")
     expect(t.toLowerCase()).not.toContain("disarm")
+  }
+})
+
+test("the uncommitted count is read from the board line; anything else is unknown, not an error", () => {
+  const raw = JSON.parse(board())
+  const read = (uncommitted: unknown) => parseSnapshot(JSON.stringify({ ...raw, uncommitted }))
+  expect(read(4)).toMatchObject({ uncommitted: 4 })
+  expect(read(0)).toMatchObject({ uncommitted: 0 })
+  expect(parseSnapshot(board())).toMatchObject({ uncommitted: null })
+  for (const odd of [null, -1, 1.5, "3", true, {}]) expect(read(odd)).toMatchObject({ uncommitted: null, signature: "sig-1" })
+})
+
+test("the nudge text states uncommitted entries last, only when there are some", () => {
+  for (const snap of [SNAP, { ...SNAP, next: null }, { ...SNAP, actionable: 0, next: null }]) {
+    const plain = nudgeText({ ...snap, uncommitted: null })
+    expect(plain).not.toContain("Uncommitted")
+    expect(nudgeText({ ...snap, uncommitted: 0 })).toBe(plain)
+    expect(nudgeText({ ...snap, uncommitted: 1 })).toBe(`${plain} Uncommitted: 1 entry in the working tree (git status), some may not be yours.`)
+    expect(nudgeText({ ...snap, uncommitted: 4 })).toBe(`${plain} Uncommitted: 4 entries in the working tree (git status), some may not be yours.`)
   }
 })
 

@@ -84,6 +84,20 @@ def _git_head(root: Path) -> str:
     return proc.stdout.strip() if proc.returncode == 0 else ""
 
 
+def _uncommitted(root: Path) -> int | None:
+    """`git status --porcelain` entries of the project root, as dispatch `_uncommitted_work_bit`
+    counts them; None when unknown (not a repo, no git, timeout). Never part of the signature:
+    editing files is not board progress, so it must not reset the no-progress wait."""
+    try:
+        import git_utils  # noqa: PLC0415
+
+        proc = git_utils.run_git_readonly(["git", "status", "--porcelain"], cwd=root, timeout=5)
+    except Exception as exc:  # noqa: BLE001 -- an unknown count must never cost the whole snapshot
+        print(f"uncommitted count skipped: {exc!r}", file=sys.stderr)
+        return None
+    return len(proc.stdout.splitlines()) if proc.returncode == 0 else None
+
+
 def _read_cache(path: Path) -> tuple[int, int] | None:
     """`(count, epoch)` from the issues cache, or None when absent or malformed."""
     try:
@@ -221,6 +235,7 @@ def _snapshot(sid: str, root_flag: Path | None = None) -> dict[str, Any]:
         "issues_source": source,
         "issues_age_s": age,
         "lease": {"held": bool(held)},
+        "uncommitted": _uncommitted(root),
         # Fail closed: an unknown issue count (None) is not 0, so it never reads as drained.
         "done": len(actionable) == 0 and issues == 0,
         "signature": hashlib.sha256(sig_src.encode()).hexdigest()[:16],
