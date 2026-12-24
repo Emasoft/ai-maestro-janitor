@@ -1,9 +1,9 @@
 ---
 trdd-id: ADIGRD0T
 title: The janitor nudges an idle main agent that has pending work
-column: testing
+column: superseded
 created: 2026-09-24T08:11:47+0200
-updated: 2026-10-10T10:48:40+0200
+updated: 2026-12-24T23:58:11+0100
 current-owner: janitor-main-session
 created-by: janitor-main-session
 task-type: feature
@@ -18,9 +18,10 @@ blocked-by: []
 pre-block-column: 
 blocker-probe: trddgrep --design-dir "$(git rev-parse --show-toplevel)/design" show 6ESS2MGE --porcelain | cut -f3
 blocker-holds-if: not-match:^(complete|completed|cancelled|superseded|published|live|failed|live_auditing)$
-status: tasked
+status: archived
 implementation-commits: [fb6bb844, 828c884f]
 release-via: publish
+superseded-by: [GOLIQHY3]
 ---
 
 # The janitor nudges an idle main agent that has pending work
@@ -38,3 +39,5 @@ owner directive of 2026-09-24 (verbatim in TRDD-WZKFSQ2N): "nudging the main age
 - 2026-10-10T10:17:28+0200 — column → testing. built in fb6bb844; waits for the full gate, then a release for its field check
 2026-10-10 10:36. GATE GREEN on fb6bb844 (ruff, mypy, pyright exit 0; 18286 passed, 2 skipped; reports/board/gate-fb6bb844.txt). FIX 828c884f from the review of fb6bb844, taken as a blocker by the main session: the clause no longer says 'commit or finish them'; it reads 'N uncommitted entr(y/ies) in the working tree (git status; untracked files included, they may not be yours)', and the first test asserts no commit instruction is present. CORRECTION, a false statement in the 10:18 line and in the message of fb6bb844: 'non-repo, failure or timeout gives no clause and one log line' is wrong; only an EXCEPTION (a timeout, a missing git) writes the log line; a non-zero exit from git (a directory that is not a repository) returns no clause silently. RECORDED, NOT BUILT (wave 5 cap): the count is git status entries, not files (an untracked directory is one line; gitignored work is invisible); state.project_root() may not be the git root of the files being edited in a folder that holds several repositories; when no other bit is present a dirty tree replaces the generic 'if the work is finished say so' message with this clause; no test covers the call site or that a suppressed nudge stays suppressed on a dirty tree; the clean-repo and non-repo tests cannot fail alone, and the dirty-repo test depends on the fixture directory holding nothing else untracked and on no global git excludes; the cost of one git status per emitted nudge is unmeasured; git_utils.run_git_readonly's contract was not read by the main session. The gate on 967c6bac (which contains 828c884f) writes reports/board/gate-967c6bac.txt and had not reported when this was written.
 2026-10-10 10:48 GATE GREEN on 967c6bac, which contains 828c884f (ruff, mypy, pyright exit 0; 18286 passed, 2 skipped; reports/board/gate-967c6bac.txt). It stays in testing for its field check after a release. From the review of 828c884f, recorded not built: 'entr(y/ies)' is awkward and pinned by the test; 'they may not be yours' is true of the untracked part only, since modified tracked files are usually the session's own.
+- 2026-12-24, main agent: its field check was seen once (keep-going nudge with '4 uncommitted entr(y/ies)', session of 2026-11-04). The nudge mod of TRDD-GOLIQHY3 replaces that nudge and does not carry the clause; the open wish is now written there.
+- 2026-12-24T23:58:11+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the nudge mod replaced this nudge.

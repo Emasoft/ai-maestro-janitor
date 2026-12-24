@@ -1,10 +1,10 @@
 ---
 trdd-id: Q23COADS
 title: Wikimem index block injected into the tracked CLAUDE.md keeps the file permanently dirty
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-06T21:26:05+0200
-updated: 2026-11-16T02:37:03+0100
+updated: 2026-12-25T00:00:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -36,3 +36,10 @@ Source: GitHub issue Emasoft/ai-maestro-janitor#328 (opened 2026-10-03). Part of
 - 2026-10-06T22:08:22+0200 — column → testing by main-agent@ai-maestro-janitor.
 2026-10-09 STAYS in testing (board drain, wave 3): the code part is released and tests/test_claudemd_slim.py passes (21), but the card waits on the decision recorded on proposal TRDD-Q9MU9CWK (whether a generated index block belongs in CLAUDE.md), and issue 328 is open for it. Not yet taken up by the drain. Assessment: reports/board/20261009_231333+0200-wave3-batchB.md.
 2026-10-10 STAYS in testing (drain rule 4): waits on the owner's answer on option (b) of proposal TRDD-Q9MU9CWK, asked on 2026-10-10; the main session does not decide it.
+- 2026-12-24, main agent, checked by me: the owner's choice is on the archived TRDD-Q9MU9CWK and issue 328 is closed since 2026-11-16. Step 2: 14 commits changed the project memory since 2026-11-16, and CLAUDE.md was neither changed nor left dirty.
+- 2026-12-25T00:00:07+0100 — COMPLETE by main-agent@ai-maestro-janitor. field check seen.
+
+## Acceptance
+
+- [x] The owner has decided whether a generated index block belongs in CLAUDE.md, and issue 328 is closed. (list written 2026-12-24 from the text of this card; the evidence is in the Approval log)
+- [x] Changes to the project memory leave CLAUDE.md clean.

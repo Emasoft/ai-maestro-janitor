@@ -4,7 +4,7 @@ title: Enforce the idle main agent nudge as a mod independent from the heartbeat
 column: dev
 status: tasked
 created: 2026-12-19T13:13:07+0100
-updated: 2026-12-24T22:45:03+0100
+updated: 2026-12-24T23:57:44+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -62,3 +62,4 @@ A live idle session with an open board receives the nudge without a heartbeat fi
 
 - 2026-12-24: after a refused nudge the wait of 5, then 10 minutes is not reliably ended by a turn of real work. The exemption in decide() (hooks/nudge/logic.ts) needs noNudgeFetchAt, and that is stored only when a board read ends without a nudge, and cleared after a nudge. Fix: keep the time of the refusal or error itself and let a turn of a minute or more after it end the wait. Test: refused nudge, no earlier skip, worked turn, next nudge after 20 s.
 - 2026-12-24, done in aa3ec466b: a turn of a minute or more ends the wait after a refused nudge or a failed ledger write (new field failedAt; the later of the two wait starts counts). nudge 49 pass, entry 28 pass, type check 0 errors; both guards seen red without their line. Not seen in a live session; no test of a failed ledger write; the fix is not in feat/mods-migration yet (second merge). Report: reports/sonnet-worker/20261224_223645+0100-nudge-refused-wait.md.
+- 2026-12-24, from TRDD-ADIGRD0T: the nudge must also name uncommitted work. The owner's order of 2026-09-24 asks for 'telling him the pending TRDDs, the uncommitted work'. The heartbeat nudge had that clause (828c884f, seen in a session of 2026-11-04), but the nudge mod names only the card and the counts. To build: scripts/nudge_snapshot.py reports the number of git status entries (read-only, with a timeout), nudgeText adds one clause when it is not zero, one test each.

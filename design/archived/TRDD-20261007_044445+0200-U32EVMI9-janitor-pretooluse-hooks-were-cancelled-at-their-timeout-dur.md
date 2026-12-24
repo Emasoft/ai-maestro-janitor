@@ -1,10 +1,10 @@
 ---
 trdd-id: U32EVMI9
 title: Janitor PreToolUse hooks were cancelled at their timeout during host stalls
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-07T04:44:45+0200
-updated: 2026-10-18T03:53:38+0200
+updated: 2026-12-24T23:56:48+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -30,7 +30,7 @@ What the harness does with a tool call whose hook was cancelled. That question i
 TRDD-QX59MA4H (the detector half), TRDD-9438CGJZ.
 
 ## Acceptance
-- [ ] The security agent's verdict is recorded (privately) and this card states the chosen response in neutral terms.
+- [x] The security agent's verdict is recorded (privately) and this card states the chosen response in neutral terms.
 
 ## Approval log
 
@@ -39,6 +39,8 @@ TRDD-QX59MA4H (the detector half), TRDD-9438CGJZ.
 - 2026-10-07T05:15:55+0200 — column → testing by main-agent@ai-maestro-janitor. merged on main; waits for a release
 2026-10-09 STAYS in testing (board drain, wave 3): its one acceptance box says the security agent's verdict is recorded privately; that private record was deliberately not read by the assessment and its existence is not verified, so the box is not ticked. The chosen response is in place: guard hooks at 60 s and advisory hooks at 30 s (f21ffbff, on main, unreleased), with tests/test_session_start_hook_timeout.py passing. Assessment: reports/board/20261009_232221+0200-wave3-batchD.md.
 2026-10-18 backfill note: implementation-commits lists f21ffbff although its subject names no card. It is not inside merge cd6f7119 (that side branch holds only d28f3127); it is listed because it sets exactly the guards 60 s / advisory 30 s timeouts this card's 2026-10-09 line describes. The link is inferred from that match, not recorded in git.
+- 2026-12-24, main agent: the private report on the harness behaviour exists (I checked that the file is there; its text was not copied here). The chosen response stands in the STATE of this card.
+- 2026-12-24T23:56:48+0100 — COMPLETE by main-agent@ai-maestro-janitor. field check seen.
 
 ## STATE
 
