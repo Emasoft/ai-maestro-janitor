@@ -18,6 +18,8 @@ must be structurally impossible in this detector, not merely absent today.
 
 from __future__ import annotations
 
+import importlib.util
+import plistlib
 import sys
 from pathlib import Path
 
@@ -199,3 +201,25 @@ def test_dangling_fix_command_keeps_the_placeholder_when_nothing_is_valid() -> N
     v = kh.classify(list_ok=True, list_stderr="", dangling=[""], credential_findable=None, valid=[])
     assert v is not None
     assert "`security list-keychains -s <paths...>`" in v.message
+
+def test_the_finding_prints_the_stored_fields_of_the_dangling_entry(tmp_path: Path, monkeypatch, capsys) -> None:
+    """janitor#433: the preference file says what is stored for the entry; only DbName, SubserviceType and GUID are printed."""
+    prefs = tmp_path / "Library" / "Preferences"
+    prefs.mkdir(parents=True)
+    (prefs / "com.apple.security.plist").write_bytes(plistlib.dumps({"DLDBSearchList": [
+        {"DbName": "", "SubserviceType": 4, "GUID": "{made-up-module-ca6}", "Other": "unlisted-value"},
+        {"DbName": "~/Library/Keychains/login.keychain-db", "SubserviceType": 6, "GUID": "{made-up-module-ca3}"},
+    ]}))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_KEYCHAIN_HEALTH_ENABLED", raising=False)
+    monkeypatch.setattr(sys, "platform", "darwin")
+    spec = importlib.util.spec_from_file_location("keychain_health_detector", _PROJECT_ROOT / "scripts" / "detectors" / "keychain-health.py")
+    assert spec is not None and spec.loader is not None
+    detector = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(detector)
+    monkeypatch.setattr(detector, "_probe_search_list", lambda: (True, "", [""]))  # never the real keychain
+    assert detector.main() == 0
+    out = capsys.readouterr().out
+    assert "SubserviceType=4" in out and "{made-up-module-ca6}" in out and "DbName=" in out
+    assert "ca3" not in out and "unlisted-value" not in out

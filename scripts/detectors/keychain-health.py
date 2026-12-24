@@ -54,6 +54,16 @@ def _probe_search_list() -> tuple[bool, str, list[str]]:
     return run.ok, run.stderr, kh.parse_search_list(run.stdout)
 
 
+def _stored_entries(dangling: list[str]) -> list[str]:
+    """janitor#433: the stored fields of the dangling entries, read from the user search-list preference file."""
+    target = Path.home() / "Library" / "Preferences" / "com.apple.security.plist"
+    try:
+        raw = target.read_bytes()
+    except OSError:
+        return ["stored entry: the search-list preference file could not be read"]
+    return kh.stored_entries(raw, dangling, str(Path.home()))
+
+
 def _credential_findable() -> bool | None:
     """Is Claude Code's OAuth item FINDABLE from this security session?
 
@@ -94,6 +104,7 @@ def main() -> int:
             dangling=dangling,
             credential_findable=findable,
             valid=[p for p in paths if p not in dangling],
+            stored=_stored_entries(dangling) if dangling else [],
         )
         if verdict is None:
             return 0
