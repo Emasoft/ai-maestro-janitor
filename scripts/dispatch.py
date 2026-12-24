@@ -3087,17 +3087,28 @@ def _phase_spawn_watch_notice() -> None:
     shown only at session start, so a running session would not hear of it. The line goes through the
     same filters as a detector line. `_drop_suppressed_lines` only knows registered codes, so an
     owner-ignored code is also dropped here, by the severity rule of `record()`.
+
+    The stamp keeps the newest second shown AND the rows shown in it: a second finding can be written
+    in that same second after the fire.
     """
     try:
-        stamp = state.state_dir() / "spawn-watch-shown.ts"
-        last = state.read_int_state(stamp, int(time.time()) - 86400)  # no stamp yet: the last 24 h
-        fresh = [
-            e for e in findings_ledger.entries()
-            if e.get("src") == "spawn-watch" and isinstance(e.get("ts"), int) and e["ts"] > last
-        ]
+        stamp = state.state_dir() / "spawn-watch-shown.json"
+        try:
+            seen = json.loads(stamp.read_text(encoding="utf-8"))
+            last, at_last = int(seen["ts"]), set(seen["rows"])
+        except (OSError, ValueError, KeyError, TypeError):
+            last, at_last = int(time.time()) - 86400, set()  # no stamp yet: the last 24 h
+        fresh: list[tuple[int, str, dict]] = []
+        for e in findings_ledger.entries():
+            ts = e.get("ts")
+            if e.get("src") != "spawn-watch" or not isinstance(ts, int) or ts < last:
+                continue
+            row = hashlib.sha256(json.dumps(e, sort_keys=True).encode()).hexdigest()[:16]
+            if ts > last or row not in at_last:
+                fresh.append((ts, row, e))
         if not fresh:
             return
-        for entry in fresh:
+        for _ts, _row, entry in fresh:
             sev = str(entry.get("sev", "")).upper()
             if sev not in findings_ledger.NEVER_SUPPRESSED_SEVERITIES and findings_ledger.is_suppressed(str(entry.get("code", ""))):
                 continue
@@ -3105,7 +3116,9 @@ def _phase_spawn_watch_notice() -> None:
             if line:
                 print(line)
                 _log_drift_printed("spawn-watch", line)
-        state.atomic_write(stamp, str(max(e["ts"] for e in fresh)))
+        newest = max(ts for ts, _row, _entry in fresh)
+        rows = {row for ts, row, _entry in fresh if ts == newest} | (at_last if newest == last else set())
+        state.atomic_write(stamp, json.dumps({"ts": newest, "rows": sorted(rows)}))
     except Exception as exc:  # noqa: BLE001 - a ledger read must never break the heartbeat
         state.log_line("dispatch", f"spawn-watch notice failed: {exc}")
 

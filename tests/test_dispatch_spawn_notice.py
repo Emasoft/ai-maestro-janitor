@@ -126,7 +126,7 @@ def test_an_ignored_code_is_not_shown(dispatch: Any, capsys: Any, monkeypatch: p
 def test_a_broken_ledger_does_not_break_the_fire(dispatch: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     finding(dispatch, "good storm")
     with dispatch.findings_ledger.ledger_path().open("a") as handle:
-        handle.write("not json\n[1]\n{\"src\": \"spawn-watch\", \"ts\": \"soon\"}\n")
+        handle.write("not json\n[1]\n{\"src\": \"spawn-watch\", \"ts\": \"soon\"}\n{\"src\": \"spawn-watch\", \"ts\": 9e12}\n")
     assert len(shown(fire(dispatch, capsys))) == 1
 
     def fail(*_a: object) -> list[dict[str, Any]]:
