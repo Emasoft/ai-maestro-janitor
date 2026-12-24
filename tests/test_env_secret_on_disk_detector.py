@@ -103,6 +103,32 @@ def test_the_card_is_filed_in_the_local_design_root_not_the_tracked_one(tmp_path
     assert len(list((project / ".claude" / "local" / "design" / "proposals").glob("TRDD-*.md"))) == 2
 
 
+def test_the_card_holds_neither_the_variable_name_nor_a_fingerprint_but_says_where_the_details_are(tmp_path: Path) -> None:
+    """janitor#389: the card gives kind of file, folder class, entry count and the local findings file; name and fingerprint stay in local state."""
+    value = secrets.token_urlsafe(36)
+    project = _project(tmp_path)
+    target = project / "reports_dev" / "dump.output"
+    target.write_text(f"leak {value}\nagain {value}\n")
+    (project / f"{value}.txt").write_text("x\n")  # second call site: the value in a file NAME
+    assert "[env-secret-on-disk] URGENT" in _run(tmp_path, project, value).stdout
+    salt_file = next((tmp_path / "gstate").rglob("env-secret-fingerprint.salt"))
+    mark = env_secrets.fingerprint(value, bytes.fromhex(salt_file.read_text().strip()))
+    cards = [card.read_text() for card in (project / ".claude" / "local" / "design" / "proposals").glob("TRDD-*.md")]
+    assert len(cards) == 2
+    for card in cards:
+        assert _NAME not in card and mark not in card
+        assert ".janitor/state/env-secret-on-disk.findings.json" in card
+    file_card = next(card for card in cards if "dump.output, line" in card or "2 entries" in card)
+    assert "a .output file" in file_card and "inside the project" in file_card and "2 entries" in file_card
+    findings = json.loads((project / ".janitor" / "state" / "env-secret-on-disk.findings.json").read_text())
+    entry = findings[str(target)]
+    assert [e["line"] for e in entry["entries"]] == [1, 2]
+    assert entry["entries"][0]["name"] == _NAME and entry["entries"][0]["fingerprint"] == mark
+    target.write_text("cleaned\n")
+    _run(tmp_path, project, value)
+    assert str(target) not in json.loads((project / ".janitor" / "state" / "env-secret-on-disk.findings.json").read_text())
+
+
 def test_a_file_the_sweep_cannot_read_is_counted_and_holds_the_covered_range(tmp_path: Path) -> None:
     """An unreadable file is named in a coverage line, and the covered range does not move past it (lo stays above it)."""
     value = secrets.token_urlsafe(36)
