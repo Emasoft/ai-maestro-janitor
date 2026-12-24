@@ -162,6 +162,19 @@ def test_two_bursts_an_hour_apart_still_card(project: Path) -> None:
     assert len(tickets.load_all()) == 1
 
 
+@pytest.mark.parametrize("code", ["MEMPASS-STALE-CLAIM", "MEMPASS-ORPHANED"])
+def test_two_sweeps_two_days_apart_of_a_one_row_per_item_code_do_not_card_but_three_do(project: Path, code: str) -> None:
+    """janitor#415: these rows are written once per expired item, so two sweeps 43 h apart are two items, not one lasting condition."""
+    now = int(time.time()) - 100
+    for ts in (now - 155752, now):
+        findings_ledger.record(sev="HIGH", code=code, src="orphaned-memory-maint", msg=f"item of {ts}", now=ts)
+    assert _run(project) == "" and tickets.load_all() == [], "two sweeps with nothing in between are not a recurrence"
+    findings_ledger.record(sev="HIGH", code=code, src="orphaned-memory-maint", msg="third item", now=now + 1)
+    _run(project)
+    (t,) = tickets.load_all()
+    assert t.dedupe_key == f"LEDGER:{code}:orphaned-memory-maint", "three distinct fires are a real recurrence"
+
+
 def test_fleet_awaiting_dismiss_without_an_actor_is_the_human_card(project: Path) -> None:
     """janitor#404: legacy FLEET-AWAITING-DISMISS rows carry no actor; the code alone routes them to LEDGER-003."""
     _seed("FLEET-AWAITING-DISMISS", "daemon", sev="HIGH")
