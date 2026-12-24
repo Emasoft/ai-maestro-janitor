@@ -12,6 +12,8 @@ import { GRACE_MS } from "../nudge/logic"
 // Run: scripts/run_secret_shield_tests.py --mod janitor-mods.
 
 const SHARED = ["session.start", "session.state", "session.stop", "prompt.submit"]
+// Events that only the nudge handles.
+const OF_NUDGE = ["turn.start", "turn.complete"]
 const NUDGE = "nudge"
 const HARNESS = "harness-command"
 const T0 = 1_700_000_000_000
@@ -107,14 +109,14 @@ const START = { surface: "terminal", isInteractive: true, cwd: "/work" }
 const CASES = [
   { name: "session.start", event: "session.start", e: START, at: "after", effect: "scheduled" },
   { name: "session.state idle", event: "session.state", e: { status: "idle" }, at: "after", effect: "scheduled" },
-  { name: "session.state busy", event: "session.state", e: { status: "busy" }, at: "before", effect: "cancelled" },
+  { name: "session.state waiting", event: "session.state", e: { status: "waiting" }, at: "before", effect: "cancelled" },
   { name: "session.stop", event: "session.stop", e: { isTurnRunning: false }, at: "before", effect: "cancelled" },
   { name: "prompt.submit", event: "prompt.submit", e: { text: "go on", wait: false, origin: { kind: "composer" } }, at: "before", effect: "cancelled" },
 ] as const
 
-test("each shared event is registered once, with no matcher, and beside them only the two tools", () => {
+test("each shared event and each of the nudge is registered once, with no matcher, and beside them only the two tools", () => {
   const rows = registered()
-  expect(rows.filter(r => r.matcher === null).map(r => r.event)).toEqual(SHARED)
+  expect(rows.filter(r => r.matcher === null).map(r => r.event)).toEqual([...SHARED, ...OF_NUDGE])
   const tools = rows.filter(r => r.matcher !== null)
   expect(tools.map(r => r.event)).toEqual(["tool.call", "tool.call"])
   const names = [RUN_TOOL_FULL, LIST_TOOL_FULL]
@@ -203,12 +205,12 @@ test("a log call that throws does not cost the event either", async () => {
   expect(f.w.nexts.length).toBe(1)
 })
 
-test("both mods note a Stop and a busy session before anything is awaited", async () => {
-  for (const [event, e] of [["session.stop", { isTurnRunning: true }], ["session.state", { status: "busy" }]] as const) {
+test("both mods note a Stop and a session that waits before anything is awaited", async () => {
+  for (const [event, e] of [["session.stop", { isTurnRunning: true }], ["session.state", { status: "waiting" }]] as const) {
     const f = fake()
     await f.begin()
     const running = hookOf(event)(f.$, e, f.next)
-    // Still in the same turn of the event loop: a busy that folds in behind an idle must win.
+    // Still in the same turn of the event loop: a move that folds in behind an idle must win.
     expect(f.w.cancelled).toEqual([NUDGE, HARNESS])
     expect(f.w.nexts.length).toBe(1)
     await running
@@ -243,6 +245,8 @@ function engine(on: any, nowDeniedAt = 0) {
   pass("session.state", e => ({ status: e.status }))
   pass("session.stop", e => ({ isTurnRunning: e.isTurnRunning }))
   pass("prompt.submit", e => ({ text: e.text, origin: e.origin }))
+  pass("turn.start", e => ({ turnId: e.turnId }))
+  pass("turn.complete", e => ({ text: e.answer }))
   on("session.id", () => ({ value: "s1" }))
   on("session.root", () => ({ value: ROOT }))
   on("session.info", () => ({ value: { transcriptPath: "", state: { status: "idle" } } }))
@@ -294,7 +298,9 @@ test("loaded by the engine, each event reaches Claude Code once and both mods wo
   await $.session.stop({ isTurnRunning: false } as any)
   await $.prompt.submit({ text: "go on", wait: false, origin: { kind: "composer" } } as any)
   await $.session.state({ status: "busy" } as any)
-  expect(w.fired).toEqual(["session.start", "session.stop", "prompt.submit", "session.state"])
+  await $.turn.start({ turnId: "t1", text: "go on" } as any)
+  await $.turn.complete({ turnId: "t1", answer: "", durationMs: 0, reason: "answer" } as any)
+  expect(w.fired).toEqual(["session.start", "session.stop", "prompt.submit", "session.state", "turn.start", "turn.complete"])
   expect(String((await $.tool.call({ tool: LIST_TOOL_FULL } as any)).result)).toContain("built-in: compact")
   expect(threw(w.logs)).toEqual([])
 })

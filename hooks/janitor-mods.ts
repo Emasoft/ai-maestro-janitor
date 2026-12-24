@@ -2,14 +2,14 @@
 // together, because "modules" in hooks.json takes one path. Both mods handle session.start,
 // session.state, session.stop and prompt.submit, and a second `on` for the same event and matcher
 // stops a module from loading, so each of those events is registered once here and runs
-// nudge, then harness-command, then the rest of the chain. No decision is made in this file.
+// nudge, then harness-command, then the rest of the chain. turn.start and turn.complete are the nudge's alone. No decision is made in this file.
 //
 // It may import from those two folders only: tests/test_secret_shield_wiring_gate.py follows the
 // imports from here and refuses any that reaches another mod (secret-shield, liveness, janitor-agent).
 import type { EngineInterface, Register } from "claude-code"
 
 import { harnessPromptSubmit, harnessSessionStart, harnessSessionState, harnessSessionStop, registerHarnessTools } from "./harness-command/register"
-import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop } from "./nudge/register"
+import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop, nudgeTurnComplete, nudgeTurnStart } from "./nudge/register"
 
 type Pass<E, R> = (e: E) => Promise<R>
 type Step<E, R> = (e: E, next: Pass<E, R>) => R | Promise<R>
@@ -81,5 +81,15 @@ export const register: Register = on => {
     (seen, below) => harnessPromptSubmit($, seen, below),
     (mod, err) => logThrow($, "prompt.submit", mod, err),
   )).catch(($, e, next) => next(e))
+  on("turn.start", ($, e, next) => contained(
+    e, next, "nudge",
+    (seen, below) => nudgeTurnStart($, seen, below),
+    (mod, err) => logThrow($, "turn.start", mod, err),
+  ))
+  on("turn.complete", ($, e, next) => contained(
+    e, next, "nudge",
+    (seen, below) => nudgeTurnComplete($, seen, below),
+    (mod, err) => logThrow($, "turn.complete", mod, err),
+  ))
   registerHarnessTools(on)
 }

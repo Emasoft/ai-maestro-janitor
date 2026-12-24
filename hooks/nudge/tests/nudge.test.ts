@@ -10,8 +10,10 @@ import {
   killSwitchPaths,
   ledgerContent,
   LEDGER_KEEP_S,
+  mainStatus,
   MAX_PER_HOUR,
   MIN_GAP_MS,
+  TYPING_MS,
   WORKED_MS,
   nudgeText,
   parseSnapshot,
@@ -54,21 +56,29 @@ function board(o: BoardOpts = {}): string {
   })
 }
 
-type World = { status: "busy" | "waiting" | "idle"; draft: string; ids: string[]; board: () => string; run: "ok" | "reject"; exists: Set<string>; drop: string | null; slowRunMs: number }
+type World = { status: "busy" | "waiting" | "idle"; draft: string; ids: string[]; board: () => string; run: "ok" | "reject"; exists: Set<string>; drop: string | null; slowRunMs: number; clearsBox: boolean }
 
 // Stubs every call register.ts makes; records the nudges, board reads, files and status lines.
 function engine(on: any, over: Partial<World> = {}) {
-  const world: World = { status: "idle", draft: "", ids: ["s1"], board: () => board(), run: "ok", exists: new Set([UV]), drop: null, slowRunMs: 0, ...over }
+  const world: World = { status: "idle", draft: "", ids: ["s1"], board: () => board(), run: "ok", exists: new Set([UV]), drop: null, slowRunMs: 0, clearsBox: false, ...over }
   let idIndex = 0
   const submits: { at: number; text: string; origin: any }[] = []
   const statuses: (string | undefined)[] = []
   const notes: string[] = []
+  const fills: string[] = []
   const runs: { at: number; argv: string[]; init: any }[] = []
   const files = new Map<string, string>()
   const clock = mock.clock(on, { now: T0 })
   mock.env(on, { HOME })
   on("session.start", () => ({ cwd: ROOT }))
   on("session.state", ($: any, e: any) => ({ status: e.status }))
+  on("turn.start", ($: any, e: any) => ({ turnId: e.turnId }))
+  on("turn.complete", ($: any, e: any) => ({ text: e.answer ?? "" }))
+  on("prompt.fill", ($: any, e: any) => {
+    fills.push(e.text)
+    world.draft = e.text
+    return { isFilled: true }
+  })
   on("session.stop", ($: any, e: any) => ({ isTurnRunning: e.isTurnRunning }))
   on("session.id", () => ({ value: world.ids[Math.min(idIndex, world.ids.length - 1)] }))
   on("session.root", () => ({ value: ROOT }))
@@ -78,6 +88,7 @@ function engine(on: any, over: Partial<World> = {}) {
     if (e.origin?.kind === "plugin") {
       submits.push({ at: clock.now(), text: e.text, origin: e.origin })
       if (world.drop !== null) return { drop: world.drop }
+      if (world.clearsBox) world.draft = ""
     }
     return { text: e.text, origin: e.origin }
   })
@@ -110,10 +121,23 @@ function engine(on: any, over: Partial<World> = {}) {
       await clock.settle()
     }
   }
-  return { world, submits, statuses, notes, runs, files, clock, to, nextId: () => { idIndex += 1 } }
+  return { world, submits, statuses, notes, fills, runs, files, clock, to, nextId: () => { idIndex += 1 } }
 }
 
 const start = ($: any, isInteractive = true) => $.session.start({ surface: isInteractive ? "terminal" : null, isInteractive, cwd: ROOT })
+// A turn of the main agent, as the engine tells it: the session goes busy, then the loop starts.
+const begin = async ($: any, w: any, turnId = "t1") => {
+  w.world.status = "busy"
+  await $.session.state({ status: "busy" })
+  await $.turn.start({ turnId, text: "" })
+}
+// Its end. The session goes idle only when no background agent runs.
+const end = async ($: any, w: any, turnId = "t1", withAgents = false) => {
+  await $.turn.complete({ turnId, answer: "", durationMs: 0, reason: "answer" })
+  if (withAgents) return
+  w.world.status = "idle"
+  await $.session.state({ status: "idle" })
+}
 const said = (statuses: (string | undefined)[], words: string) => statuses.some(s => s !== undefined && s.includes(words))
 const gaps = (times: number[]) => times.slice(1).map((t, i) => t - (times[i] ?? t))
 
@@ -148,8 +172,7 @@ test("busy before the grace ends: no nudge, no board read; the next idle starts 
   const w = engine(on)
   await start($)
   await w.to(10 * SEC)
-  w.world.status = "busy"
-  await $.session.state({ status: "busy" })
+  await begin($, w)
   await w.to(190 * SEC)
   expect(w.submits.length).toBe(0)
   expect(w.runs.length).toBe(0)
@@ -165,8 +188,7 @@ test("an idle the events missed still waits the whole grace from when the tick s
   const w = engine(on)
   await start($)
   await w.to(1 * SEC)
-  w.world.status = "busy"
-  await $.session.state({ status: "busy" })
+  await begin($, w)
   await w.to(55 * SEC)
   // Idle again, but no session.state arrives (a folded burst): the 60 s tick is the first to see it.
   w.world.status = "idle"
@@ -176,14 +198,70 @@ test("an idle the events missed still waits the whole grace from when the tick s
   expect(w.submits.length).toBe(1)
 })
 
-test("a draft in the prompt box blocks the nudge and the board read", { timeoutMs: 30000 }, async ($, on) => {
-  const w = engine(on, { draft: "half a thought" })
+test("text left in the prompt box holds the nudge 20 s, and the nudge leaves the text there", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { draft: "half a thought", clearsBox: true })
   await start($)
-  await w.to(5 * MIN)
+  // Seen first by the check at 20 s, so the person may have typed it right then.
+  await w.to(39 * SEC)
   expect(w.submits.length).toBe(0)
   expect(w.runs.length).toBe(0)
-  w.world.draft = ""
-  await w.to(6 * MIN + 5 * SEC)
+  await w.to(42 * SEC)
+  expect(w.submits.length).toBe(1)
+  expect(w.fills).toEqual(["half a thought"])
+})
+
+test("a person who keeps typing is never interrupted; 20 s after the last change the nudge comes", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  for (let s = 5; s <= 300; s += 5) {
+    w.world.draft = "x".repeat(s)
+    await w.to(s * SEC)
+  }
+  expect(w.submits.length).toBe(0)
+  await w.to(345 * SEC)
+  expect(w.submits.length).toBe(1)
+  expect(w.fills).toEqual([])
+})
+
+test("background agents still running: the main agent is nudged 20 s after its turn, though the session stays busy", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await w.to(5 * SEC)
+  await begin($, w)
+  await $.turn.start({ turnId: "sub", agentId: "a1", text: "go" })
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(0)
+  await end($, w, "t1", true)
+  await w.to(2 * MIN + 19 * SEC)
+  expect(w.submits.length).toBe(0)
+  await w.to(2 * MIN + 21 * SEC)
+  expect(w.submits.length).toBe(1)
+  // An agent that starts, ends or keeps the session busy says nothing about the main agent.
+  await $.turn.complete({ turnId: "sub", agentId: "a1", answer: "", durationMs: 0, reason: "answer" })
+  await $.turn.start({ turnId: "sub2", agentId: "a2", text: "go" })
+  await $.session.state({ status: "busy" })
+  await w.to(3 * MIN)
+  expect(w.submits.length).toBe(2)
+})
+
+test("a turn of the main agent is never nudged, however many background agents end meanwhile", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await begin($, w)
+  await $.turn.complete({ turnId: "sub", agentId: "a1", answer: "", durationMs: 0, reason: "answer" })
+  await w.to(10 * MIN, 5 * SEC)
+  expect(w.submits.length).toBe(0)
+  expect(w.runs.length).toBe(0)
+})
+
+test("a prompt that never became a turn starts the 20 s over, and the nudge still comes", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on)
+  await start($)
+  await w.to(15 * SEC)
+  await $.prompt.submit({ text: "refused by a hook", wait: false, origin: { kind: "composer" } })
+  await w.to(34 * SEC)
+  expect(w.submits.length).toBe(0)
+  await w.to(36 * SEC)
   expect(w.submits.length).toBe(1)
 })
 
@@ -330,17 +408,14 @@ test("an error line from the CLI is a failed read, not a board", { timeoutMs: 30
   expect(said(w.statuses, "board CLI: OSError: no design dir")).toBe(true)
 })
 
-test("a dropped nudge is never retried and pauses until the person types", { timeoutMs: 30000 }, async ($, on) => {
-  const w = engine(on, { drop: "the session was stopped and nobody has sent input since" })
+test("a nudge that a hook refused is tried again after 5 min, with or without the person", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
   await start($)
-  await w.to(30 * MIN, 5 * SEC)
+  await w.to(5 * MIN + 15 * SEC)
   expect(w.submits.length).toBe(1)
-  expect(w.runs.length).toBe(1)
-  expect(said(w.statuses, "the last nudge was refused")).toBe(true)
+  expect(said(w.statuses, "nudge refused: a hook said no")).toBe(true)
   w.world.drop = null
-  await $.prompt.submit({ text: "go on", wait: false, origin: { kind: "composer" } })
-  await $.session.state({ status: "idle" })
-  await w.to(30 * MIN + 21 * SEC)
+  await w.to(5 * MIN + 45 * SEC)
   expect(w.submits.length).toBe(2)
 })
 
@@ -373,11 +448,9 @@ test("after each turn that did work, the nudge comes 20 s after idle, though the
   await w.to(20 * SEC)
   for (let turn = 1; turn <= 6; turn++) {
     const idleAt = turn * 5 * MIN
-    w.world.status = "busy"
-    await $.session.state({ status: "busy" })
+    await begin($, w, `t${turn}`)
     await w.to(idleAt, 5 * SEC)
-    w.world.status = "idle"
-    await $.session.state({ status: "idle" })
+    await end($, w, `t${turn}`)
     await w.to(idleAt + 19 * SEC)
     expect(w.submits.length).toBe(turn)
     await w.to(idleAt + 21 * SEC)
@@ -392,11 +465,9 @@ test("short heartbeat replies never end the no-progress wait: at most one nudge 
   // A 2 s reply every 5 min for 2 h, on a board that never changes.
   for (let t = 5 * MIN; t <= 120 * MIN; t += 5 * MIN) {
     await w.to(t, 5 * SEC)
-    w.world.status = "busy"
-    await $.session.state({ status: "busy" })
+    await begin($, w, `t${t}`)
     await w.to(t + 2 * SEC)
-    w.world.status = "idle"
-    await $.session.state({ status: "idle" })
+    await end($, w, `t${t}`)
   }
   const late = w.submits.map(s => s.at - T0).filter(at => at > 20 * MIN)
   expect(late.length).toBeGreaterThan(5)
@@ -413,11 +484,9 @@ test("a second idle event does not wipe the work of the turn before it", { timeo
   const w = engine(on)
   await start($)
   await fiveQuietNudges(w)
-  w.world.status = "busy"
-  await $.session.state({ status: "busy" })
+  await begin($, w)
   await w.to(645 * SEC, 5 * SEC)
-  w.world.status = "idle"
-  await $.session.state({ status: "idle" })
+  await end($, w)
   await $.session.state({ status: "idle" })
   await w.to(667 * SEC)
   expect(w.submits.length).toBe(6)
@@ -427,8 +496,7 @@ test("a short reply whose end no event reported is not taken for work", { timeou
   const w = engine(on)
   await start($)
   await fiveQuietNudges(w)
-  w.world.status = "busy"
-  await $.session.state({ status: "busy" })
+  await begin($, w)
   // The turn ends after 2 s, but only a later check sees it, more than a minute after the start.
   await w.to(547 * SEC)
   w.world.status = "idle"
@@ -440,8 +508,7 @@ test("an agent that resumes by itself within the 20 s is not nudged", { timeoutM
   const w = engine(on)
   await start($)
   await w.to(15 * SEC)
-  w.world.status = "busy"
-  await $.session.state({ status: "busy" })
+  await begin($, w)
   await w.to(5 * MIN, 5 * SEC)
   expect(w.submits.length).toBe(0)
   expect(w.runs.length).toBe(0)
@@ -452,12 +519,10 @@ test("an agent that resumes while the board is read, works and stops again is nu
   await start($)
   await w.to(22 * SEC)
   expect(w.runs.length).toBe(1)
-  w.world.status = "busy"
-  await $.session.state({ status: "busy" })
+  await begin($, w)
   await w.to(2 * MIN)
   expect(w.submits.length).toBe(0)
-  w.world.status = "idle"
-  await $.session.state({ status: "idle" })
+  await end($, w)
   await w.to(2 * MIN + 19 * SEC)
   expect(w.submits.length).toBe(0)
   await w.to(2 * MIN + 27 * SEC)
@@ -498,7 +563,7 @@ test("no uv found: no nudge, a failed read with a backoff", { timeoutMs: 30000 }
 
 // Pure rules.
 
-const GATE: Gate = { interactive: true, killSwitch: false, veto: null, status: "idle", idleSince: 0, lastTurnMs: 0, draft: "" }
+const GATE: Gate = { interactive: true, killSwitch: false, veto: null, status: "idle", idleSince: 0, lastTurnMs: 0, draft: "", draftSince: 0 }
 const NOW = GRACE_MS
 const SNAP: Snapshot = {
   actionable: 2,
@@ -526,7 +591,8 @@ test("each gate holds the nudge back, before the board is read", () => {
   expect(reason({ status: "waiting" }, {}, SNAP)).toBe("not-idle")
   expect(reason({ idleSince: null }, {}, SNAP)).toBe("not-idle")
   expect(reason({ idleSince: 1 }, {}, SNAP)).toBe("grace")
-  expect(reason({ draft: " x " }, {}, SNAP)).toBe("draft")
+  expect(reason({ draft: " x ", draftSince: NOW - TYPING_MS + 1 }, {}, SNAP)).toBe("draft")
+  expect(reason({ draft: " x ", draftSince: NOW - TYPING_MS }, {}, SNAP)).toBe("submit")
   expect(reason({}, { retryAt: NOW + 1 })).toBe("retry-wait")
   expect(reason({}, { lastSentAt: NOW - MIN_GAP_MS + 1 })).toBe("min-gap")
   expect(reason({}, { sent: Array.from({ length: MAX_PER_HOUR }, (_, i) => NOW - i * 1000 - MIN_GAP_MS) })).toBe("hour-cap")
@@ -549,6 +615,14 @@ test("each gate holds the nudge back, before the board is read", () => {
   expect(reason({ lastTurnMs: 2 * SEC }, { unchanged: 9, lastSentAt: -8 * MIN, lastSignature: "sig-1" })).toBe("no-progress")
   const after = decide({ gate: { ...GATE, lastTurnMs: WORKED_MS }, history: { ...freshHistory(), unchanged: 9, lastSentAt: -WORKED_MS, lastSignature: "sig-1" }, now: NOW, snapshot: SNAP })
   expect(after.history).toMatchObject({ unchanged: 1, lastSignature: "sig-1" })
+})
+
+test("busy counts only while a turn of the main agent runs", () => {
+  expect(mainStatus("busy", true)).toBe("busy")
+  expect(mainStatus("busy", false)).toBe("idle")
+  expect(mainStatus("waiting", false)).toBe("waiting")
+  expect(mainStatus("idle", true)).toBe("idle")
+  expect(mainStatus(null, false)).toBe(null)
 })
 
 test("each board answer but work is no nudge, and starts the fetch floor", () => {
@@ -682,7 +756,7 @@ test("the person starts typing or a turn starts while the board is read: the rec
   await w.to(5 * MIN + 27 * SEC)
   expect(w.runs.length).toBe(2)
   // The same with a turn that started during the second read.
-  w.world.status = "busy"
+  await begin($, w)
   await w.to(6 * MIN + 5 * SEC)
   expect(w.submits.length).toBe(0)
 })

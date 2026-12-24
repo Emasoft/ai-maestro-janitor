@@ -13,6 +13,12 @@
  * after it becomes idle, before nudging it. sometimes a main agent resume the work by itself." Going busy cancels it.
  */
 export const GRACE_MS = 20_000
+/**
+ * Text in the prompt box holds the nudge back only this long after it last changed. Owner, 2026-12-24: "if an agent is idle for more than
+ * 20 seconds, it must be nudged to resume work, no matter if the user is present or not (unless the user itself wrote a message in the last
+ * 20 seconds)". Before that, a line left in the box stopped every nudge.
+ */
+export const TYPING_MS = 20_000
 /** Safety poll: session.state is not raised at load and bursts fold, so a tick looks again. */
 export const TICK_MS = 60_000
 /** Least time between two nudges: no more than the grace wait, so it never delays the nudge after a turn. */
@@ -114,21 +120,32 @@ export function freshHistory(): History {
   return { sent: [], lastSentAt: null, lastSignature: null, unchanged: 0, backoffNotified: false, errors: 0, retryAt: 0, noNudgeFetchAt: null }
 }
 
-/** Why the mod holds back until the person sends a prompt of their own. */
-export type Veto = { kind: "stop" } | { kind: "drop"; reason: string }
+/** Why the mod holds back until the person sends a prompt of their own: they pressed Stop. */
+export type Veto = { kind: "stop" }
 
 export type Gate = {
   /** From session.start: true only under the REPL, never for -p or an SDK host. */
   interactive: boolean
   killSwitch: boolean
   veto: Veto | null
+  /** What the MAIN agent does, by mainStatus: never "busy" only because a background agent runs. */
   status: Status | null
-  /** Epoch ms of the last move to idle; null while busy or unknown. */
+  /** Epoch ms of the end of the main agent's last turn; null while it runs or waits. */
   idleSince: number | null
   /** How long the last turn ran, from busy to idle; 0 when no turn was seen. */
   lastTurnMs: number
-  /** The prompt box draft: anything there means the person is typing. */
+  /** The prompt box draft, and the epoch ms at which a check first saw this text. */
   draft: string
+  draftSince: number
+}
+
+/**
+ * What the main agent does. The engine reports a session as `busy` while any background agent runs, although the main agent sits idle, and
+ * a nudge that waited for `idle` never came in a session with background agents (one session: 30 hours without a nudge, 2026-12-24).
+ * So `busy` is believed only while a turn of the main loop runs.
+ */
+export function mainStatus(session: Status | null, isMainTurnRunning: boolean): Status | null {
+  return session === "busy" && !isMainTurnRunning ? "idle" : session
 }
 
 export type SkipReason =
@@ -184,9 +201,8 @@ function minutes(ms: number): number {
   return Math.round(ms / 60_000)
 }
 
-export function vetoStatus(veto: Veto): string {
-  if (veto.kind === "stop") return `${STATUS_PREFIX}paused after Stop, resumes after your next prompt`
-  return `${STATUS_PREFIX}paused, the last nudge was refused (${veto.reason}); resumes after your next prompt`
+export function vetoStatus(_veto: Veto): string {
+  return `${STATUS_PREFIX}paused after Stop, resumes after your next prompt`
 }
 
 /**
@@ -203,7 +219,7 @@ export function decide(input: DecideInput): Decided {
   if (gate.veto !== null) return skip(h, "veto", null, vetoStatus(gate.veto))
   if (gate.status !== "idle" || gate.idleSince === null) return skip(h, "not-idle", null)
   if (now - gate.idleSince < GRACE_MS) return skip(h, "grace", gate.idleSince + GRACE_MS)
-  if (gate.draft.trim() !== "") return skip(h, "draft", null)
+  if (gate.draft.trim() !== "" && now - gate.draftSince < TYPING_MS) return skip(h, "draft", gate.draftSince + TYPING_MS)
   // A turn of real work after the last board read ends the waits that read set (a failed read, a lease held elsewhere, a drained
   // board): the cause may be gone, and one more read per worked turn is cheap. A read that finds the lease taken does not renew it.
   const workedSinceRead = workedAfter(gate, h.noNudgeFetchAt)

@@ -911,7 +911,7 @@ _KEEP_GOING_LINE_ONE_STALE_AGENT = (
 
 def _make_user_idle(state, *, ago_s: int = 3700) -> None:
     """Write the machine-global user-presence breadcrumb `ago_s` seconds in the past
-    (default well past the 600s default threshold) — makes `_user_idle_seconds` report a
+    (default well past the 20s default threshold) — makes `_user_idle_seconds` report a
     genuine idle user instead of the fail-open-to-idle "no file" default, so tests that
     also want to prove the ACTIVE-user suppression path can call `_make_user_active` and
     get a real, non-default reading."""
@@ -927,7 +927,7 @@ def _make_user_idle(state, *, ago_s: int = 3700) -> None:
 
 
 def _make_user_active(state, *, ago_s: int = 60) -> None:
-    """Write the breadcrumb `ago_s` seconds in the past (default well under the 600s
+    """Write the breadcrumb `ago_s` seconds in the past (default well under the 20s
     threshold) — a genuinely ACTIVE user, for the suppression-path tests."""
     _make_user_idle(state, ago_s=ago_s)
 
@@ -1021,14 +1021,14 @@ def test_keep_going_pane_idle_global_active_nudges(
 def test_keep_going_pane_active_global_stale_suppresses(
     env_isolation: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """This pane active 30s ago while the global file is stale -> nudge suppressed."""
+    """This pane active 5s ago while the global file is stale -> nudge suppressed."""
     monkeypatch.setenv("TMUX_PANE", "%9")
     dispatch = _import_dispatch()
     import state
 
     state.init_state()
     _make_user_idle(state, ago_s=3700)
-    _write_pane_presence(state, ago_s=30)
+    _write_pane_presence(state, ago_s=5)
     _add_pending_agent(state, "test-agent", stale=True)
     out = _capture_stdout(dispatch._phase_keep_going_nudge)
     assert "[janitor-resume]" not in out, f"expected suppression, got {out!r}"
@@ -1065,6 +1065,32 @@ def test_last_user_prompt_epoch_ignores_global_when_pane_key_resolves(
     assert epoch is not None and int(time.time()) - epoch >= 3700
 
 
+def test_keep_going_nudges_a_present_user_after_20_seconds(env_isolation: dict) -> None:
+    """Owner rule 2026-12-24: presence never mutes the nudge; only a message of the last 20 s does."""
+    dispatch = _import_dispatch()
+    import state
+
+    state.init_state()
+    _make_user_active(state, ago_s=25)
+    _add_pending_agent(state, "test-agent", stale=True)
+    out = _capture_stdout(dispatch._phase_keep_going_nudge)
+    assert out.splitlines()[0] == "[janitor-resume]", f"expected nudge, got {out!r}"
+
+
+def test_keep_going_live_agents_do_not_mute_a_board_with_work(env_isolation: dict, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A heartbeat turn means the main agent is idle: live background agents leave the board nudge on."""
+    dispatch = _import_dispatch()
+    import state
+
+    state.init_state()
+    _make_user_idle(state, ago_s=3600)
+    _add_pending_agent(state, "test-agent", stale=False)
+    monkeypatch.setattr(dispatch, "_board_workable_ids", lambda: frozenset({"ABCD1234:dev"}))
+    assert _capture_stdout(dispatch._phase_keep_going_nudge).splitlines()[0] == "[janitor-resume]"
+    # The board did not move: the same nudge is not repeated at the next fire.
+    assert "[janitor-resume]" not in _capture_stdout(dispatch._phase_keep_going_nudge)
+
+
 def test_keep_going_no_pane_key_uses_global_file(env_isolation: dict) -> None:
     """No pane env var resolves -> the machine-global presence file decides (active -> suppressed)."""
     dispatch = _import_dispatch()
@@ -1072,7 +1098,7 @@ def test_keep_going_no_pane_key_uses_global_file(env_isolation: dict) -> None:
 
     state.init_state()
     assert state.terminal_pane_key() is None
-    _make_user_active(state, ago_s=30)
+    _make_user_active(state, ago_s=5)
     _add_pending_agent(state, "test-agent", stale=True)
     out = _capture_stdout(dispatch._phase_keep_going_nudge)
     assert "[janitor-resume]" not in out, f"expected suppression, got {out!r}"
@@ -1221,7 +1247,7 @@ def _write_trdd(project: Path, uid8: str, column: str) -> None:
 
 
 def test_gate_suppresses_when_user_typed_recently(env_isolation: dict) -> None:
-    """(1) User typed 60s ago (well under the 600s threshold) → the nudge is suppressed
+    """(1) User typed seconds ago (under the 20s threshold) → the nudge is suppressed
     regardless of any pending agent's state — condition (a) alone fails the gate."""
     dispatch = _import_dispatch()
     import state
