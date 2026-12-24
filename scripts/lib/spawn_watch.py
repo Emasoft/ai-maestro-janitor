@@ -509,12 +509,16 @@ def _needles(text: Sequence[str]) -> list[bytes]:
     return [p.strip().encode() for p in sorted(set(parts), key=len, reverse=True) if len(p.strip()) >= least][:6]
 
 
-def find_inline_owner(text: Sequence[str], roots: Iterable[Path], **limits: Any) -> Optional[Culprit]:
+def find_inline_owner(
+    text: Sequence[str], roots: Iterable[Path], *, max_files: int = 20_000, max_bytes: int = 512 << 20,
+    deadline: float | None = None,
+) -> Optional[Culprit]:
     """The ONE installed plugin or mod whose source holds this command; None when none or several do.
 
-    Also None when a limit or the deadline stops the search: without the rest, "only one" is not proven.
+    Also None when a limit or the deadline (a `time.monotonic()` value) stops the search: without the
+    rest, "only one" is not proven.
     """
-    return _search_inline_owner(text, roots, **limits)[0]
+    return _search_inline_owner(text, roots, max_files=max_files, max_bytes=max_bytes, deadline=deadline)[0]
 
 
 def _search_inline_owner(
