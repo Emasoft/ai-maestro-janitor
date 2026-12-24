@@ -49,6 +49,9 @@ SESSION_RATE, SESSION_SAMPLES = 40.0, 3  # a test suite is not an anomaly
 MAX_SAMPLE_GAP_S = 45 * 60  # samples further apart (daemon off, laptop asleep) are not "in a row"
 NOTICE_WINDOW_S = 7 * 86400
 RETURN_AFTER_S = 86400
+SEARCH_BUDGET_S = 15.0  # naming inline commands, per beat, all of them together; one search takes 4 to 10 s
+CACHE_MAX = 200
+HEARTBEAT_FRESH_S = 3600
 JANITOR = "ai-maestro-janitor"
 CODE_JANITOR, CODE_PLUGIN, CODE_SESSION, CODE_OTHER = "SPAWN-001", "SPAWN-002", "SPAWN-003", "SPAWN-004"
 
@@ -84,7 +87,7 @@ class Culprit:
     name: str  # stable identity; never holds an argument
     label: str  # what a person reads
     version: str = ""
-    folder: str = ""  # the session's project folder
+    folder: str = ""  # the project folder of a session, or of a script inside one
     text: tuple[str, ...] = field(default=(), compare=False)  # inline command, in memory only
 
     @property
@@ -198,11 +201,15 @@ def _session(folder: str) -> Culprit:
     return Culprit("session", folder or "?", f"own command in {os.path.basename(folder) or '?'}", folder=folder)
 
 
-def attribute(chain: Sequence[Proc], *, own_pid: int = 0, cwd: Callable[[int], str] = lambda _pid: "") -> Optional[Culprit]:
+def attribute(
+    chain: Sequence[Proc], *, own_pid: int = 0, cwd: Callable[[int], str] = lambda _pid: "",
+    project_of: Callable[[str], str] = lambda _path: "",
+) -> Optional[Culprit]:
     """Who caused `chain[0]` to start. `chain` runs from that process up to its last known ancestor.
 
     The culprit is the outermost known program below the nearest Claude session, Herdr, the daemon or
-    launchd. None when it cannot be told: a guess would accuse somebody.
+    launchd. None when it cannot be told: a guess would accuse somebody. A script inside a project (as
+    `project_of` tells it) stays a script, and carries that folder.
     """
     members: list[Proc] = []
     boundary: Optional[Proc] = None
@@ -232,7 +239,12 @@ def attribute(chain: Sequence[Proc], *, own_pid: int = 0, cwd: Callable[[int], s
         if broken or unnamed is not None:
             continue
         if script:
-            unnamed = Culprit("script", script, f"script {os.path.basename(script)}")
+            path = script if os.path.isabs(script) else os.path.join(cwd(proc.pid), script)
+            # An unknown folder leaves the path relative, which would resolve against the watcher's own folder.
+            project = project_of(path) if os.path.isabs(path) else ""
+            # In a project the full path is the identity: the same relative path in two projects is two scripts.
+            name = os.path.normpath(path) if project else script
+            unnamed = Culprit("script", name, f"script {os.path.basename(script)}", folder=project)
             break  # the outermost script is the culprit, whatever it calls
         if text:
             unnamed = _inline(proc.argv, text)  # keep looking: it may run a plugin's script
@@ -432,23 +444,29 @@ class Tally:
 
 def tally(sample: Sample, cwd: Callable[[int], str]) -> dict[str, Tally]:
     folders: dict[int, str] = {}
+    projects: dict[str, str] = {}
 
     def folder(pid: int) -> str:
         if pid not in folders:
             folders[pid] = cwd(pid)
         return folders[pid]
 
+    def project_of(script: str) -> str:
+        """The project a script lies in; `.git` too, since the home folder and a parent of projects hold `.janitor`."""
+        where = os.path.dirname(script)
+        if where not in projects:
+            root = fleet_scan.find_janitor_root(where) or ""
+            projects[where] = root if root and os.path.exists(os.path.join(root, ".git")) else ""
+        return projects[where]
+
     out: dict[str, Tally] = {}
     for proc in sample.started:
-        culprit = attribute(chain_of(sample.table, proc), own_pid=os.getpid(), cwd=folder)
+        culprit = attribute(chain_of(sample.table, proc), own_pid=os.getpid(), cwd=folder, project_of=project_of)
         if culprit is None:
             continue
         entry = out.setdefault(culprit.key, Tally(culprit))
         entry.add(Tally(culprit, 1, collections.Counter([culprit.version]), collections.Counter([shape(proc.argv)])))
     return out
-
-
-# ---------------------------------------------------------------- installed plugins
 
 
 def _plugins_dir() -> Path:
@@ -491,16 +509,22 @@ def _needles(text: Sequence[str]) -> list[bytes]:
     return [p.strip().encode() for p in sorted(set(parts), key=len, reverse=True) if len(p.strip()) >= least][:6]
 
 
-def find_inline_owner(
-    text: Sequence[str], roots: Iterable[Path], *, max_files: int = 20_000, max_bytes: int = 512 << 20
-) -> Optional[Culprit]:
+def find_inline_owner(text: Sequence[str], roots: Iterable[Path], **limits: Any) -> Optional[Culprit]:
     """The ONE installed plugin or mod whose source holds this command; None when none or several do.
 
-    Also None when a limit stops the search: without the rest, "only one" is not proven.
+    Also None when a limit or the deadline stops the search: without the rest, "only one" is not proven.
     """
+    return _search_inline_owner(text, roots, **limits)[0]
+
+
+def _search_inline_owner(
+    text: Sequence[str], roots: Iterable[Path], *, max_files: int = 20_000, max_bytes: int = 512 << 20,
+    deadline: Optional[float] = None,
+) -> tuple[Optional[Culprit], bool]:
+    """(owner, searched to the end). `deadline` is a `time.monotonic()` value, looked at before each file."""
     needles = _needles(text)
     if not needles:
-        return None
+        return None, True
     owners: list[set[str]] = [set() for _ in needles]
     files = size = 0
     for root in roots:
@@ -510,6 +534,8 @@ def find_inline_owner(
                 # Of the JSON files only manifests hold commands; the data files are most of the bytes.
                 if not name.endswith((*_SCRIPT_EXT, "hooks.json", "plugin.json", "mcp.json")):
                     continue
+                if deadline is not None and time.monotonic() >= deadline:
+                    return None, False
                 try:
                     path = os.path.join(folder, name)
                     length = os.path.getsize(path)
@@ -517,7 +543,7 @@ def find_inline_owner(
                         continue
                     files, size = files + 1, size + length
                     if files > max_files or size > max_bytes:
-                        return None
+                        return None, False
                     with open(path, "rb") as handle:
                         data = handle.read()
                 except OSError:
@@ -528,8 +554,8 @@ def find_inline_owner(
     for owner in owners:  # the longest piece first
         found = {c.key: c for c in (_plugin_or_mod(f"{root}/") for root in owner) if c}
         if len(found) == 1:
-            return next(iter(found.values()))
-    return None
+            return next(iter(found.values())), True
+    return None, True
 
 
 def _slug(source_field: object) -> str:
@@ -572,6 +598,15 @@ def repo_of(culprit: Culprit) -> str:
 # ---------------------------------------------------------------- telling the culprit
 
 
+def _heartbeat_is_live(folder: str) -> bool:
+    """A janitor heartbeat fired in this project lately, so a session there will show a new finding."""
+    try:
+        beat = os.path.getmtime(os.path.join(folder, ".janitor", "logs", "heartbeat-fires.log"))
+    except OSError:
+        return False
+    return time.time() - beat <= HEARTBEAT_FRESH_S
+
+
 def tell(culprit: Culprit, message: str, *, again: str = "") -> str:
     """Send one notice to whoever can act on it. Returns what was done, for the daemon log."""
     if culprit.name == JANITOR:
@@ -585,6 +620,13 @@ def tell(culprit: Culprit, message: str, *, again: str = "") -> str:
             findings_ledger.record(sev="MEDIUM", code=CODE_SESSION, src="spawn-watch", msg=message, project_dir=root)
             return "project finding"
         code = CODE_SESSION  # no janitor in that folder: nobody would read a finding written there
+    if culprit.kind == "script" and culprit.folder:
+        # A script inside a project is that project to fix: a finding there, which its next heartbeat shows.
+        findings_ledger.record(sev="HIGH", code=CODE_OTHER, src="spawn-watch", msg=message, project_dir=culprit.folder)
+        if _heartbeat_is_live(culprit.folder):
+            return "project finding"
+        pushed = notify.push(sev="HIGH", code=CODE_OTHER, project=os.path.basename(culprit.folder), summary=message)
+        return f"project finding, push {pushed}"
     slug = repo_of(culprit)
     if slug:
         # file_finding refuses another owner's repository, a repeat and a mention.
@@ -639,17 +681,50 @@ def judge(
     return {"samples": samples, "notices": notices}
 
 
-def name_inline(tallies: dict[str, Tally], seconds: float) -> dict[str, Tally]:
-    """Give an unnamed inline command over the limit its plugin's name, when exactly one plugin holds it."""
+def _remember(store: dict[str, Any], digest: str, value: Any) -> None:
+    store.pop(digest, None)  # newest last, so the oldest is dropped first
+    store[digest] = value
+    while len(store) > CACHE_MAX:
+        del store[next(iter(store))]
+
+
+def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[str, Any]] = None) -> dict[str, Tally]:
+    """Give an unnamed inline command over the limit its plugin's name, when exactly one plugin holds it.
+
+    `cache` is kept between beats: `owners` holds the answer of each finished search by command digest, `tried`
+    the time of each cut one. All searches of a beat share one time budget. Commands never tried go first, then
+    those tried longest ago, so a slow command cannot starve the others.
+    """
+    cache = {} if cache is None else cache
     out = {k: t for k, t in tallies.items() if t.culprit.kind != "inline"}
+    inline = [(k, t) for k, t in tallies.items() if t.culprit.kind == "inline"]
+    inline.sort(key=lambda item: cache.get("tried", {}).get(item[1].culprit.name, 0.0))
+    deadline = time.monotonic() + SEARCH_BUDGET_S
     roots: Optional[list[Path]] = None
-    for key, entry in tallies.items():
-        if entry.culprit.kind != "inline":
-            continue
+    searched = False
+    for key, entry in inline:
         owner = None
         if entry.count / seconds >= STORM_RATE:
-            roots = installed_roots() if roots is None else roots
-            owner = find_inline_owner(entry.culprit.text, roots)
+            if roots is None:
+                roots = installed_roots()
+                listed = hashlib.sha256("\n".join(sorted(map(str, roots))).encode("utf-8", "replace")).hexdigest()
+                if cache.get("roots") != listed:  # a plugin came, went or changed version
+                    cache.clear()
+                    cache.update(roots=listed, owners={}, tried={})
+            digest, owners, tried = entry.culprit.name, cache["owners"], cache["tried"]
+            if digest in owners:
+                hit = owners[digest]
+                owner = Culprit(hit[3], hit[0], hit[1], version=hit[2]) if hit else None
+            elif time.monotonic() < deadline:
+                owner, finished = _search_inline_owner(entry.culprit.text, roots, deadline=deadline)
+                if finished:
+                    tried.pop(digest, None)
+                    _remember(owners, digest, [owner.name, owner.label, owner.version, owner.kind] if owner else None)
+                elif not searched or time.monotonic() < deadline:
+                    # Cut with the whole budget, or by its own limit: it goes to the back. One that only got
+                    # what another left keeps its place, so that it gets a whole budget next.
+                    _remember(tried, digest, time.time())
+                searched = True
         if owner is None:
             out[key] = entry
             continue
@@ -666,16 +741,19 @@ def run_once(stop: Callable[[], bool] = lambda: False) -> None:
     sample = take_sample(src, SAMPLE_S, stop) if src else None
     if src is None or sample is None:
         return
-    tallies = name_inline(tally(sample, src.cwd), sample.seconds)
     path = gs.global_state_dir() / STATE_NAME
+    saved = _read_json(path)
+    cache = saved.get("inline_owners")
+    cache = cache if isinstance(cache, dict) else {}
+    tallies = name_inline(tally(sample, src.cwd), sample.seconds, cache)
 
     def log(line: str) -> None:
         state.log_line("daemon", f"spawn-watch: {line}")
 
     total = len(sample.started) + sample.unread
     log(f"{total / sample.seconds:.0f} starts/s, {sample.unread} unread, {sample.cpu_s / sample.seconds:.0%} of a core")
-    saved = judge(_read_json(path), tallies, sample, time.time(), tell, log)
-    state.atomic_write(path, json.dumps(saved))
+    saved = judge(saved, tallies, sample, time.time(), tell, log)
+    state.atomic_write(path, json.dumps({**saved, "inline_owners": cache}))
 
 
 def main() -> int:

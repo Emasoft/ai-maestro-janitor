@@ -103,7 +103,11 @@ _HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "FLEET-AWAITING-DISMISS", 
 # deduped by its id (the legacy one-record slot is re-armed only once a later record is healthy). Two such rows far apart
 # are two separate items, not one lasting condition, so the two-fires-an-hour-apart rule does not apply to them: only
 # REPEAT_COUNT distinct fires make a recurrence.
-_ONE_ROW_PER_ITEM_CODES = frozenset({"MEMPASS-STALE-CLAIM", "MEMPASS-ORPHANED"})
+# Each row of a SPAWN-002/3/4 code is about one culprit: two rows far apart are two storms, not one lasting condition.
+_ONE_ROW_PER_ITEM_CODES = frozenset({"MEMPASS-STALE-CLAIM", "MEMPASS-ORPHANED", "SPAWN-002", "SPAWN-003", "SPAWN-004"})
+
+# WHY: the watch saw this storm in two samples in a row and writes one row per version in 7 days: one row opens the card.
+_FIRST_ROW_CODES = frozenset({"SPAWN-001"})
 
 _SEV_TO_TICKET = {
     "CRITICAL": "critical",
@@ -215,7 +219,7 @@ def _candidates() -> list[Candidate]:
         # the row count (card text only). Actionable repeats still card: they have distinct ts (janitor#370).
         distinct_fires = len({int(e["ts"]) for e in counted})
         lasting = code not in _ONE_ROW_PER_ITEM_CODES and distinct_fires >= 2 and last - first >= REPEAT_SPAN_S
-        if not is_open and not (distinct_fires >= REPEAT_COUNT or lasting):
+        if not is_open and not (code in _FIRST_ROW_CODES or distinct_fires >= REPEAT_COUNT or lasting):
             continue
         # WHY: the src table is coarse (one src, e.g. "daemon", covers findings with different remedies), so the
         # emitting detector can mark one entry human-only (actor="human", janitor#234). Such a group is the owner's

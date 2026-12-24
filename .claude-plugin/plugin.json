@@ -795,7 +795,7 @@
     },
     "spawn_watch_enabled": {
       "title": "Process Storm Watch Enabled",
-      "description": "When true (default), the global daemon counts process starts for 20 seconds every 15 minutes and tells whoever causes a storm. A plugin whose repository you own gets one GitHub issue. A session's own command, or a script inside a project, gets a finding in that project, shown at its next heartbeat. The janitor itself gets a finding only. Any other culprit, an unnamed command included, gets a finding and one notification. It never ends a process, and it never shows argument values.",
+      "description": "When true (default), the global daemon counts process starts for 20 seconds every 15 minutes and tells whoever causes a storm. A plugin whose repository you own gets one GitHub issue. A session's own command gets a finding in that project, shown at its next heartbeat. A script inside a project gets a finding there too, and also a notification when no heartbeat ran there in the last hour. The janitor itself gets a finding only. Any other culprit, an unnamed command included, gets a finding and one notification. It never ends a process, and it never shows argument values.",
       "type": "boolean",
       "default": true,
       "sensitive": false
