@@ -4,7 +4,7 @@ title: Watch for process storms and tell the culprit
 column: dev
 status: tasked
 created: 2026-12-24T14:14:09+0100
-updated: 2026-12-24T21:31:20+0100
+updated: 2026-12-24T21:36:09+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -46,3 +46,4 @@ WHAT TO BUILD: a daemon chore `spawn-watch`.
 - A script inside a project (a folder with .janitor and .git) keeps the script limits of point 3, but its finding goes to that project; a push is sent only when there was no heartbeat for an hour. In ledger-to-card, the first storm of the janitor itself opens a repair ticket at the detector's next run; for the other kinds, three storms in a week open one card with their count and the latest five. Before the release: a bug scan of the new files, one live run in the daemon, and a check that the janitor's finding lands in the janitor project wherever the daemon was started.
 - Point 4 said that the next heartbeat shows a project its finding. No heartbeat code did that; dispatch.py gets a phase for it.
 - Open, in this order: (1) dispatch.py shows only entries newer than the last one shown, so the second of two reports in the same second is lost; compare with the entry itself, not only its time. (2) When no worker writes here, rewrite the unpushed commits from 1a0839323 on, because the first versions of the test hold a made-up value that the secret scan blocks; the design commits between them get new hashes, so correct the hash named above. (3) Scan the whole range again.
+- Before the rewrite the autocommit plugin must be paused or opted out in this worktree, because it commits here by itself.
