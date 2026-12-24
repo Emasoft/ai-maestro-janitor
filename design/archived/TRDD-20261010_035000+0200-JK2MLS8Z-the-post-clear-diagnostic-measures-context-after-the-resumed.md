@@ -1,10 +1,10 @@
 ---
 trdd-id: JK2MLS8Z
 title: The post-clear diagnostic measures context after the resumed session has read files and two handoff links do not resolve
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-10-10T03:50:00+0200
-updated: 2026-10-17T11:44:06+0200
+updated: 2026-12-24T23:14:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -16,6 +16,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-10T03:50:00+0200
 implementation-commits: [cc01a57a, ddb6e6f1, 14bed610]
+superseded-by: [5AFVXQKS]
 ---
 
 # The post-clear diagnostic measures context after the resumed session has read files and two handoff links do not resolve
@@ -28,6 +29,8 @@ Goal: investigate, verify and fix the root cause. Found on 2026-10-10 by the boa
 
 - 2026-10-10T03:50:00+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-10-10 03:51 SCOPE NARROWED (one atomic task per card): this card keeps only the timing of the context measurement; the two unresolved handoff links moved to TRDD-AFW0CA65. The date 'about 23:30 on 2026-10-09' for the first of the three failures is taken from the drain card's text, not re-read.
+- 2026-12-24, main agent: superseded by TRDD-5AFVXQKS. What was still open here is an observation of the janitor's own clear, compaction or handoff. That code was deleted on the owner's order of 2026-11-27 in a5bca9843, in v3.13.4 (checked: the files are gone), so it can no longer be seen. Closed as replaced, not as proven.
+- 2026-12-24T23:14:59+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. its code was removed by TRDD-5AFVXQKS.
 
 ## Corrections
 

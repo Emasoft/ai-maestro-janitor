@@ -1,14 +1,15 @@
 ---
 trdd-id: C7M4RXQ2
 title: Chain-clear birthing a startup-source process injects nothing — post-clear handoff and resume flag gated on source=clear only
-column: testing
+column: superseded
 created: 2026-09-27T00:53:12+0200
-updated: 2026-10-18T03:49:35+0200
+updated: 2026-12-24T23:14:31+0100
 current-owner: ai-maestro-plugin-orchestrator
 task-type: bugfix
 relevant-rules: [S2.1]
-status: tasked
+status: archived
 implementation-commits: [14431416, b123a392]
+superseded-by: [5AFVXQKS]
 ---
 
 # Chain-clear births a `source=startup` process — nothing injected, resume never armed
@@ -146,3 +147,5 @@ BANNER FOR THE NEXT SESSION: the adversarial-review loop on this card is CLOSED 
 ## Approval log
 
 2026-10-10 03:48 STAY NOTE RE-CHECKED against rotated logs (board drain; reports/board/20261010_034608+0200-stay-notes-rotated-logs.md; worker-read unless marked). NOTE WRONG: no 'fired' line exists in any clear-trigger.log (0 in this repo, counted by the main session); a successful chain logs 'chain: OK - chain complete' (53 in this repo). Redone with that string over 25 projects: no 'source=startup' line within 300 s after a chain OK of the same project. STILL UNSEEN.
+- 2026-12-24, main agent: superseded by TRDD-5AFVXQKS. What was still open here is an observation of the janitor's own clear, compaction or handoff. That code was deleted on the owner's order of 2026-11-27 in a5bca9843, in v3.13.4 (checked: the files are gone), so it can no longer be seen. Closed as replaced, not as proven.
+- 2026-12-24T23:14:31+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. its code was removed by TRDD-5AFVXQKS.

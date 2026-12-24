@@ -1,10 +1,10 @@
 ---
 trdd-id: LXUZYFD9
 title: Summarizer holds every pane on a sibling's live transcript
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-10-03T03:42:01+0200
-updated: 2026-10-18T04:35:50+0200
+updated: 2026-12-24T23:14:43+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -21,6 +21,7 @@ parent-trdd: K9AHY1ZB
 blocker-probe: trddgrep --porcelain show K9AHY1ZB | cut -f3   # probe is VESTIGIAL: this card is NOT blocked (no blocked-by, column testing); parent-trdd K9AHY1ZB is LINEAGE, not a blocker claim — re-verify the actual chain before treating a release as go-ahead
 blocker-holds-if: not-match:^(complete|completed|cancelled|superseded|published|live|failed|live_auditing)$
 implementation-commits: [d6bd166f, 537e5079, 252a8e8c]
+superseded-by: [5AFVXQKS]
 ---
 
 # Summarizer holds every pane on a sibling's live transcript
@@ -36,6 +37,8 @@ Parent plan: TRDD-K9AHY1ZB
 - 2026-10-03T10:02:09+0200 — column → testing. code ready; field check after release: the post-clear summary names the cleared session, not a sibling's
 2026-10-09 STAYS in testing (board drain, wave 3): code released in v3.8.11 and tests/test_previous_transcript_live_sessions.py passes (9), but the field case, a clear in one session while a sibling session of the same project is live, has not occurred in the logs. review-after 2026-10-17 stands. Assessment: reports/board/20261009_231333+0200-wave3-batchB.md.
 2026-10-18 re-judged (review-after 2026-10-17 had passed): still waiting on its field event, a janitor clear while a same-project sibling session is live. Code is in v3.8.11 and its tests pass (worker B, 2026-10-18); clear-trigger.log shows clears on 10-17 and 10-18 but nothing shows a live sibling at any of them. review-after moved to 2026-11-18.
+- 2026-12-24, main agent: superseded by TRDD-5AFVXQKS. What was still open here is an observation of the janitor's own clear, compaction or handoff. That code was deleted on the owner's order of 2026-11-27 in a5bca9843, in v3.13.4 (checked: the files are gone), so it can no longer be seen. Closed as replaced, not as proven.
+- 2026-12-24T23:14:43+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. its code was removed by TRDD-5AFVXQKS.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-10-03
 
