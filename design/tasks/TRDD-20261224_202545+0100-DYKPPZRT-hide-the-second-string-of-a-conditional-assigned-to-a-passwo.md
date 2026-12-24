@@ -4,7 +4,7 @@ title: Hide the second string of a conditional assigned to a password
 column: todo
 status: tasked
 created: 2026-12-24T20:25:45+0100
-updated: 2026-12-24T20:47:56+0100
+updated: 2026-12-24T22:27:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -35,3 +35,4 @@ Done when: both lines are hidden, and a conditional on result words such as pass
 ## Answer of the library
 
 - 2026-12-24, issue 26: v0.4.0 and the current code both leave the second string visible, and also the default behind || and ?? (password = env.PW || a string). It is listed in KNOWN-MISSES for 0.5.0 and planned for 0.6.0. This card covers all three forms.
+- 2026-12-24, later: the rule built for 0.6.0 hides the string behind || and ?? and in a conditional only when it has a digit, and letters of both cases or 16 characters. Strings without a digit stay visible, so this card is not closed by 0.6.0 as built. Reason given: of 160 such strings in real source files 3 had a digit, and many others were plain words. Whether all strings there must be hidden is the owner's decision.
