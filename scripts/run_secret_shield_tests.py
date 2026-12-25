@@ -95,14 +95,17 @@ _TIMING_NAME_RE = re.compile(
 # The second run must end this long after the first one started: publish.py kills this script at _MOD_TESTS_TIMEOUT_SEC (360 s),
 # and this script's own failure line must win that race. No time left means no second run, so the run stays failed.
 _TIMING_DEADLINE_SEC = 345
-# Lets plain bun run a pure test file of the mod: the kit takes test(name, { timeoutMs }, fn), bun takes test(name, fn, timeoutMs).
+# Lets plain bun run a pure test file of the mod: the kit takes test(name, { timeoutMs }, fn), bun takes test(name, fn, milliseconds).
 _BUN_KIT_PACKAGE = '{"name": "claude-code", "type": "module", "exports": {"./testing": "./testing.ts"}}\n'
 _BUN_KIT = """import { describe, expect, test as bunTest } from "bun:test"
 type Body = () => void
 export const test = (name: string, a: { timeoutMs?: number } | Body, b?: Body): void =>
-  typeof a === "function" ? bunTest(name, a) : bunTest(name, b as Body, a.timeoutMs)
+  bunTest(name, typeof a === "function" ? a : (b as Body), WALL_LIMIT_MS)
 export { describe, expect }
 """
+# WHY a test's own timeoutMs is not used in the second run: it is a wall-clock limit, so it charges the test for the time a busy
+# host keeps it waiting, the one thing this run must not count. A hung test still fails: the whole run is killed at _TIMING_DEADLINE_SEC.
+_BUN_KIT += f"const WALL_LIMIT_MS = {_TIMING_DEADLINE_SEC * 1000}\n"
 
 
 def _fail(message: str, output: str = "") -> int:

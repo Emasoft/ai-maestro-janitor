@@ -8,6 +8,7 @@
   "exclude": [
     "**/__pycache__",
     "**/.venv",
+    "scripts/memgrep/target",
     "INPUT_DEV",
     "**/INPUT_DEV",
     "design",

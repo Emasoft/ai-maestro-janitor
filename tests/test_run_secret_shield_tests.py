@@ -214,21 +214,30 @@ test('an injected scan takes under 12 times as long', { timeoutMs: 120000 }, () 
   expect(measureLinear(scan, (size) => 'x'.repeat(size), 65536, 524288).verdict).toBe('linear')
 })
 """
+# A test that spends no CPU but is kept waiting past its own timeoutMs, as a busy host does to a fast scan.
+_KEPT_WAITING_TEST = """
+import { minMs } from './load/timing'
+test('a scan kept waiting by the host runs in under 100 ms', { timeoutMs: 200 }, () => {
+  const wait = (): number => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300).length
+  expect(minMs(wait, 2).ms).toBeLessThan(100)
+})
+"""
 
 
 @pytest.mark.skipif(shutil.which("bun") is None, reason="bun is not installed here: it is the runtime of the second run")
 @pytest.mark.real_subprocess("bun")
 def test_the_second_run_passes_a_linear_scan_and_refuses_a_quadratic_one(tmp_path: Path, capfd: pytest.CaptureFixture[str]) -> None:
-    """Under bun the real card growth test passes, a quadratic scan with the same check fails, and a test that did not run is refused (TRDD-Z41A13XV)."""
+    """Under bun the real card growth test passes, a quadratic scan with the same check fails, a fast scan kept waiting past its own timeout passes, and a test that did not run is refused (TRDD-Z41A13XV)."""
     mod = _copy_mod(tmp_path / "secret-shield")
     cards = f"{_SHIELD_TESTS}/cards.test.ts"
     with (mod / "tests" / "cards.test.ts").open("a", encoding="utf-8") as handle:
-        handle.write(_QUADRATIC_TEST)
+        handle.write(_QUADRATIC_TEST + _KEPT_WAITING_TEST)
 
     def second_run(*names: str) -> bool:
         return shield_runner._pass_under_bun("secret-shield", mod, cards, list(names), time.monotonic() + 240)
 
     assert second_run(_CARDS_GROWTH)
+    assert second_run("a scan kept waiting by the host runs in under 100 ms")
     assert not second_run("an injected scan takes under 12 times as long")
     assert "1 of 1 tests ran" in capfd.readouterr().err
     assert not second_run(_CARDS_GROWTH, "a test that is not in the file takes under 1 ms")
