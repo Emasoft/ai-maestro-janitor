@@ -8,6 +8,7 @@ copies, to prove each test can fail).
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import stat
@@ -39,11 +40,9 @@ def env(tmp_path: Path) -> dict[str, object]:
     gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
     gh_out = tmp_path / "gh-out.json"
     gh_out.write_text("[]")
-    e = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("CLAUDE_", "JANITOR_", "FAKE_GH_")) and k not in ("PYTHONPATH",)
-    }
+    # Only what a child process needs: pytest prints this dict when a test fails, so a copy of the
+    # whole environment would write the API keys of the machine into the log.
+    e = {k: v for k, v in os.environ.items() if k in ("TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT")}
     e.update(
         PATH=str(bindir) + os.pathsep + os.environ.get("PATH", ""),
         HOME=str(tmp_path / "home"),
@@ -69,7 +68,7 @@ def _run(env: dict[str, object], *args: str, sid: str | None = "sess-A") -> dict
     if sid is not None:
         argv += ["--session-id", sid]
     argv += list(args) or ["--project-root", str(env["project"])]
-    proc = subprocess.run(argv, env=env["env"], capture_output=True, text=True, timeout=60)  # type: ignore[arg-type]
+    proc = subprocess.run(argv, env=env["env"], capture_output=True, text=True, timeout=60)  # type: ignore[call-overload]
     assert proc.returncode == 0, proc.stderr
     lines = proc.stdout.splitlines()
     assert len(lines) == 1, proc.stdout
@@ -215,3 +214,77 @@ def test_error_path_prints_one_json_line(env: dict[str, object], tmp_path: Path)
     assert set(out) == {"error"}
     out = _run(env, "--project-root", str(tmp_path / "missing"))
     assert set(out) == {"error"}
+
+def _hermetic_git(env: dict[str, object]) -> None:
+    """No inherited GIT_* (a hook sets GIT_DIR) and no repository found above tmp_path."""
+    e = env["env"]
+    project = env["project"]
+    assert isinstance(e, dict) and isinstance(project, Path)
+    for key in [k for k in e if k.startswith("GIT_")]:
+        del e[key]
+    e.update(GIT_CEILING_DIRECTORIES=str(project.parent), GIT_CONFIG_NOSYSTEM="1")
+
+
+def _repo(env: dict[str, object]) -> Path:
+    """The fake project as a clean repository with one commit."""
+    _hermetic_git(env)
+    project, e = env["project"], env["env"]
+    assert isinstance(project, Path) and isinstance(e, dict)
+    (project / ".gitignore").write_text(".janitor/\n")
+    (project / "tracked.txt").write_text("a\n")
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    for args in (["init", "-q"], ["add", ".gitignore", "tracked.txt"], ["commit", "-q", "-m", "baseline"]):
+        subprocess.run(["git", *identity, *args], cwd=str(project), env=e, capture_output=True, check=True, timeout=30)
+    return project
+
+
+def test_uncommitted_counts_git_status_entries(env: dict[str, object]) -> None:
+    p = _repo(env)
+    assert _run(env)["uncommitted"] == 0
+    (p / "tracked.txt").write_text("changed\n")
+    for n in range(3):
+        (p / f"new-{n}.txt").write_text("x\n")
+    assert _run(env)["uncommitted"] == 4
+
+
+def test_uncommitted_does_not_change_the_signature(env: dict[str, object]) -> None:
+    p = _repo(env)
+    clean = _run(env)
+    (p / "new.txt").write_text("x\n")
+    dirty = _run(env)
+    assert (clean["uncommitted"], dirty["uncommitted"]) == (0, 1)
+    assert dirty["signature"] == clean["signature"]
+
+
+def test_uncommitted_is_null_outside_a_repository(env: dict[str, object]) -> None:
+    _hermetic_git(env)
+    out = _run(env)
+    assert "error" not in out, out
+    assert out["uncommitted"] is None
+
+
+def test_uncommitted_is_null_without_git(env: dict[str, object]) -> None:
+    gh_log = env["gh_log"]
+    assert isinstance(gh_log, Path)
+    env["env"]["PATH"] = str(gh_log.parent / "bin")  # type: ignore[index]
+    out = _run(env)
+    assert "error" not in out, out
+    assert out["uncommitted"] is None
+
+
+def test_uncommitted_is_null_when_git_status_times_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The 5 s limit is read from the call itself: a wall-clock bound would depend on machine load."""
+    monkeypatch.syspath_prepend(str(_SCRIPT.parent / "lib"))
+    spec = importlib.util.spec_from_file_location("nudge_snapshot_under_test", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    seen: list[tuple[list[str], object]] = []
+
+    def time_out(cmd: list[str], **kwargs: object) -> None:
+        seen.append((cmd, kwargs.get("timeout")))
+        raise subprocess.TimeoutExpired(cmd, 5)
+
+    monkeypatch.setattr(subprocess, "run", time_out)
+    assert module._uncommitted(tmp_path) is None
+    assert seen == [(["git", "status", "--porcelain"], 5)]

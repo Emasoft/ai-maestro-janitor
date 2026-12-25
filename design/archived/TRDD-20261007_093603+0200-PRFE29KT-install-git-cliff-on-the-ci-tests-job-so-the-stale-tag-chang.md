@@ -1,10 +1,10 @@
 ---
 trdd-id: PRFE29KT
 title: Install git-cliff on the CI Tests job so the stale-tag changelog tests run there
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-07T09:36:03+0200
-updated: 2026-10-18T03:49:26+0200
+updated: 2026-12-24T23:57:01+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -26,6 +26,8 @@ implementation-commits: [c08fb8ea]
 
 - 2026-10-07T09:36:03+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-10T22:30:49+0200 — column → testing by main-agent@ai-maestro-janitor. built; proof is the next CI run
+- 2026-12-24, main agent, checked by me in the CI log of run 51261456376 (main, 2026-12-23): git-cliff 2.14.2 is installed in the Tests job, 18,947 tests passed, and the skip list, which names every skip reason, holds no 'git-cliff not installed'. The log does not name passed tests, so this shows that they were not skipped.
+- 2026-12-24T23:57:01+0100 — COMPLETE by main-agent@ai-maestro-janitor. field check seen.
 
 ## Findings
 
@@ -35,4 +37,4 @@ implementation-commits: [c08fb8ea]
 ## Acceptance
 
 - [x] The Tests job installs git-cliff at a pinned version.
-- [ ] FIELD, next release: the CI Tests log shows the two stale-tag changelog tests ran (not in the skip summary).
+- [x] FIELD, next release: the CI Tests log shows the two stale-tag changelog tests ran (not in the skip summary).

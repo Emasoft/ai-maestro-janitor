@@ -1,9 +1,9 @@
 ---
 trdd-id: D7RLXAN1
 title: Jev keeps every owner and assistant message since the last compaction verbatim and never scores it
-column: testing
+column: superseded
 created: 2026-09-24T13:53:03+0200
-updated: 2026-12-04T20:47:44+0100
+updated: 2026-12-24T23:14:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: emanuelesabetta
 task-type: feature
@@ -16,8 +16,9 @@ approval-judge: emanuelesabetta
 approval-datetime: 2026-09-24T13:53:03+0200
 parent-trdd: null
 implementation-commits: [c7779d84, 0ee31a20, 170b6dce, 63af9ce6, a01812f2, 7545406f]
-status: tasked
+status: archived
 release-via: publish
+superseded-by: [5AFVXQKS]
 ---
 
 # Jev keeps every owner and assistant message since the last compaction verbatim and never scores it
@@ -104,6 +105,8 @@ TRDD-IYNS7H83 -- the shared heartbeat-reply predicate (transcript_roles.is_heart
 - 2026-09-24T18:13:52+0200 — column → testing by emanuelesabetta. implementation landed in c7779d84; moving to testing for acceptance/verification follow-through
 - 2026-10-07T04:31:24+0200 — column → todo by main-agent@ai-maestro-janitor. live acceptance failed twice; needs a redesign
 - 2026-10-10T10:52:56+0200 — column → testing. last open code item built in a01812f2; criterion decided; waits for a clear of a session with a compact boundary
+- 2026-12-24, main agent: superseded by TRDD-5AFVXQKS. What was still open here is an observation of the janitor's own clear, compaction or handoff. That code was deleted on the owner's order of 2026-11-27 in a5bca9843, in v3.13.4 (checked: the files are gone), so it can no longer be seen. Closed as replaced, not as proven.
+- 2026-12-24T23:14:14+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. its code was removed by TRDD-5AFVXQKS.
 
 
 

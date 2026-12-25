@@ -1,10 +1,10 @@
 ---
 trdd-id: 7X9WXDK9
 title: Task list carried into the new session after a janitor clear
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-10-03T03:41:49+0200
-updated: 2026-10-18T03:49:37+0200
+updated: 2026-12-24T23:14:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -20,6 +20,7 @@ project-id: ai-maestro-janitor
 parent-trdd: K9AHY1ZB
 derived: true
 implementation-commits: [3bf497de]
+superseded-by: [5AFVXQKS]
 ---
 
 # Task list carried into the new session after a janitor clear
@@ -41,6 +42,8 @@ Parent plan: TRDD-K9AHY1ZB
 - 2026-10-03T10:44:40+0200 — column → testing. code ready; field check after release: after a janitor clear the new session's TaskList shows the open tasks
 - 2026-10-03 C3 revision: new dir counts as having tasks only if it holds a json file; highwatermark raised never lowered. NOTE: the no-sidecar, env-set, no-json and no-overwrite tests passed trivially before the change; they are not regression proof.
 2026-10-09 STAYS in testing (board drain, wave 3), one of two field checks now observed. (a) OBSERVED by the main session in session 8a11fda7, cleared at 09:40 on 2026-10-09: jev-post-clear-hook.log reads 'carried 2 task file(s)', and the first task reminder of the new session listed tasks 1 and 2 with their subjects and states. (b) NOT established: that the carried files still exist after the new session creates its first task; the session's task directory holds no json now, with all its tasks completed. Assessment: reports/board/20261009_232221+0200-wave3-batchD.md.
+- 2026-12-24, main agent: superseded by TRDD-5AFVXQKS. What was still open here is an observation of the janitor's own clear, compaction or handoff. That code was deleted on the owner's order of 2026-11-27 in a5bca9843, in v3.13.4 (checked: the files are gone), so it can no longer be seen. Closed as replaced, not as proven.
+- 2026-12-24T23:14:37+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. its code was removed by TRDD-5AFVXQKS.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-10-03
 

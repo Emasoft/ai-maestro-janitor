@@ -419,6 +419,50 @@ test("a nudge that a hook refused is tried again after 5 min, with or without th
   expect(w.submits.length).toBe(2)
 })
 
+test("a refused first nudge of a session: a worked turn ends the wait, the next nudge comes 20 s after it", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
+  await start($)
+  await w.to(30 * SEC)
+  expect(w.submits.length).toBe(1)
+  w.world.drop = null
+  await begin($, w)
+  await w.to(2 * MIN, 5 * SEC)
+  await end($, w)
+  await w.to(2 * MIN + 19 * SEC)
+  expect(w.submits.length).toBe(1)
+  await w.to(2 * MIN + 21 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
+test("a refused first nudge of a session: a turn under a minute leaves the 5 min wait", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
+  await start($)
+  await w.to(30 * SEC)
+  w.world.drop = null
+  await begin($, w)
+  await w.to(80 * SEC, 5 * SEC)
+  await end($, w)
+  await w.to(5 * MIN + 19 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(1)
+  await w.to(5 * MIN + 21 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
+test("a worked turn that ended before the refused nudge does not end its wait", { timeoutMs: 30000 }, async ($, on) => {
+  const w = engine(on, { drop: "a hook said no" })
+  await start($)
+  await begin($, w)
+  await w.to(90 * SEC, 5 * SEC)
+  await end($, w)
+  await w.to(2 * MIN)
+  expect(w.submits.length).toBe(1)
+  w.world.drop = null
+  await w.to(6 * MIN + 49 * SEC, 5 * SEC)
+  expect(w.submits.length).toBe(1)
+  await w.to(6 * MIN + 51 * SEC)
+  expect(w.submits.length).toBe(2)
+})
+
 test("another session holding the lease: no nudge here, a board read every 5 min at most", { timeoutMs: 30000 }, async ($, on) => {
   const w = engine(on, { board: () => board({ held: false }) })
   await start($)
@@ -575,6 +619,7 @@ const SNAP: Snapshot = {
   signature: "sig-1",
   issuesSource: "live",
   issuesAgeS: 0,
+  uncommitted: null,
 }
 const reason = (gate: Partial<Gate>, history: Partial<History> = {}, snapshot?: Snapshot | { error: string }, now = NOW) => {
   const d = decide({ gate: { ...GATE, ...gate }, history: { ...freshHistory(), ...history }, now, snapshot }).decision
@@ -654,6 +699,17 @@ test("failed reads in a row wait 5, then 10 min and never longer", () => {
   expect(waits).toEqual([5, 10, 10, 10, 10, 10])
 })
 
+test("the waits are measured from the later of the last read without a nudge and the last failure", () => {
+  const worked = { lastTurnMs: WORKED_MS }
+  // A refused nudge or a failed ledger write leaves no board read behind: the failure alone starts the wait.
+  expect(reason(worked, { failedAt: -1, retryAt: NOW + MIN })).toBe("fetch")
+  // The turn lies between the two times, in either order: it says nothing about the newer wait.
+  expect(reason(worked, { noNudgeFetchAt: 1, failedAt: -1, retryAt: NOW + MIN })).toBe("retry-wait")
+  expect(reason(worked, { noNudgeFetchAt: -1, failedAt: 1, retryAt: NOW + MIN })).toBe("retry-wait")
+  expect(reason(worked, { noNudgeFetchAt: -2, failedAt: -1, retryAt: NOW + MIN })).toBe("fetch")
+  expect(afterError(freshHistory(), 5, "x").history.failedAt).toBe(5)
+})
+
 test("the CLI line is parsed and checked; anything else is an error", () => {
   const ok = parseSnapshot(`noise on an earlier line\n${board({ source: "cache", age: 42 })}\n`)
   expect(ok).toEqual({ ...SNAP, issuesSource: "cache", issuesAgeS: 42 })
@@ -686,6 +742,25 @@ test("the nudge text is one plain line that names the card and the issues, never
     expect(t.startsWith("[janitor-")).toBe(false)
     expect(t.toLowerCase()).not.toContain("kill switch")
     expect(t.toLowerCase()).not.toContain("disarm")
+  }
+})
+
+test("the uncommitted count is read from the board line; anything else is unknown, not an error", () => {
+  const raw = JSON.parse(board())
+  const read = (uncommitted: unknown) => parseSnapshot(JSON.stringify({ ...raw, uncommitted }))
+  expect(read(4)).toMatchObject({ uncommitted: 4 })
+  expect(read(0)).toMatchObject({ uncommitted: 0 })
+  expect(parseSnapshot(board())).toMatchObject({ uncommitted: null })
+  for (const odd of [null, -1, 1.5, "3", true, {}]) expect(read(odd)).toMatchObject({ uncommitted: null, signature: "sig-1" })
+})
+
+test("the nudge text states uncommitted entries last, only when there are some", () => {
+  for (const snap of [SNAP, { ...SNAP, next: null }, { ...SNAP, actionable: 0, next: null }]) {
+    const plain = nudgeText({ ...snap, uncommitted: null })
+    expect(plain).not.toContain("Uncommitted")
+    expect(nudgeText({ ...snap, uncommitted: 0 })).toBe(plain)
+    expect(nudgeText({ ...snap, uncommitted: 1 })).toBe(`${plain} Uncommitted: 1 entry in the working tree (git status), some may not be yours.`)
+    expect(nudgeText({ ...snap, uncommitted: 4 })).toBe(`${plain} Uncommitted: 4 entries in the working tree (git status), some may not be yours.`)
   }
 })
 

@@ -1,10 +1,10 @@
 ---
 trdd-id: IYNS7H83
 title: The shared heartbeat-reply predicate hides real assistant messages from the recent-turns tail
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-09-24T18:15:09+0200
-updated: 2026-10-11T01:24:06+0200
+updated: 2026-12-24T23:14:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: emanuelesabetta
 task-type: bugfix
@@ -16,6 +16,7 @@ approved: true
 approval-judge: emanuelesabetta
 approval-datetime: 2026-09-24T18:15:09+0200
 implementation-commits: [f9587fd0, ee539e7a, 13650a48]
+superseded-by: [5AFVXQKS]
 ---
 
 # The shared heartbeat-reply predicate hides real assistant messages from the recent-turns tail
@@ -35,6 +36,8 @@ Fix at the root: one predicate, not two. First decide the actual question the wi
 - 2026-10-09T23:38:33+0200 — column → testing by main-agent@ai-maestro-janitor. fixed in ee539e7a; waits on the full suite run on that commit
 2026-10-09 REVISED in 13650a48 and STAYS in testing: the 400-character rule of ee539e7a classed short work notes as status (measured on session 8a11fda7), so a reply is now status only when every line after the phrase is a dispatcher line (the 'N background worker(s) running' line or a lower-case bracket tag) in a single text block; 7 of the 14 real replies measured are status by this rule. Reason for staying: the acceptance names a real clear handoff taken after 20 or more consecutive fires, and none has been observed; the recent-messages tail of a handoff is not logged anywhere, so no machine check exists yet (same gap as DS3WDTPV). KNOWN LIMITS: a reply carrying any prose line is never capped, so a chatty session can still crowd the window; a drift line that starts with a letter or with the defanged bracket is content; a reply sent as two blocks is never capped; nothing helps once the message is outside the 512 KiB tail. Checks by the main session: nine test files, 620 passed; ruff, mypy, pyright clean; full suite running on 13650a48 (reports/board/full-suite-13650a48.txt). ee539e7a never had a full-suite result.
 2026-10-10: full suite green on 13650a48 (18238 passed, 2 skipped). The card still stays in testing for the reason above. Owed in code, to do with TRDD-U119W52S: the comment above the cap call in recent_messages says a dispatcher line starts with a digit or a bracket, which is looser than the rule; and the bracket-tag half of the rule is pinned only by hand-written strings, with no test against real dispatcher output.
+- 2026-12-24, main agent: superseded by TRDD-5AFVXQKS. What was still open here is an observation of the janitor's own clear, compaction or handoff. That code was deleted on the owner's order of 2026-11-27 in a5bca9843, in v3.13.4 (checked: the files are gone), so it can no longer be seen. Closed as replaced, not as proven.
+- 2026-12-24T23:14:23+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. its code was removed by TRDD-5AFVXQKS.
 
 ## Related
 

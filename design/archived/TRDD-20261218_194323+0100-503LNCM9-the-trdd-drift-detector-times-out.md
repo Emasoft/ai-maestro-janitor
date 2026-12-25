@@ -1,10 +1,10 @@
 ---
 trdd-id: 503LNCM9
 title: The trdd-drift detector times out
-column: todo
-status: tasked
+column: superseded
+status: archived
 created: 2026-12-18T19:43:23+0100
-updated: 2026-12-18T19:46:29+0100
+updated: 2026-12-25T10:52:58+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-18T19:43:23+0100
+superseded-by: [BZWNUYM4]
 ---
 
 # The trdd-drift detector times out
@@ -26,3 +27,4 @@ Heartbeat finding 2026-12-18, HIGH DETECTOR-FAIL: trdd-drift failed 3 passes in 
 ## Approval log
 
 - 2026-12-18T19:43:23+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T10:52:58+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. same fault as the older card.

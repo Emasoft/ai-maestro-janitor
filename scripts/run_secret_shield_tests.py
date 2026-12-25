@@ -58,14 +58,14 @@ _DEFAULT_TIMEOUT_SEC = 300
 # lower it in the same commit. janitor-agent 42 is its exact count too (one file,
 # TRDD-3092LQ5N). Lower a floor in the same commit that removes tests, never to make a red run
 # green.
-# nudge 45 is its exact count (one file, hooks/nudge/tests/nudge.test.ts, measured 2026-12-24 on
+# nudge 51 is its exact count (one file, hooks/nudge/tests/nudge.test.ts, measured 2026-12-25 on
 # Claude Code 2.1.354, TRDD-GOLIQHY3); a removed nudge test must lower it in the same commit.
 # harness-command 29 is its exact count (one file, hooks/harness-command/tests/harness-command.test.ts,
 # measured 2026-12-22 on Claude Code 2.1.354, TRDD-O6ZCSAK6); a removed test must lower it in the same commit.
-# janitor-mods 65, guards 78, turns 297 and sessions 88 are exact counts too (hooks/tests and hooks/sessions/tests,
-# measured 2026-12-24 on Claude Code 2.1.354, TRDD-WUIN2IGF); a removed test must lower its count in the same commit.
+# janitor-mods 71, guards 83, turns 297, sessions 88 and worktrees 27 are exact counts too (hooks/tests, hooks/sessions/tests
+# and hooks/worktrees/tests, measured 2026-12-25 on Claude Code 2.1.354, TRDD-WUIN2IGF, TRDD-WC4CCTLO); a removed test must lower its count in the same commit.
 _MIN_PASSED = {
-    "secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 45, "harness-command": 29,
+    "secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 51, "harness-command": 29,
     "guards": 83, "turns": 297, "sessions": 88, "worktrees": 27, "janitor-mods": 71,
 }
 

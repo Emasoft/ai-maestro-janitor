@@ -4,7 +4,7 @@ title: Watch for process storms and tell the culprit
 column: dev
 status: tasked
 created: 2026-12-24T14:14:09+0100
-updated: 2026-12-24T14:14:09+0100
+updated: 2026-12-25T02:29:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -37,3 +37,18 @@ WHAT TO BUILD: a daemon chore `spawn-watch`.
 ## Approval log
 
 - 2026-12-24T14:14:09+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Decisions after the review of the first build
+
+2026-12-24, main agent. First build: reports/smart-worker/20261224_184128+0100-spawn-watch.md (38 tests, 39 guards seen red, not yet run in a live daemon or on Linux). Changed after it (the autocommit plugin had already committed the first build as 1a0839323). These lines win over the points above:
+- The search for the plugin that holds an inline command gets 15 s per beat in all, and its answers are kept until the installed plugins change. Before: 4 to 10 s per command, again in every beat.
+- An inline command with no known source keeps finding and push, as in point 4. A first decision to drop the push was taken back the same day: a cut search could leave a real culprit unnamed, and the owner ordered that an anomaly is always told. A cut search is tried again, longest waiting first.
+- A script inside a project (a folder with .janitor and .git) keeps the script limits of point 3, but its finding goes to that project; a push is sent only when there was no heartbeat for an hour. In ledger-to-card, the first storm of the janitor itself opens a repair ticket at the detector's next run; for the other kinds, three storms in a week open one card with their count and the latest five. Before the release: a bug scan of the new files, one live run in the daemon, and a check that the janitor's finding lands in the janitor project wherever the daemon was started.
+- Point 4 said that the next heartbeat shows a project its finding. No heartbeat code did that; dispatch.py gets a phase for it.
+- Open, in this order: (1) dispatch.py shows only entries newer than the last one shown, so the second of two reports in the same second is lost; compare with the entry itself, not only its time. (2) When no worker writes here, rewrite the unpushed commits from 1a0839323 on, because the first versions of the test hold a made-up value that the secret scan blocks; the design commits between them get new hashes, so correct the hash named above. (3) Scan the whole range again.
+- Before the rewrite the autocommit plugin must be paused or opted out in this worktree, because it commits here by itself.
+
+## Worker result 2026-12-25
+
+Five fixes are in (report reports/sonnet-worker/20261225_020632+0100-spawn-watch-fixes.md). By the report: test_spawn_watch 56 passed, test_ledger_to_card 27, test_dispatch_phases re-run exit 0 after a first run that exited 3 because another worker edited a watched file, linters clean, ubs 0 critical, every new guard turned its test red.
+Open: two different commands can share one remembered owner, because the memory key blanks quoted strings, paths and digits, so a finding can name the wrong plugin until the plugin list changes. Three test files ran before the last dispatch.py edit. No live daemon run yet. The sampler test ran 13 times instead of at most twice.

@@ -1,10 +1,10 @@
 ---
 trdd-id: GOLIQHY3
 title: Enforce the idle main agent nudge as a mod independent from the heartbeat
-column: todo
+column: dev
 status: tasked
 created: 2026-12-19T13:13:07+0100
-updated: 2026-12-24T18:26:11+0100
+updated: 2026-12-25T02:39:28+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -29,6 +29,7 @@ approval-datetime: 2026-12-19T13:13:07+0100
 2026-12-20 agent note (not the owner words): released as v3.13.0 (GitHub release Latest; Release and memgrep binaries workflows succeeded). It carries the nudge mod wiring (hooks.json modules key, gate test narrowed to the nudge-only list), the CPV fixes, and a publish.py baseline fix (baseline = higher of origin plugin.json and highest vX.Y.Z tag; commit e299f34a8) because 3.12.0 was already published from a branch. Installed plugin NOT updated: the guard refused claude plugin update (p(allow) 0.00); the owner can run it with the ! prefix. Still open: presence fix in scripts/hooks/on-prompt-submit.py (guard refused it twice, text in reports_dev/mods-forge-agent/refused-edits-for-main-agent.md part C), live probe of the mod (never run live), claude plugin validate after the modules key (121 TS warnings measured on a stale register.ts), jev-auto-allow issues for the plugin update refusal and the worker rm refusal, worker scratch in reports_dev/sonnet-worker, cspell and changelog regenerated after preflight not pre-checked.
 - 2026-12-23T08:51:57+0100: MEASURED IN REAL USE from the transcripts of the open sessions, 2026-12-22 12:30 to 2026-12-23 08:47: 256 nudges in 16 interactive sessions, median 47 s after the last turn ended, 90 percent within 66 s, and the agent answered each within a median of 11 s. Those sessions ran 3.13.2, which waits 45 s; 3.13.3 waits 20 s as the owner ordered and is loaded in a session only after a reload or a restart. At 08:45 HERDR_SUPERVISOR and expert-forger were idle without a nudge, correctly: their boards held no card an agent can work. Not measured yet: the 20 s wait in use.
 - 2026-12-24T18:26:06+0100: OWNER RULE 2026-12-24 (verbatim): "if an agent is idle for more than 20 seconds, it must be nudged to resume work, no matter if the user is present or not (unless the user itself wrote a message in the last 20 seconds)." Built in f736cd8a7. Cause of the missing nudges: session.state is busy while any background agent runs, so the mod now follows the turns of the main loop. The heartbeat's 600 s presence mute is 20 s. Kept: Stop pauses the nudge until the next prompt; three nudges without board progress and without a turn of 60 s are followed by waits of 2, 5 and 10 min. Not proven live: that a line left in the prompt box survives the nudge.
+- 2026-12-24T21:48:04+0100 — column → dev by main-agent@ai-maestro-janitor.
 
 ## Owner order
 
@@ -56,3 +57,14 @@ A live idle session with an open board receives the nudge without a heartbeat fi
 ## Nudge mod build review
 
 2026-12-19: mod committed b158fa4e0 (tsc 0, 33 tests via liveness assembly). Open nits from the harness review: mutants M28 and M34 survived and are judged equivalent by reading only, not proven; check() catch uses started=0 so a failed clock read gives a near-1970 retry time (fix: fall back to Date.now()); live probe of the final code never ran; validate --strict fails on 121 secret-shield TS warnings once a modules key exists. Gate narrowing needs owner yes.
+
+## Open points
+
+- 2026-12-24: after a refused nudge the wait of 5, then 10 minutes is not reliably ended by a turn of real work. The exemption in decide() (hooks/nudge/logic.ts) needs noNudgeFetchAt, and that is stored only when a board read ends without a nudge, and cleared after a nudge. Fix: keep the time of the refusal or error itself and let a turn of a minute or more after it end the wait. Test: refused nudge, no earlier skip, worked turn, next nudge after 20 s.
+- 2026-12-24, done in aa3ec466b: a turn of a minute or more ends the wait after a refused nudge or a failed ledger write (new field failedAt; the later of the two wait starts counts). nudge 49 pass, entry 28 pass, type check 0 errors; both guards seen red without their line. Not seen in a live session; no test of a failed ledger write; the fix is not in feat/mods-migration yet (second merge). Report: reports/sonnet-worker/20261224_223645+0100-nudge-refused-wait.md.
+- 2026-12-24, from TRDD-ADIGRD0T: the nudge must also name uncommitted work. The owner's order of 2026-09-24 asks for 'telling him the pending TRDDs, the uncommitted work'. The heartbeat nudge had that clause (828c884f, seen in a session of 2026-11-04), but the nudge mod names only the card and the counts. To build: scripts/nudge_snapshot.py reports the number of git status entries (read-only, with a timeout), nudgeText adds one clause when it is not zero, one test each.
+
+## Worker result 2026-12-25
+
+The nudge now says how many uncommitted entries the working tree has (owner wish of 2026-09-24). Commits 3d82c5d5b, 61b1fc95b and the timeout test after them; report reports/sonnet-worker/20261225_005853+0100-nudge-uncommitted.md. By the report: 16 Python tests, 51 nudge and 28 janitor-mods tests pass, linters clean, five removed guards each turned a test red. ubs lists 8 critical items, 7 of them old; the new one is a comparison of a board hash, not a secret.
+Not checked: the nudge in a live session, and a git status that really hangs. Worst case under load is 25 of the 30 seconds the snapshot may take.

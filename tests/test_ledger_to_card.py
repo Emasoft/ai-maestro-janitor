@@ -175,6 +175,26 @@ def test_two_sweeps_two_days_apart_of_a_one_row_per_item_code_do_not_card_but_th
     assert t.dedupe_key == f"LEDGER:{code}:orphaned-memory-maint", "three distinct fires are a real recurrence"
 
 
+def test_one_row_of_a_janitor_process_storm_opens_one_repair_ticket(project: Path) -> None:
+    """The watch writes one row per janitor version in 7 days, so the repeat rule would never fire for it."""
+    _seed("SPAWN-001", "daemon", 1, sev="HIGH")
+    _run(project)
+    _run(project)
+    (t,) = tickets.load_all()
+    assert (t.dedupe_key, t.kind, t.seen_count) == ("LEDGER:SPAWN-001:daemon", "ledger-finding-harness", 2)
+
+
+@pytest.mark.parametrize("code", ["SPAWN-002", "SPAWN-003", "SPAWN-004"])
+def test_two_process_storms_two_hours_apart_open_no_card_but_three_do(project: Path, code: str) -> None:
+    """Each of these rows is about one culprit, so two rows far apart are two storms, not one lasting condition."""
+    _seed(code, "daemon", 2, sev="HIGH")
+    assert _run(project) == "" and tickets.load_all() == [] and _proposals(project) == []
+    findings_ledger.record(sev="HIGH", code=code, src="daemon", msg="third storm", now=int(time.time()))
+    _run(project)
+    (t,) = tickets.load_all()
+    assert t.dedupe_key == f"LEDGER:{code}:daemon"
+
+
 def test_fleet_awaiting_dismiss_without_an_actor_is_the_human_card(project: Path) -> None:
     """janitor#404: legacy FLEET-AWAITING-DISMISS rows carry no actor; the code alone routes them to LEDGER-003."""
     _seed("FLEET-AWAITING-DISMISS", "daemon", sev="HIGH")

@@ -3116,6 +3116,49 @@ def _phase_mod_missing() -> None:
             state.log_line("dispatch", f"mod-missing check failed: {exc}")
 
 
+def _phase_spawn_watch_notice() -> None:
+    """Show each new `spawn-watch` finding of THIS project once (TRDD-JA7BSWQK).
+
+    WHY: the daemon writes a storm into the ledger of the project that caused it, which is otherwise
+    shown only at session start, so a running session would not hear of it. The line goes through the
+    same filters as a detector line. `_drop_suppressed_lines` only knows registered codes, so an
+    owner-ignored code is also dropped here, by the severity rule of `record()`.
+
+    The stamp keeps the newest second shown AND the rows shown in it: a second finding can be written
+    in that same second after the fire.
+    """
+    try:
+        stamp = state.state_dir() / "spawn-watch-shown.json"
+        try:
+            seen = json.loads(stamp.read_text(encoding="utf-8"))
+            last, at_last = int(seen["ts"]), set(seen["rows"])
+        except (OSError, ValueError, KeyError, TypeError):
+            last, at_last = int(time.time()) - 86400, set()  # no stamp yet: the last 24 h
+        fresh: list[tuple[int, str, dict]] = []
+        for e in findings_ledger.entries():
+            ts = e.get("ts")
+            if e.get("src") != "spawn-watch" or not isinstance(ts, int) or ts < last:
+                continue
+            row = hashlib.sha256(json.dumps(e, sort_keys=True).encode()).hexdigest()[:16]
+            if ts > last or row not in at_last:
+                fresh.append((ts, row, e))
+        if not fresh:
+            return
+        for _ts, _row, entry in fresh:
+            sev = str(entry.get("sev", "")).upper()
+            if sev not in findings_ledger.NEVER_SUPPRESSED_SEVERITIES and findings_ledger.is_suppressed(str(entry.get("code", ""))):
+                continue
+            line = _quiet_filter("spawn-watch", _drop_suppressed_lines(findings_ledger.render_line(entry)))
+            if line:
+                print(line)
+                _log_drift_printed("spawn-watch", line)
+        newest = max(ts for ts, _row, _entry in fresh)
+        rows = {row for ts, row, _entry in fresh if ts == newest} | (at_last if newest == last else set())
+        state.atomic_write(stamp, json.dumps({"ts": newest, "rows": sorted(rows)}))
+    except Exception as exc:  # noqa: BLE001 - a ledger read must never break the heartbeat
+        state.log_line("dispatch", f"spawn-watch notice failed: {exc}")
+
+
 def _phase_heartbeat_renew() -> None:
     """Emit a bare `[janitor-renew]` marker when the cron approaches 7-day expiry.
 
@@ -4591,6 +4634,8 @@ def main() -> int:
 
     # Phase 1.55b: a session without the janitor mod has no guards, and only the heartbeat can say so.
     _phase_mod_missing()
+    # Phase 1.555: a storm the daemon traced to this project since the last fire.
+    _phase_spawn_watch_notice()
 
     # Phase 1.56: Tier 2 guarded action — branch-protection baseline applier.
     # No-op unless guard_mode_enabled AND autofix_enabled AND every safety
