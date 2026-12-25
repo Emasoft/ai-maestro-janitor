@@ -4,7 +4,7 @@ title: Make every agent create worktrees with git twig
 column: dev
 status: tasked
 created: 2026-12-25T00:36:20+0100
-updated: 2026-12-25T02:28:53+0100
+updated: 2026-12-25T02:51:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -79,3 +79,4 @@ Owner, 2026-12-25 (verbatim): "can different versions of the libs/dependencies c
 Without the wrapper: four projects with different crate names each ran their own program; two unrelated projects with the same crate name and version got mixed up like two checkouts do. So the wrapper is needed for checkouts of one project and for name clashes, not for every project.
 KNOWN GAP, also with the wrapper: the finished program `target/debug/<name>` belongs to the checkout that built last. A script or test that opens it by path (see instruction 8) gets the program of another checkout; measured. This needs a fix before anything ships; the running checks look for one.
 EXTERNAL_CARGO_ROOT is set in the interactive shell only. A process started by launchd, such as the janitor daemon, does not see it. The daemon needs the value from a session, stored in the machine-local janitor data, or must do without it.
+Correction on the callers named in instruction 8: tests/conftest.py sets CARGO_TARGET_DIR to the checkout own `scripts/memgrep/target` and builds there, so it does not get the program of another checkout; it keeps filling a second large folder outside the shared one. tests/test_autorecall_hook.py takes an existing local `target/release/memgrep` without a date check, so an old local program would be used silently once builds go elsewhere. The known gap was measured with a small demo project, not with these tests.
