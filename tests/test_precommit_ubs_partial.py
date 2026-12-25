@@ -11,6 +11,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import pwd
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -294,6 +296,14 @@ def test_end_to_end_real_ubs_and_git(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    # WHY: under the test home ubs finds no scan modules and downloads hundreds of files one by one. On a
+    # loaded host that outran the time limits and killed the worker (release run of 2026-12-24). The copy is
+    # private to this test; ubs still checks each copied file against its checksum.
+    cached = Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "share" / "ubs"
+    for part in ("modules", "tools"):
+        if (cached / part).is_dir():
+            shutil.copytree(cached / part, tmp_path / "data" / "ubs" / part, ignore=shutil.ignore_patterns("*.lock"))
+            env["XDG_DATA_HOME"] = str(tmp_path / "data")
 
     def git(*args: str) -> None:
         subprocess.run([exe("git", env), *args], cwd=repo, env=env, capture_output=True, check=True)

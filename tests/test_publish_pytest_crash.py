@@ -5,6 +5,7 @@ cannot hang the suite that runs it. Survivors are checked by process-group id.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -63,12 +64,50 @@ def _run_scenario(tmp_path: Path, extra: list[str], timeout: int) -> tuple[int, 
     return p.returncode, int(pgid_file.read_text())
 
 
+def _group_states(pgid: int) -> list[str]:
+    """The `ps` state of every process of the group; a dead one that is not collected yet starts with Z."""
+    out = subprocess.run([exe("ps"), "-e", "-o", "pgid=", "-o", "stat="], capture_output=True, text=True, check=True).stdout
+    return [r[1] for r in (ln.split() for ln in out.splitlines()) if len(r) == 2 and int(r[0]) == pgid]
+
+
+def _has_live_member(pgid: int) -> bool:
+    return any(not s.startswith("Z") for s in _group_states(pgid))
+
+
 def _group_gone(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
     except ProcessLookupError:
         return True
+    except PermissionError:
+        # WHY: macOS answers "permission denied" for a group whose members are all dead but not yet
+        # collected by the system, which a loaded host does late. Only `ps` can tell that from a survivor.
+        return not _has_live_member(pgid)
     return False
+
+
+@pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs POSIX process groups")
+def test_group_check_accepts_dead_members_and_refuses_a_survivor() -> None:
+    """A killed but uncollected leader alone counts as gone; with a live member beside it, it does not."""
+    leader = subprocess.Popen([exe("sh"), "-c", "sleep 60 & wait"], start_new_session=True)
+    try:
+        deadline = time.monotonic() + 30
+        while len(_group_states(leader.pid)) < 2 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        os.kill(leader.pid, signal.SIGKILL)  # the leader stays a zombie: nobody waits for it yet
+        while "Z" not in {s[0] for s in _group_states(leader.pid)} and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert _has_live_member(leader.pid)
+        assert not _group_gone(leader.pid)
+        os.killpg(leader.pid, signal.SIGKILL)
+        while _has_live_member(leader.pid) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert _group_states(leader.pid), "the dead leader must still be listed, or this proves nothing"
+        assert _group_gone(leader.pid)
+    finally:
+        with contextlib.suppress(OSError):
+            os.killpg(leader.pid, signal.SIGKILL)
+        leader.wait(timeout=30)
 
 
 def test_crash_fails_promptly_with_restart_limit(tmp_path: Path) -> None:
