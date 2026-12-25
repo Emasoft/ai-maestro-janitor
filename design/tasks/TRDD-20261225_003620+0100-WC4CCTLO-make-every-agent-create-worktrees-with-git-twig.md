@@ -4,7 +4,7 @@ title: Make every agent create worktrees with git twig
 column: dev
 status: tasked
 created: 2026-12-25T00:36:20+0100
-updated: 2026-12-25T02:00:58+0100
+updated: 2026-12-25T02:28:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -52,6 +52,8 @@ Owner order, 2026-12-25 (verbatim): "worktrees are using too much disk space. le
 - [ ] A target folder setting of the user or project is respected, and git status stays clean, with tests
 - [ ] Space used before and after, measured on this repository with two worktrees
 - [ ] The adapted skill is shipped and passes the skill checks
+- [ ] A script or test that opens the finished program by its path never gets the program of another checkout, with a test
+- [ ] Different dependency versions and two compilers coexist in the one folder, with a test
 
 ## Approval log
 
@@ -73,3 +75,7 @@ Changed from the draft skill: worktrees stay inside the project (owner rule 2026
 Conflict to settle with the owner: the global rule `cargo-target-dir.md` (2026-12-07) says one target folder inside the project. This newer order replaces that part; the rule text must be updated when this ships.
 Owner, 2026-12-25 (verbatim): "I want one target folder shared by all (using lock when necessary)." and "no, wait. it has to be the one folder solution. the skill is designed for that." The owner comparison: separate target plus sccache rejected (too much disk space); shared CARGO_TARGET_DIR accepted ("waiting in queue for cargo lock is not a problem for agents"); copy-on-write target copy rejected (conflicts when dependencies diverge). On the drive: "this should not go into the janitor plugin, since the path to the external disk is private and change from user to user.. the skill should ask the user the drive to use if not already set in the env var".
 Correction to the comparison text the owner sent: it says Cargo sees a path mismatch and rebuilds. For workspace crates that did not happen on cargo 1.100: Cargo reported the second checkout as finished and ran the program of the first. Instruction 2 is therefore required, not optional.
+Owner, 2026-12-25 (verbatim): "can different versions of the libs/dependencies coexist in the same folder? if they can, we can use the one universal shared folder solution." Measured: yes. Three versions of semver (1.0.20, 1.0.26, 0.11.0), one of them with two feature sets, gave four builds side by side, and a second round compiled nothing again. The same version built by rustc 1.100.0 and by rustc 1.97.1 also sat side by side (compiler version read from inside the library files).
+Without the wrapper: four projects with different crate names each ran their own program; two unrelated projects with the same crate name and version got mixed up like two checkouts do. So the wrapper is needed for checkouts of one project and for name clashes, not for every project.
+KNOWN GAP, also with the wrapper: the finished program `target/debug/<name>` belongs to the checkout that built last. A script or test that opens it by path (see instruction 8) gets the program of another checkout; measured. This needs a fix before anything ships; the running checks look for one.
+EXTERNAL_CARGO_ROOT is set in the interactive shell only. A process started by launchd, such as the janitor daemon, does not see it. The daemon needs the value from a session, stored in the machine-local janitor data, or must do without it.

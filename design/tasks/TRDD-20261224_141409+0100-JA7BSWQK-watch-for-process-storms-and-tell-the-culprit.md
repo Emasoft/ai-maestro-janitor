@@ -4,7 +4,7 @@ title: Watch for process storms and tell the culprit
 column: dev
 status: tasked
 created: 2026-12-24T14:14:09+0100
-updated: 2026-12-24T21:36:09+0100
+updated: 2026-12-25T02:29:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -47,3 +47,8 @@ WHAT TO BUILD: a daemon chore `spawn-watch`.
 - Point 4 said that the next heartbeat shows a project its finding. No heartbeat code did that; dispatch.py gets a phase for it.
 - Open, in this order: (1) dispatch.py shows only entries newer than the last one shown, so the second of two reports in the same second is lost; compare with the entry itself, not only its time. (2) When no worker writes here, rewrite the unpushed commits from 1a0839323 on, because the first versions of the test hold a made-up value that the secret scan blocks; the design commits between them get new hashes, so correct the hash named above. (3) Scan the whole range again.
 - Before the rewrite the autocommit plugin must be paused or opted out in this worktree, because it commits here by itself.
+
+## Worker result 2026-12-25
+
+Five fixes are in (report reports/sonnet-worker/20261225_020632+0100-spawn-watch-fixes.md). By the report: test_spawn_watch 56 passed, test_ledger_to_card 27, test_dispatch_phases re-run exit 0 after a first run that exited 3 because another worker edited a watched file, linters clean, ubs 0 critical, every new guard turned its test red.
+Open: two different commands can share one remembered owner, because the memory key blanks quoted strings, paths and digits, so a finding can name the wrong plugin until the plugin list changes. Three test files ran before the last dispatch.py edit. No live daemon run yet. The sampler test ran 13 times instead of at most twice.
