@@ -57,6 +57,10 @@
   ],
   "overrides": [
     {
+      "filename": "design/tasks/TRDD-20261225_164124+0100-NATV0Y1K-*.md",
+      "words": ["bloodwork"]
+    },
+    {
       "filename": "design/tasks/TRDD-20261225_003620+0100-WC4CCTLO-*.md",
       "words": ["worktreeinclude"]
     },
