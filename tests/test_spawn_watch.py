@@ -20,9 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts" / "lib
 
 import spawn_watch as sw  # noqa: E402
 
-CACHE = "/home/u/.claude/plugins/cache"
+CACHE = "/home/user/.claude/plugins/cache"
 CLAUDE = ["claude", "--resume"]
-SNAPSHOT = "source /home/u/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'uv run pytest'"
+SNAPSHOT = "source /home/user/.claude/shell-snapshots/snapshot-zsh-1.sh && eval 'uv run pytest'"
 SECRET = "".join(("Open", "Sesame", "42"))  # made up, and built from parts
 NOW = 1_800_000_000.0
 
@@ -34,7 +34,7 @@ def chain(*argvs: list[str], top_ppid: int = 1) -> list[sw.Proc]:
 
 
 def who(*argvs: list[str], **kw: Any) -> str:
-    found = sw.attribute(chain(*argvs), cwd=lambda _pid: "/home/u/proj", **kw)
+    found = sw.attribute(chain(*argvs), cwd=lambda _pid: "/home/user/proj", **kw)
     return found.key if found else ""
 
 
@@ -42,29 +42,29 @@ def who(*argvs: list[str], **kw: Any) -> str:
 
 
 def test_a_plugin_script_is_named_with_its_version() -> None:
-    hook = ["/bin/sh", f"{CACHE}/mkt/plug/1.0.5/hooks/x.sh"]
+    hook = ["/bin/sh", f"{CACHE}/mkt.test/plug/1.0.5/hooks/x.sh"]
     found = sw.attribute(chain(["git", "log"], hook, CLAUDE))
     assert found is not None
-    assert (found.key, found.version) == ("plugin:plug@mkt", "1.0.5")
+    assert (found.key, found.version) == ("plugin:plug@mkt.test", "1.0.5")
 
 
 def test_a_plugin_path_that_is_only_an_argument_accuses_nobody() -> None:
-    assert not who(["cat"], ["grep", "x", f"{CACHE}/mkt/plug/1.0/a.js"], CLAUDE).startswith("plugin:")
+    assert not who(["cat"], ["grep", "x", f"{CACHE}/mkt.test/plug/1.0/a.js"], CLAUDE).startswith("plugin:")
 
 
 def test_a_herdr_mod_is_named_through_the_shell_that_runs_it() -> None:
-    line = ["sh", "-c", "sh /home/u/.config/herdr-app/mods/over9k/status.sh"]
+    line = ["sh", "-c", "sh /home/user/.config/herdr-app/mods/over9k/status.sh"]
     assert who(["date"], line, CLAUDE) == "mod:over9k"
 
 
 def test_the_outermost_script_is_the_culprit() -> None:
-    inner = ["bash", f"{CACHE}/mkt/plug/1.0/a.sh"]
+    inner = ["bash", f"{CACHE}/mkt.test/plug/1.0/a.sh"]
     assert who(["date"], inner, ["bash", "/opt/tools/loop.sh"]) == "script:/opt/tools/loop.sh"
 
 
 def test_a_session_test_run_belongs_to_its_project() -> None:
     run = [["git", "status"], ["python3", "/x/pytest.py"], ["/bin/zsh", "-c", "-l", SNAPSHOT], CLAUDE]
-    assert who(*run) == "session:/home/u/proj"
+    assert who(*run) == "session:/home/user/proj"
 
 
 def test_the_builtin_grep_of_claude_is_not_a_session() -> None:
@@ -74,7 +74,7 @@ def test_the_builtin_grep_of_claude_is_not_a_session() -> None:
 
 
 def test_the_janitor_itself() -> None:
-    staged = ["Python", "/home/u/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/scripts/daemon.py"]
+    staged = ["Python", "/home/user/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/scripts/daemon.py"]
     assert who(["git"], staged) == "plugin:ai-maestro-janitor"
     assert who(["git"], ["bash", f"{CACHE}/ai-maestro-plugins/ai-maestro-janitor/3.1.0/h.sh"], CLAUDE) == "plugin:ai-maestro-janitor"
     assert who(["git"], ["python3", "-m", "pytest"], own_pid=101) == "plugin:ai-maestro-janitor"
@@ -87,13 +87,13 @@ def test_a_broken_chain_or_a_lone_orphan_is_not_attributed() -> None:
 
 def test_an_inline_command_is_found_in_the_one_plugin_that_holds_it(tmp_path: Path) -> None:
     text = 'for r in $(git for-each-ref --format="%(refname)"); do git show-ref --verify "$r"; done'
-    one, two = (tmp_path / "plugins/cache/mkt" / n / "1.0" for n in ("one", "two"))
+    one, two = (tmp_path / "plugins/cache/mkt.test" / n / "1.0" for n in ("one", "two"))
     for root in (one, two):
         root.mkdir(parents=True)
         (root / "a.js").write_text("nothing here")
     (one / "a.js").write_text(f"run(`{text}`)")
     found = sw.find_inline_owner((text,), [one, two])
-    assert found is not None and found.key == "plugin:one@mkt"
+    assert found is not None and found.key == "plugin:one@mkt.test"
     assert sw.find_inline_owner((text,), [one, two], max_files=1) is None, "a cut search proves nothing"
     assert sw.find_inline_owner((text,), [one, two], max_bytes=5) is None, "a cut search proves nothing"
     (two / "a.js").write_text(f"run(`{text}`)")
@@ -123,7 +123,7 @@ def test_a_search_past_its_deadline_names_nobody_and_is_not_remembered(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     text = "git for-each-ref --format=refname refs/heads"
-    root = tmp_path / "plugins/cache/mkt/one/1.0"
+    root = tmp_path / "plugins/cache/mkt.test/one/1.0"
     root.mkdir(parents=True)
     (root / "a.js").write_text(f"run(`{text}`)")
     assert sw.find_inline_owner((text,), [root], deadline=time.monotonic() - 1) is None
@@ -135,7 +135,7 @@ def test_a_search_past_its_deadline_names_nobody_and_is_not_remembered(
     assert list(sw.name_inline({"a": sw.Tally(culprit, 200)}, 20.0, cache)) == ["a"]
     assert cache["owners"] == {}
     monkeypatch.setattr(sw, "SEARCH_BUDGET_S", 60.0)
-    assert list(sw.name_inline({"a": sw.Tally(culprit, 200)}, 20.0, cache)) == ["plugin:one@mkt"]
+    assert list(sw.name_inline({"a": sw.Tally(culprit, 200)}, 20.0, cache)) == ["plugin:one@mkt.test"]
 
 
 class Searches:
@@ -392,10 +392,10 @@ def told(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[tuple[str, dic
 
 
 def install(tmp_path: Path, repository: object) -> sw.Culprit:
-    manifest = tmp_path / "cfg/plugins/cache/mkt/plug/1.0/.claude-plugin/plugin.json"
+    manifest = tmp_path / "cfg/plugins/cache/mkt.test/plug/1.0/.claude-plugin/plugin.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps({"name": "plug", "repository": repository}))
-    return sw.Culprit("plugin", "plug@mkt", "plugin plug", version="1.0")
+    return sw.Culprit("plugin", "plug@mkt.test", "plugin plug", version="1.0")
 
 
 def test_an_own_plugin_gets_one_issue_and_nothing_else(told: list[Any], tmp_path: Path) -> None:
@@ -413,7 +413,7 @@ def test_the_repository_comes_from_the_marketplace_when_the_manifest_names_none(
     culprit = install(tmp_path, None)
     market = tmp_path / "market"
     (market / ".claude-plugin").mkdir(parents=True)
-    known = {"mkt": {"installLocation": str(market), "source": {"source": "github", "repo": "some/market"}}}
+    known = {"mkt.test": {"installLocation": str(market), "source": {"source": "github", "repo": "some/market"}}}
     (tmp_path / "cfg/plugins/known_marketplaces.json").write_text(json.dumps(known))
     listing = market / ".claude-plugin/marketplace.json"
     for entry, slug in ((
