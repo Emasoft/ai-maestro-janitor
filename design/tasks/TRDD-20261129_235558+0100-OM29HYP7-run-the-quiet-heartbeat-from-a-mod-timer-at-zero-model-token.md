@@ -4,7 +4,7 @@ title: Run the quiet heartbeat from a mod timer at zero model tokens
 column: todo
 status: tasked
 created: 2026-11-29T23:55:58+0100
-updated: 2026-12-23T16:45:05+0100
+updated: 2026-12-25T13:24:58+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -53,3 +53,14 @@ Start of the daemon: today only the heartbeat starts it (`ensure_daemon_running`
 - [ ] Two sessions in one project: detectors run once per cadence
 - [ ] The daemon stopped: the mod says so once and nothing else breaks
 - [ ] No session starts a janitor process on a timer, measured
+
+## Findings 2026-12-25 (they win over the design above)
+
+Source: a read-only map of the merged code (feat/mods-migration, merge 5bb4f8a32), local file design_dev/sonnet-worker/20261225_122541+0100-heartbeat-map.md. The main agent read the whole map and scripts/daemon.py lines 2290 to 2690; the other points are the map's.
+1. The daemon must learn about session cards in the SAME step that stops the cron. An idle session with an old transcript and no opt-out counts as cron_dead, and the daemon answers that by typing /janitor-arm. Its checks stop it for an open dialog, queued or typed text, a retry wedge, a screen that does not allow typing, or a user at the keyboard; none stops it for an idle session with an empty prompt.
+2. The harness-command mod reloads only for a new version of the janitor. [janitor-reload] for another plugin and [janitor-reload-skills] have no handler in the mod yet, so the design line 'already runs those commands' is only partly true.
+3. The card must live in the global data folder, not in the project folder: it carries plugin options, and one of them is a command string, so a file planted in a repository could make the daemon run it. The daemon checks the owner of the file and that the process is alive.
+4. hooks/liveness is not wired, so it writes no stamp today; it can only serve as a pattern. The nudge mod does not call session.usage yet, so the rate limit takeover is still to be built.
+5. Several stamps are spent when a line is printed (reload, renew, repeats of a line). The daemon must merge results that no session has read, never overwrite them. A trial run beside the cron must use its own state folder, or it takes findings away from the cron.
+6. Stays outside the daemon: the rate limit recovery (a daemon run proves nothing about the API), the roll-back of a crash-looping daemon, and the start or restart of the daemon. A host where an ai-maestro server owns the daemon keeps the cron.
+Order, the cron works after every step: (a) dispatch.py gets one lock per project, a time limit for the whole run (TRDD-X3SULDUH) and a JSON output mode; (b) the session card; (c) the daemon runs the dispatcher as a trial with its own state; (d) the mod reads results and gains the two reload cases, rate limit recovery and the daemon start; (e) change over behind a switch, with point 1; (f) on by default, texts and token accounting.

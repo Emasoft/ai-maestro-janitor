@@ -1,10 +1,10 @@
 ---
 trdd-id: 0RTDZL56
 title: No timed record exists of the drift lines the janitor printed
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-10T20:50:58+0200
-updated: 2026-10-18T03:00:34+0200
+updated: 2026-12-25T13:22:35+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -28,7 +28,13 @@ Found while working TRDD-IJR1OBZO on 2026-10-10: the repeats of the CPU runaway 
 
 - 2026-10-10T20:50:58+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-18T03:00:34+0200 — column → testing by main-agent@ai-maestro-janitor. built in ed848ae5, gate green; field check after a release
+- 2026-12-25T13:22:35+0100 — COMPLETE by main-agent@ai-maestro-janitor. field check met; in v3.13.4.
 
 ## Implementation
 
 2026-10-18 BUILT in ed848ae5: dispatch.log gets 'drift printed: detector=<name> key=<12 hex>' for each printed detector drift line (key = sha256 of detector plus dedupe key, no day, so repeats group across days; text never written; dispatcher-own lines not covered). dispatch.log is the place (it already logs suppressions; state.log_line rotates it at 1 MiB, read: scripts/lib/state.py:1184 rotate_log_if_big max_bytes 1_048_576, one .log.1). Per-fire cost, read from the code (not measured): one log append per printed line, none for suppressed ones. Verify's two clauses met in tests (printed leaves one record, suppressed none). Gate green: 18615 passed. Field check after a release: a recurring human-facing line shows the same key on several days (an ordinary detector prints a line at most once per local day), or several times a day only for the self-deduping detectors.
+
+## Acceptance
+
+- [x] Field check: dispatch.log holds the same key on many days, for example env-secret-on-disk on 17 days between 2026-11-16 and 2026-12-12, and four ticket-dispatch keys on 7 to 16 days.
+- [x] The code (ed848ae5) is in the installed release v3.13.4; its tests cover the printed and the suppressed line.

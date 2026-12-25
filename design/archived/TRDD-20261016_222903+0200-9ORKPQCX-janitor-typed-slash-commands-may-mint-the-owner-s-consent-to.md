@@ -1,10 +1,10 @@
 ---
 trdd-id: 9ORKPQCX
 title: Janitor-typed slash commands may mint the owner's consent tokens
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-16T22:29:03+0200
-updated: 2026-10-17T09:44:26+0200
+updated: 2026-12-25T13:22:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -42,3 +42,9 @@ UNKNOWNS AND NOTES: it is unknown whether UserPromptSubmit fires at enqueue or a
 ## Approval log
 
 - 2026-10-16T22:29:03+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T13:22:54+0100 — COMPLETE by main-agent@ai-maestro-janitor. read-out done; in v3.13.4.
+
+## Acceptance
+
+- [x] Read-out of 2026-12-25: prompt-submit.log holds a spent record for the janitor's own /janitor-arm and /janitor-resume, and no 'no crumb matched' line, so no received shape needs its own normalization.
+- [x] The code (384807dc) is in the installed release v3.13.4. The post-clear start named as field proof no longer exists: a5bca9843 removed it. Ages up to 7163 s show that a record can live close to its 2 hour limit; that is the cost the card accepted.

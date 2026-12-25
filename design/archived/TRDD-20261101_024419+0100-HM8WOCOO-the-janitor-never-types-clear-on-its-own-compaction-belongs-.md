@@ -1,10 +1,10 @@
 ---
 trdd-id: HM8WOCOO
 title: the janitor never types clear on its own, compaction belongs to the user's compaction mod
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-11-01T02:44:19+0100
-updated: 2026-11-11T14:21:59+0100
+updated: 2026-12-25T13:23:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-01T02:44:19+0100
 implementation-commits: [64768ab7]
+superseded-by: [5AFVXQKS]
 ---
 
 # the janitor never types clear on its own, compaction belongs to the user's compaction mod
@@ -30,6 +31,7 @@ Every automatic /clear funnels through scripts/clear_trigger.py::spawn_shrink_ch
 
 - 2026-11-01T02:44:19+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-11T14:21:59+0100 — column → testing by user. code complete (64768ab7), release pending — dev-cards assessment 2026-11-11
+- 2026-12-25T13:23:02+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. a5bca9843, in v3.13.4, removed the code that typed clear, by the owner order on TRDD-5AFVXQKS.
 
 ## Correction 2026-11-01
 

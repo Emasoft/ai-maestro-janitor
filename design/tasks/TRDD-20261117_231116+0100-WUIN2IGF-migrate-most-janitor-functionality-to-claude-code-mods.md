@@ -4,7 +4,7 @@ title: Migrate most janitor functionality to Claude Code mods
 column: dev
 status: tasked
 created: 2026-11-17T23:11:16+0100
-updated: 2026-12-23T22:26:20+0100
+updated: 2026-12-25T13:25:01+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -71,3 +71,7 @@ State 2026-12-23 18:15: all three hook groups are built and committed on feat/mo
 5. Silent loss of the guards: a Claude Code build older than 2.1.353, mods switched off, or an organisation that blocks classic events would leave a session without any guard and without a word. The mod writes one stamp per session, .janitor/state/mod-alive/<session id>, at session start and again at a prompt. The heartbeat (dispatch.py) prints one line when its own session has no stamp, with the minimum version and the three causes. This is the only new Python.
 6. The Python hooks and their tests are deleted in a second commit, after the wired mod has passed its tests and a live check, so that one revert brings them back.
 7. _OAUTH_RECOVERY_GRACE_S becomes 0 with the first commit.
+
+## Before the mods branch is published
+
+2026-12-25: the secret scan of feat/mods-migration names 17 lines in 3 older commits: 0671532ba (hooks/tests/guards-world.ts), f122ca910 (fixture post-edit-safety.ts) and f8fc9bdf9 (fixture pre-tool-token-budget.ts). They are test fixtures: made-up ssh public keys, and option names beside plain values. The scan blocks a publish, so they need made-up values that it accepts, in the files and in those unpushed commits. A public key is not a secret by itself, but the scan does not know that.
