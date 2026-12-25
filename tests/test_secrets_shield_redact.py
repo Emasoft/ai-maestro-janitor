@@ -344,9 +344,9 @@ def test_max_large_mb_below_max_file_mb_exits_2(box: Box) -> None:
 _LANE_DELAY_S = 3.0
 
 
-def _lane_delay() -> dict[str, str]:
+def _lane_delay(seconds: float = _LANE_DELAY_S) -> dict[str, str]:
     """The test-only worker hook: every worker sleeps this long, in milliseconds, after its whole-file reply of a file with findings."""
-    return {"SHIELD_SCAN_TEST_LOCATE_DELAY_MS": str(int(_LANE_DELAY_S * 1000))}
+    return {"SHIELD_SCAN_TEST_LOCATE_DELAY_MS": str(int(seconds * 1000))}
 
 
 def test_large_files_run_one_at_a_time_even_with_four_jobs(box: Box) -> None:
@@ -363,17 +363,20 @@ def test_large_files_run_one_at_a_time_even_with_four_jobs(box: Box) -> None:
 
 
 def test_ordinary_slots_keep_working_while_a_large_file_runs(box: Box) -> None:
-    """One large file and three small ones, each held 3 s by the test hook, with --jobs 4: the small ones run in the ordinary slots beside the large lane, so the run takes well under the 12 s of one after another (under 9 s here)."""
+    """One large file and three small ones, each held 6 s by the test hook, with --jobs 4: the small ones run in the ordinary slots beside the large lane, so the run takes less than the 24 s that the four holds alone take one after another."""
+    # WHY 6 s and four holds: a run one after another can never be faster than its holds, whatever the host does. The
+    # longer hold leaves about 18 s for a slow start; 3 s holds with a 9 s limit failed at 9.22 s on a loaded host.
+    delay = 2 * _LANE_DELAY_S
     box.put(box.root / "big.txt", f"{_FILLER}k = {TOKEN}\n")
     for index in range(3):
         box.put(box.root / f"s{index}.txt", f"k = {secret('gh' + 'p_', f'lane-{index}', 36)}\n")
     started = time.monotonic()
-    result = box.run("--max-file-mb", "0.01", "--jobs", "4", env_extra=_lane_delay())
+    result = box.run("--max-file-mb", "0.01", "--jobs", "4", env_extra=_lane_delay(delay))
     elapsed = time.monotonic() - started
-    print(f"large lane plus 3 ordinary files, delay {_LANE_DELAY_S} s each, jobs 4: {elapsed:.2f} s")
+    print(f"large lane plus 3 ordinary files, delay {delay} s each, jobs 4: {elapsed:.2f} s")
     assert result.code == 0, result.stderr
     assert result.summary["large_lane_files"] == 1 and result.summary["files_redacted"] == 4
-    assert elapsed < 3 * _LANE_DELAY_S
+    assert elapsed < 4 * delay
 
 
 _ALIGN = f"""

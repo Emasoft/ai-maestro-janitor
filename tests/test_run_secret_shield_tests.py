@@ -38,13 +38,18 @@ _skip_without_claude = pytest.mark.skipif(shutil.which("claude") is None, reason
 def needs_claude(test: _F) -> _F:
     # real_subprocess("claude"): the sandbox guard denies a real `claude` spawn by default; this suite
     # needs the real binary, since `claude plugin test` is the only runner of the shield tests.
-    return _skip_without_claude(pytest.mark.real_subprocess("claude")(test))
+    # timeout: above the 1000 s of _run(), so a slow host fails one test cleanly. With the suite-wide 300 s the
+    # runner killed its whole worker instead, which stopped two release runs (2026-12-25).
+    return _skip_without_claude(pytest.mark.timeout(1100)(pytest.mark.real_subprocess("claude")(test)))
 
 
 def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     # cwd is the temp dir, not the repo root: it keeps the child process out of the repo.
     # The script itself does not check its own cwd.
-    return subprocess.run([sys.executable, str(_SCRIPT), *args], cwd=tempfile.gettempdir(), env=env, capture_output=True, text=True, timeout=400)
+    # 900 s for the script: its default of 300 s is right for a release step, but beside a full parallel suite on a
+    # loaded host the healthy run takes longer, and then "timed out" hides the result these tests are about.
+    limit = () if "--timeout" in args else ("--timeout", "900")
+    return subprocess.run([sys.executable, str(_SCRIPT), *args, *limit], cwd=tempfile.gettempdir(), env=env, capture_output=True, text=True, timeout=1000)
 
 
 def _copy_mod(dest: Path) -> Path:
