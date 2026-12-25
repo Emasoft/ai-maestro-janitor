@@ -40,6 +40,7 @@ export function ioOf($: EngineInterface, options: Options): Io {
     WIKIMEM_LINT_ON_EDIT: () => $.env.get("CLAUDE_PLUGIN_OPTION_WIKIMEM_LINT_ON_EDIT"),
     POST_MCP_SANITIZER_ENABLED: () => $.env.get("CLAUDE_PLUGIN_OPTION_POST_MCP_SANITIZER_ENABLED"),
     POST_MCP_SANITIZER_STRIP: () => $.env.get("CLAUDE_PLUGIN_OPTION_POST_MCP_SANITIZER_STRIP"),
+    WORKTREE_TWIG_ENABLED: () => $.env.get("CLAUDE_PLUGIN_OPTION_WORKTREE_TWIG_ENABLED"),
   }
   const variables: Record<Variable, () => Promise<string | undefined>> = {
     HOME: () => $.env.get("HOME"),

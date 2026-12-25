@@ -8,6 +8,7 @@ and JANITOR_BG_SESSION and prints canned `agents --json` output.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -290,3 +291,95 @@ def test_claude_bin_override_only_under_pytest(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.delenv("PYTEST_CURRENT_TEST")
     monkeypatch.setenv("JANITOR_CLAUDE_BIN", "/nonexistent/not-claude")
     assert bg_launch._claude_bin() == "claude"
+
+
+# ---------- git twig (TRDD-WC4CCTLO) ----------
+
+# Stands in for git-twig: records its words, then fails, makes the branch and fails, or makes the worktree with stock git
+# (and fails after that, for "late"). git starts it as `git-twig new --no-track -b BRANCH PATH START` in the repository.
+FAKE_TWIG = """#!/bin/sh
+printf '%s\\n' "$@" > "$FAKE_TWIG_RECORD"
+case "$FAKE_TWIG_MODE" in
+  fail) echo "git-twig: boom" >&2; exit 3 ;;
+  branch) git branch "$4" "$6"; echo "fatal: half done" >&2; exit 3 ;;
+esac
+shift
+git worktree add "$@" || exit 9
+[ "$FAKE_TWIG_MODE" = late ] && { echo "fatal: late failure" >&2; exit 1; }
+exit 0
+"""
+
+
+@pytest.fixture
+def twig(env: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A fake git-twig first on PATH; returns the file its words are recorded in."""
+    bin_dir = tmp_path / "twig-bin"
+    bin_dir.mkdir()
+    fake = bin_dir / "git-twig"
+    fake.write_text(FAKE_TWIG)
+    fake.chmod(0o755)
+    record = tmp_path / "twig-record.txt"
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_TWIG_RECORD", str(record))
+    monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_WORKTREE_TWIG_ENABLED", raising=False)
+    monkeypatch.setattr(bg_launch, "_twig_fallback_logged", False)
+    return record
+
+
+def test_twig_makes_the_worktree_with_no_track_and_the_head_commit(env: dict[str, Path], twig: Path) -> None:
+    """With git twig installed, make_worktree runs `git twig new --no-track -b janitor/<id> <path> <HEAD commit>`."""
+    repo = env["repo"]
+    wt = bg_launch.make_worktree(repo, "job1")
+    head = _git(repo, "rev-parse", "HEAD")
+    assert twig.read_text().splitlines() == ["new", "--no-track", "-b", "janitor/job1", str(wt), head]
+    assert wt == bg_launch.worktree_root(repo) / "job1"
+    assert _git(wt, "rev-parse", "--abbrev-ref", "HEAD") == "janitor/job1"
+    assert _git(wt, "rev-parse", "HEAD") == head
+    assert bg_launch._twig_fallback_logged is False
+
+
+def test_stock_git_when_twig_is_not_installed(env: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No git-twig anywhere on PATH: stock git makes the worktree, and the daemon log says so once."""
+    bin_dir = tmp_path / "git-only"
+    bin_dir.mkdir()
+    (bin_dir / "git").symlink_to(exe("git"))
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setattr(bg_launch, "_twig_fallback_logged", False)
+    logged: list[str] = []
+    monkeypatch.setattr(bg_launch.state, "log_line", lambda name, message: logged.append(message))
+    assert bg_launch.shutil.which("git-twig", path=os.pathsep.join(os.get_exec_path())) is None
+    first = bg_launch.make_worktree(env["repo"], "job1")
+    bg_launch.make_worktree(env["repo"], "job2")
+    assert _git(first, "rev-parse", "--abbrev-ref", "HEAD") == "janitor/job1"
+    assert len(logged) == 1 and "git twig is not installed" in logged[0]
+
+
+@pytest.mark.parametrize("mode", ["fail", "branch"])
+def test_stock_git_when_twig_fails_before_registering(env: dict[str, Path], twig: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    """A twig that fails before registering: the branch it made goes, stock git makes the worktree, the log says why."""
+    monkeypatch.setenv("FAKE_TWIG_MODE", mode)
+    logged: list[str] = []
+    monkeypatch.setattr(bg_launch.state, "log_line", lambda name, message: logged.append(message))
+    wt = bg_launch.make_worktree(env["repo"], "job1")
+    assert twig.is_file()
+    assert _git(wt, "rev-parse", "--abbrev-ref", "HEAD") == "janitor/job1"
+    assert _git(wt, "rev-parse", "HEAD") == _git(env["repo"], "rev-parse", "HEAD")
+    assert len(logged) == 1 and "git twig new failed" in logged[0]
+
+
+def test_twig_failing_after_registering_leaves_the_worktree_and_raises(env: dict[str, Path], twig: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A twig that registered the worktree and then failed: nothing is retried into it or removed."""
+    monkeypatch.setenv("FAKE_TWIG_MODE", "late")
+    with pytest.raises(RuntimeError, match="after it began"):
+        bg_launch.make_worktree(env["repo"], "job1")
+    wt = bg_launch.worktree_root(env["repo"]) / "job1"
+    assert wt.is_dir()
+    assert _git(env["repo"], "rev-parse", "--verify", "--quiet", "refs/heads/janitor/job1")
+
+
+def test_twig_not_used_when_the_setting_is_off(env: dict[str, Path], twig: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """worktree_twig_enabled=false: stock git, and twig is never started."""
+    monkeypatch.setenv("CLAUDE_PLUGIN_OPTION_WORKTREE_TWIG_ENABLED", "false")
+    wt = bg_launch.make_worktree(env["repo"], "job1")
+    assert _git(wt, "rev-parse", "--abbrev-ref", "HEAD") == "janitor/job1"
+    assert not twig.exists()

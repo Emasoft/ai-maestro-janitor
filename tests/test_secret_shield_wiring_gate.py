@@ -7,8 +7,8 @@ the expected edit (a "modules" key in hooks/hooks.json, the only hooks file the 
 plugin.json declares none) until each blocker has shipped; it cannot stop someone editing this test.
 
 One modules entry loads no shield code and does not wait for the blockers: ./janitor-mods.ts, which
-loads the groups nudge, harness-command, guards, turns and sessions together because "modules" takes one
-path (TRDD-O6ZCSAK6, TRDD-GOLIQHY3, TRDD-WUIN2IGF). A modules entry loads its file and everything that file
+loads the groups nudge, harness-command, guards, turns, sessions and worktrees together because "modules" takes one
+path (TRDD-O6ZCSAK6, TRDD-GOLIQHY3, TRDD-WUIN2IGF, TRDD-WC4CCTLO). A modules entry loads its file and everything that file
 imports, so the tests at the end of this file pin its closure: nothing outside itself and the folders of its
 groups, so it never reaches hooks/secret-shield, hooks/liveness or hooks/janitor-agent. While the blockers are
 open this gate lets exactly ["./janitor-mods.ts"] through; every other modules value still waits for them.
@@ -42,7 +42,7 @@ NUDGE_ENTRY = NUDGE_DIR / "register.ts"
 
 # The combined entry (TRDD-O6ZCSAK6): "modules" takes one path, so this file loads every group of the janitor
 # together. It may import from itself and the folders of these groups, nothing else.
-GROUPS = ("nudge", "harness-command", "guards", "turns", "sessions")
+GROUPS = ("nudge", "harness-command", "guards", "turns", "sessions", "worktrees")
 MODS_ENTRY = _REPO / "hooks" / "janitor-mods.ts"
 MODS_ENTRY_ROOTS = (MODS_ENTRY, *(_REPO / "hooks" / group for group in GROUPS))
 
@@ -416,7 +416,7 @@ def test_closure_check_passes_a_clean_combined_entry(tmp_path: Path) -> None:
     assert import_closure_violations(entry, *roots) == []
 
 
-_LEAVES_ENTRY = "leaves janitor-mods.ts, nudge/, harness-command/, guards/, turns/, sessions/"
+_LEAVES_ENTRY = "leaves janitor-mods.ts, nudge/, harness-command/, guards/, turns/, sessions/, worktrees/"
 
 
 @pytest.mark.parametrize(

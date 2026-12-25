@@ -316,6 +316,22 @@ none of the rest**; the heartbeat, the daemon and the skills still work, and the
   clears, `/janitor-compact-context`, `/janitor-write-handoff`) was removed
   (TRDD-5AFVXQKS). `[janitor-resume]` remains for rate-limit recovery and the
   keep-going nudge.
+- **Worktrees made with git twig** (TRDD-WC4CCTLO, on by default, `worktree_twig_enabled`). When
+  [git twig](https://github.com/leostera/git-twig) is installed, the worktree of a subagent with
+  `isolation: "worktree"`, a workflow agent, `EnterWorktree` and `claude --worktree` is made by `git twig new`
+  through the mods event `vcs.isolate`: an ordinary linked worktree at the same path
+  (`.claude/worktrees/<name>`, a `/` of the name written `+`), on the same branch (`worktree-<name>`) and from the
+  same start (`worktree.baseRef`: the remote default branch, or your `HEAD`) as Claude Code's own, with the
+  gitignored files `.worktreeinclude` names copied in. Its tracked files are copy-on-write clones (macOS APFS,
+  Linux Btrfs or reflink XFS, Windows ReFS or Dev Drive), so they take no new space until they change. **Only
+  tracked files are shared**: build output, dependencies and other ignored files are written in full as before.
+  When its subagent ends, such a worktree is removed (`git twig remove`, never `--force`), with its branch, only if
+  it has no changed or untracked file, no commit found on no other branch and no lock; any doubt keeps it. A Bash
+  `git worktree add` is refused with the equivalent `git twig new` command; `list`, `remove`, `prune` and the other
+  subcommands pass. The janitor's own background jobs (`bg_launch.make_worktree`) use twig too. Where twig is
+  missing, fails, or the repository's own git config sets a filter, an include or an LFS program, stock git makes
+  the worktree as before and the session is told once. The janitor never installs git twig
+  (`npm install -g git-twig`, or Homebrew).
 
 ### Secret shield (vendored, not active yet)
 
@@ -862,6 +878,7 @@ scope) directly.
 | `heartbeat_cron` | `*/5 * * * *` | Cron expression for the heartbeat. |
 | `pr_reconciler_interval` | 900 | Min seconds between PR reconciliation passes. |
 | `worktree_janitor_interval` | 900 | Min seconds between worktree scans. |
+| `worktree_twig_enabled` | `true` | Make worktrees with git twig, refuse a Bash `git worktree add` with the `git twig new` in its place, remove a finished subagent's clean twig worktree (see Hooks). Only tracked files are shared. |
 | `trdd_drift_interval` | 3600 | Min seconds between TRDD drift checks. |
 | `trdd_reminder_interval` | 14400 | Min seconds between in-progress TRDD reminders. |
 | `task_pr_mismatch_interval` | 1800 | Min seconds between task/PR cross-checks. |

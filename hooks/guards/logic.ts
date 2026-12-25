@@ -9,6 +9,7 @@ import { publishLock } from "./publish-lock"
 import { releaseAge } from "./release-age"
 import { tokenBudget, type Meter } from "./token-budget"
 import { wikimemPath } from "./wikimem-path"
+import { worktreeTwig } from "./worktree-twig"
 
 // The janitor's guards of a tool call, in order, and how their answers become one: a deny wins over an ask, an ask
 // over nothing, and every note is kept. A deny ends the run, since nothing a later guard says could change it. A guard
@@ -21,6 +22,7 @@ export const GUARDS: readonly Guard[] = [
   { name: "bash-safety", tools: ["Bash"], ask: bashSafety },
   { name: "wikimem-path", tools: [...EDITS, "Bash"], ask: wikimemPath },
   { name: "agent-writer", tools: ["Bash"], ask: agentWriterGuard },
+  { name: "worktree-twig", tools: ["Bash"], ask: worktreeTwig },
   { name: "publish-lock", tools: EDITS, ask: publishLock },
   { name: "pkg-guard", tools: ["Bash", "Edit", "Write"], ask: pkgGuard },
   { name: "token-budget", tools: null, ask: tokenBudget },

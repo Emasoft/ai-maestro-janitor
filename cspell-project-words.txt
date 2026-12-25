@@ -4663,3 +4663,10 @@ upda
 gelb
 setitimer
 ITIMER
+worktreeinclude
+partialclone
+includeif
+reflink
+filemode
+caffeinate
+Btrfs

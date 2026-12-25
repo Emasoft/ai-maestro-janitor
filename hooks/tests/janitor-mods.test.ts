@@ -127,8 +127,10 @@ test("each event is registered once; the shared ones come first, then those of a
     expect(names.map(name => tool.matcher.tool.test(name))).toEqual(names.map((_, j) => i === j))
     expect(typeof tool.onError).toBe("function")
   }
-  // Only one other event looks at a part of its calls.
-  expect(rows.filter(r => r.matcher !== null && !tools.includes(r)).map(r => r.event)).toEqual(["classic.PostToolUse"])
+  // Three other events look at a part of their calls: the tool outputs the guards check, and the worktrees labelled twig.
+  const narrowed = rows.filter(r => r.matcher !== null && !tools.includes(r))
+  expect(narrowed.map(r => r.event)).toEqual(["classic.PostToolUse", "vcs.status", "vcs.release"])
+  expect(narrowed.slice(1).map(r => r.matcher)).toEqual([{ vcs: "twig" }, { vcs: "twig" }])
   const { tool_name: looksAt } = rows.find(r => r.event === "classic.PostToolUse")?.matcher
   expect(["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "mcp__a__b"].every(name => looksAt.test(name))).toBe(true)
   expect(["Read", "Edits", "BashOutput", "x_mcp__a", "Agent"].some(name => looksAt.test(name))).toBe(false)
@@ -363,13 +365,14 @@ test("in the engine, the nudge failing at session start leaves harness-command r
   expect(w.markerReads.length).toBe(1)
 })
 
-// ---------- The groups guards, turns and sessions (TRDD-WUIN2IGF) ----------
+// ---------- The groups guards, turns, sessions (TRDD-WUIN2IGF) and worktrees (TRDD-WC4CCTLO) ----------
 
 /** The classic events, each of one group, in the order they are registered. */
 const OWNED: readonly [string, string][] = [
   ["guards", "classic.PreToolUse"], ["guards", "classic.PostToolUse"],
   ["turns", "classic.UserPromptSubmit"], ["turns", "classic.Stop"], ["turns", "classic.StopFailure"], ["turns", "classic.SubagentStart"], ["turns", "classic.SubagentStop"],
   ["sessions", "classic.SessionStart"], ["sessions", "classic.SessionEnd"], ["sessions", "classic.ConfigChange"], ["sessions", "classic.FileChanged"],
+  ["worktrees", "vcs.isolate"], ["worktrees", "vcs.status"], ["worktrees", "vcs.release"],
 ]
 const WHO = { session_id: "abcdefgh-1", cwd: "/p", transcript_path: "" }
 const PAYLOADS: Readonly<Record<string, any>> = {
@@ -386,6 +389,9 @@ const PAYLOADS: Readonly<Record<string, any>> = {
   "classic.SessionEnd": { ...WHO, reason: "other" },
   "classic.ConfigChange": { ...WHO, source: "skills" },
   "classic.FileChanged": { ...WHO, file_path: "/p/.gitignore" },
+  "vcs.isolate": { name: "agent-a1", from: "/p", for: "agent", agentId: "a1", base: "fresh" },
+  "vcs.status": { path: "/p/.claude/worktrees/agent-a1", name: "agent-a1", vcs: "twig", since: "abc" },
+  "vcs.release": { path: "/p/.claude/worktrees/agent-a1", name: "agent-a1", vcs: "twig", isDiscard: false, reason: "the subagent ended" },
 }
 
 /** A `$` whose every call fails as the engine's do, by a rejection. The log works, and a timer never comes. */
@@ -421,7 +427,7 @@ for (const [group, event] of [...OF_A_TURN, ...OWNED]) {
   })
 }
 
-test("each classic event lets the event go on when its handler ran out of time", async () => {
+test("each event of one group lets the event go on when its handler ran out of time", async () => {
   for (const [, event] of OWNED) {
     const answer = { from: "below" }
     expect(await registered().find(r => r.event === event)?.onError({}, PAYLOADS[event], async () => answer), event).toBe(answer)

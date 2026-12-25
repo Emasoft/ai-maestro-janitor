@@ -93,7 +93,7 @@ def _claude_bin() -> str:
     return "claude"
 
 
-def _git(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def _git(project_root: Path, *args: str, extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     """Run git in project_root, bounded by _GIT_TIMEOUT_S; a timeout raises LaunchRefused.
 
     A timed-out git call has unknown state, so the launcher refuses and touches nothing more.
@@ -103,6 +103,8 @@ def _git(project_root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     only drops OPTIONAL locks, so the `worktree add` and `worktree remove` calls keep their own."""
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    if extra_env:
+        env.update(extra_env)
     try:
         return subprocess.run(
             [exe("git", env), "-C", str(project_root), *args],
@@ -140,8 +142,61 @@ def _session_epoch(name: object) -> int:
     return int(m.group(1)) if m else 0
 
 
+# Set once a process has said that stock git made a worktree in place of git twig: one line per daemon run, not one per
+# launch (TRDD-WC4CCTLO, decision 3).
+_twig_fallback_logged = False
+_TWIG_OFF = frozenset({"false", "0", "no", "off"})
+
+
+def _twig_enabled() -> bool:
+    """The setting worktree_twig_enabled; on unless it says no."""
+    raw = state.plugin_option("CLAUDE_PLUGIN_OPTION_WORKTREE_TWIG_ENABLED")
+    return raw is None or raw.strip().lower() not in _TWIG_OFF
+
+
+def _log_twig_fallback(reason: str) -> None:
+    global _twig_fallback_logged
+    if _twig_fallback_logged:
+        return
+    _twig_fallback_logged = True
+    state.log_line("daemon", f"bg-launch: {reason}, so stock git made the worktree (a full copy of every tracked file); install git-twig to share them, or set worktree_twig_enabled to false")
+
+
+def _registered(project_root: Path, path: Path) -> bool:
+    """Whether git lists a worktree at path; a listing that fails counts as registered, so nothing is retried into it."""
+    listed = _git(project_root, "worktree", "list", "--porcelain", "-z")
+    if listed.returncode != 0:
+        return True
+    return any(line == f"worktree {path}" or line == f"worktree {path.resolve()}" for line in listed.stdout.split("\0"))
+
+
+def _twig_new(project_root: Path, branch: str, path: Path, start: str) -> bool:
+    """Make the worktree with git twig (copy-on-write tracked files, TRDD-WC4CCTLO); False when stock git should make it.
+
+    False when twig is not installed, or failed before it registered anything (the branch this attempt made is deleted
+    while it still stands at `start`). A twig that failed after registering raises: its half-made worktree is left as
+    it is for a person to look at, never retried into or removed (twig's own advice)."""
+    twig = shutil.which("git-twig", path=os.pathsep.join(os.get_exec_path()))
+    if twig is None:
+        _log_twig_fallback("git twig is not installed")
+        return False
+    # --no-track before -b keeps the copy-on-write path (twig 0.9). git finds git-twig on PATH, so its folder comes first.
+    extra = {"PATH": os.pathsep.join([str(Path(twig).parent), os.environ.get("PATH", "")])}
+    made = _git(project_root, "twig", "new", "--no-track", "-b", branch, str(path), start, extra_env=extra)
+    if made.returncode == 0:
+        return True
+    reason = (made.stderr.strip().splitlines() or [f"exit {made.returncode}"])[-1]
+    if path.exists() or _registered(project_root, path):
+        raise RuntimeError(f"git twig new failed after it began {path} ({reason}); left as it is, look at it with git twig list")
+    _git(project_root, "update-ref", "-d", f"refs/heads/{branch}", start)
+    _log_twig_fallback(f"git twig new failed ({reason})")
+    return False
+
+
 def make_worktree(project_root: Path, job_id: str) -> Path:
-    """Create branch janitor/<job_id> and its worktree at HEAD; return the worktree path."""
+    """Create branch janitor/<job_id> and its worktree at HEAD; return the worktree path.
+
+    git twig makes it when it is installed and the setting worktree_twig_enabled is on, else stock git, as before."""
     _check_job_id(job_id)
     path = worktree_root(project_root) / job_id
     branch = f"janitor/{job_id}"
@@ -151,6 +206,14 @@ def make_worktree(project_root: Path, job_id: str) -> Path:
     if exists.returncode == 0:
         raise LaunchRefused(f"branch already exists: {branch}")
     path.parent.mkdir(parents=True, exist_ok=True)
+    if _twig_enabled():
+        # The commit, not the name HEAD: the same start for twig, for the cleanup of a failed attempt and for stock git.
+        head = _git(project_root, "rev-parse", "--verify", "HEAD^{commit}")
+        if head.returncode != 0:
+            raise RuntimeError(f"git rev-parse HEAD failed (exit {head.returncode}): {head.stderr.strip()}")
+        start = head.stdout.strip()
+        if _twig_new(project_root, branch, path, start):
+            return path
     added = _git(project_root, "worktree", "add", "-b", branch, str(path), "HEAD")
     if added.returncode != 0:
         raise RuntimeError(f"git worktree add failed (exit {added.returncode}): {added.stderr.strip()}")

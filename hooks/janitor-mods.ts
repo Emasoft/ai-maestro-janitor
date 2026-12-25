@@ -1,14 +1,15 @@
 // The one hooks module of the janitor (TRDD-O6ZCSAK6, TRDD-WUIN2IGF): "modules" in hooks.json takes one path, so
-// this file loads five groups, each in a folder of its own:
+// this file loads six groups, each in a folder of its own:
 //   nudge, harness-command   an open session: idle nudge, commands typed for Claude, two tools
 //   guards                   tool calls, and the token count of the running turn
 //   turns                    prompts, turn ends, subagents
 //   sessions                 session start and end, changed settings and files, the proof that this module runs
+//   worktrees                the worktree of a subagent or a session, made with git twig (TRDD-WC4CCTLO)
 // A second `on` for the same event and matcher stops a module from loading, so each event is registered once
 // here: nudge, then harness-command, then the group that owns the event, then the rest of the chain. turn.start runs
 // nudge, then guards, and turn.complete is the nudge's alone. No decision is made in this file.
 //
-// It may import from those five folders only: tests/test_secret_shield_wiring_gate.py follows the
+// It may import from those six folders only: tests/test_secret_shield_wiring_gate.py follows the
 // imports from here and refuses any that reaches another mod (secret-shield, liveness, janitor-agent).
 import type { EngineInterface, Register } from "claude-code"
 
@@ -17,6 +18,7 @@ import { harnessPromptSubmit, harnessSessionStart, harnessSessionState, harnessS
 import { nudgePromptSubmit, nudgeSessionStart, nudgeSessionState, nudgeSessionStop, nudgeTurnComplete, nudgeTurnStart } from "./nudge/register"
 import { sessionsConfigChange, sessionsFileChanged, sessionsSessionEnd, sessionsSessionStart, sessionsUserPromptSubmit } from "./sessions/register"
 import { turnsStop, turnsStopFailure, turnsSubagentStart, turnsSubagentStop, turnsUserPromptSubmit, turnsUserPromptSubmitFailed } from "./turns/register"
+import { VCS, worktreesIsolate, worktreesRelease, worktreesStatus } from "./worktrees/register"
 
 type Pass<E, R> = (e: E) => Promise<R>
 type Step<E, R> = (e: E, next: Pass<E, R>) => R | Promise<R>
@@ -168,5 +170,24 @@ export const register: Register = (on, options) => {
     e, next, "sessions",
     (seen, below) => sessionsFileChanged($, seen, below),
     (mod, err) => logThrow($, "classic.FileChanged", mod, err),
+  )).catch(($, e, next) => next(e))
+
+  // ---------- worktrees: the copy a subagent or a session works in, made with git twig ----------
+  // A throw, or a handler out of time, hands the event on: the engine then makes the worktree, or for a copy of this
+  // group answers that it cannot tell (vcs.status) and keeps it (vcs.release). Nothing is removed on a failure.
+  on("vcs.isolate", ($, e, next) => contained(
+    e, next, "worktrees",
+    (seen, below) => worktreesIsolate($, seen, below, options),
+    (mod, err) => logThrow($, "vcs.isolate", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("vcs.status", { vcs: VCS }, ($, e, next) => contained(
+    e, next, "worktrees",
+    (seen, below) => worktreesStatus($, seen, below),
+    (mod, err) => logThrow($, "vcs.status", mod, err),
+  )).catch(($, e, next) => next(e))
+  on("vcs.release", { vcs: VCS }, ($, e, next) => contained(
+    e, next, "worktrees",
+    (seen, below) => worktreesRelease($, seen, below),
+    (mod, err) => logThrow($, "vcs.release", mod, err),
   )).catch(($, e, next) => next(e))
 }

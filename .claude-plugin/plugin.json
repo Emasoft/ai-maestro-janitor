@@ -135,6 +135,13 @@
       "default": 6,
       "sensitive": false
     },
+    "worktree_twig_enabled": {
+      "title": "Make worktrees with git twig (TRDD-WC4CCTLO)",
+      "description": "When true (default) and git twig is installed, the worktree of a subagent, a workflow agent, EnterWorktree, --worktree and the janitor's own background jobs is made by `git twig new`, whose tracked files are copy-on-write clones of the source checkout (macOS APFS, Linux Btrfs or reflink XFS, Windows ReFS or Dev Drive), at the same path, branch and start as Claude Code's own; such a worktree is removed when its subagent ends only if it holds no changed or untracked file, no commit of its own and no lock. A Bash `git worktree add` is refused with the equivalent `git twig new`. Only tracked files are shared: build output, dependencies and other ignored files are not. Where twig is missing or fails, stock git makes the worktree and the session is told once. The janitor never installs git twig. Set false to turn all of this off.",
+      "type": "boolean",
+      "default": true,
+      "sensitive": false
+    },
     "precommit_ubs_mode": {
       "title": "Pre-commit UBS gate mode",
       "description": "How the janitor pre-commit hook treats a CRITICAL finding of the Ultimate Bug Scanner (TRDD-DCAE3039). \"block\" (default): the commit is refused. \"advisory\": the findings are printed and the commit goes through. A UBS error or timeout, or a missing ubs, always refuses in both modes.",

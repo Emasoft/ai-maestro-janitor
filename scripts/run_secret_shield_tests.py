@@ -66,11 +66,11 @@ _DEFAULT_TIMEOUT_SEC = 300
 # measured 2026-12-24 on Claude Code 2.1.354, TRDD-WUIN2IGF); a removed test must lower its count in the same commit.
 _MIN_PASSED = {
     "secret-shield": 800, "liveness": 15, "janitor-agent": 42, "nudge": 45, "harness-command": 29,
-    "guards": 78, "turns": 297, "sessions": 88, "janitor-mods": 65,
+    "guards": 83, "turns": 297, "sessions": 88, "worktrees": 27, "janitor-mods": 71,
 }
 
-# hooks/janitor-mods.ts is one file that loads five groups, not a hooks/<mod> folder (TRDD-O6ZCSAK6, TRDD-WUIN2IGF).
-# Its run assembles that file, the five groups it may import and its own test of hooks/tests, and nothing else of
+# hooks/janitor-mods.ts is one file that loads six groups, not a hooks/<mod> folder (TRDD-O6ZCSAK6, TRDD-WUIN2IGF, TRDD-WC4CCTLO).
+# Its run assembles that file, the six groups it may import and its own test of hooks/tests, and nothing else of
 # hooks/: an import that reaches another mod then fails to load here too.
 # WHY the tests of the groups are left out of it: those of nudge and harness-command simulate minutes of clock second by
 # second, and in the one run with both ticking, 7 of the 33 nudge tests hit the 5 s per-test limit of the kit
@@ -78,14 +78,14 @@ _MIN_PASSED = {
 # Those of guards, turns and sessions check every file and program of one group, and in the entry another group writes
 # beside it. All run against their own register.ts, under their own names above.
 _ENTRY_MOD = "janitor-mods"
-_ENTRY_MODS = ("nudge", "harness-command", "guards", "turns", "sessions")
+_ENTRY_MODS = ("nudge", "harness-command", "guards", "turns", "sessions", "worktrees")
 # The groups --with-mod-tests runs once more through the entry.
 _RERUN_IN_ENTRY = ("nudge", "harness-command")
 # The groups that a plain `--mod janitor-mods` tests first, each against its own register.ts.
 # WHY here and not three more names in publish.py's _MOD_TESTS: the commit gate refuses every edit of publish.py, because
 # UBS cannot finish its header_injection check on that file and a partial scan blocks. So the release asks for the entry
 # and gets the groups that only the entry loads.
-_TESTED_WITH_ENTRY = ("guards", "turns", "sessions")
+_TESTED_WITH_ENTRY = ("guards", "turns", "sessions", "worktrees")
 # Groups whose tests are hooks/tests/<group>*, not hooks/<group>/tests.
 _TESTS_IN_SHARED_FOLDER = ("guards", "turns")
 # Groups compared with what their Python hooks answered: tests/fixtures/mod-parity/<group>.
