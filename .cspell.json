@@ -57,6 +57,22 @@
   ],
   "overrides": [
     {
+      "filename": "design/tasks/TRDD-20261225_003620+0100-WC4CCTLO-*.md",
+      "words": ["worktreeinclude"]
+    },
+    {
+      "filename": "scripts/lib/spawn_watch.py",
+      "words": ["caffeinate", "SUBCOMMANDED", "ugrep", "psecret", "bsdshortinfo", "vnodepathinfo"]
+    },
+    {
+      "filename": "tests/test_nudge_snapshot.py",
+      "words": ["SYSTEMROOT"]
+    },
+    {
+      "filename": "tests/test_spawn_watch.py",
+      "words": ["ugrep"]
+    },
+    {
       "filename": "design/tasks/TRDD-20261224_141409+0100-JA7BSWQK-*.md",
       "words": ["logprocesses"]
     },
