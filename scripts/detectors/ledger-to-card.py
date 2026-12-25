@@ -103,11 +103,11 @@ _HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "FLEET-AWAITING-DISMISS", 
 # deduped by its id (the legacy one-record slot is re-armed only once a later record is healthy). Two such rows far apart
 # are two separate items, not one lasting condition, so the two-fires-an-hour-apart rule does not apply to them: only
 # REPEAT_COUNT distinct fires make a recurrence.
-# Each row of a SPAWN-002/3/4 code is about one culprit: two rows far apart are two storms, not one lasting condition.
-_ONE_ROW_PER_ITEM_CODES = frozenset({"MEMPASS-STALE-CLAIM", "MEMPASS-ORPHANED", "SPAWN-002", "SPAWN-003", "SPAWN-004"})
+# Each row of a STORM-002/3/4 code is about one culprit: two rows far apart are two storms, not one lasting condition.
+_ONE_ROW_PER_ITEM_CODES = frozenset({"MEMPASS-STALE-CLAIM", "MEMPASS-ORPHANED", "STORM-002", "STORM-003", "STORM-004"})
 
 # WHY: the watch saw this storm in two samples in a row and writes one row per version in 7 days: one row opens the card.
-_FIRST_ROW_CODES = frozenset({"SPAWN-001"})
+_FIRST_ROW_CODES = frozenset({"STORM-001"})
 
 _SEV_TO_TICKET = {
     "CRITICAL": "critical",

@@ -53,7 +53,7 @@ SEARCH_BUDGET_S = 15.0  # naming inline commands, per beat, all of them together
 CACHE_MAX = 200
 HEARTBEAT_FRESH_S = 3600
 JANITOR = "ai-maestro-janitor"
-CODE_JANITOR, CODE_PLUGIN, CODE_SESSION, CODE_OTHER = "SPAWN-001", "SPAWN-002", "SPAWN-003", "SPAWN-004"
+CODE_JANITOR, CODE_PLUGIN, CODE_SESSION, CODE_OTHER = "STORM-001", "STORM-002", "STORM-003", "STORM-004"
 
 _PLUGIN_RE = re.compile(r"/plugins/cache/([^/\s'\"]+)/([^/\s'\"]+)/([^/\s'\"]+)")
 _JANITOR_DATA = f"/plugins/data/{JANITOR}-"

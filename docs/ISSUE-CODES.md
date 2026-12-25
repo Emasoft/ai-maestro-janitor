@@ -499,20 +499,20 @@ unattended access to your repository.
 | `SELFINT-003` | MEDIUM | none | janitor:janitor-self-integrity | a janitor skill has lost its integrity notice: {path} |
 | `SELFINT-004` | HIGH | none | janitor:integrity-repin | the C3 last-good pin has declined to advance for {declines} consecutive fires |
 
-### SPAWN
-
-| Code | Severity | Fix | Emitter | Summary |
-|---|---|---|---|---|
-| `SPAWN-001` | HIGH | none | janitor:spawn-watch | the janitor itself starts 8 or more processes per second |
-| `SPAWN-002` | HIGH | none | janitor:spawn-watch | a plugin or Herdr mod starts 8 or more processes per second |
-| `SPAWN-003` | MEDIUM | none | janitor:spawn-watch | a command run by a session of this project starts 40 or more processes per second |
-| `SPAWN-004` | HIGH | none | janitor:spawn-watch | a script or program outside every plugin starts 8 or more processes per second |
-
 ### STATE
 
 | Code | Severity | Fix | Emitter | Summary |
 |---|---|---|---|---|
 | `STATE-001` | HIGH | none | janitor:state-guard | a janitor state file is unreadable: {path} |
+
+### STORM
+
+| Code | Severity | Fix | Emitter | Summary |
+|---|---|---|---|---|
+| `STORM-001` | HIGH | none | janitor:spawn-watch | the janitor itself starts 8 or more processes per second |
+| `STORM-002` | HIGH | none | janitor:spawn-watch | a plugin or Herdr mod starts 8 or more processes per second |
+| `STORM-003` | MEDIUM | none | janitor:spawn-watch | a command run by a session of this project starts 40 or more processes per second |
+| `STORM-004` | HIGH | none | janitor:spawn-watch | a script or program outside every plugin starts 8 or more processes per second |
 
 ### WFSEC
 

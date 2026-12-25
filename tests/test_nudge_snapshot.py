@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 import pytest
+from exe_path import exe
 
 _REPO = Path(__file__).resolve().parent.parent
 _SCRIPT = _REPO / "scripts" / "nudge_snapshot.py"
@@ -234,7 +235,7 @@ def _repo(env: dict[str, object]) -> Path:
     (project / "tracked.txt").write_text("a\n")
     identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
     for args in (["init", "-q"], ["add", ".gitignore", "tracked.txt"], ["commit", "-q", "-m", "baseline"]):
-        subprocess.run(["git", *identity, *args], cwd=str(project), env=e, capture_output=True, check=True, timeout=30)
+        subprocess.run([exe("git"), *identity, *args], cwd=str(project), env=e, capture_output=True, check=True, timeout=30)
     return project
 
 

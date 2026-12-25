@@ -41,7 +41,7 @@ def dispatch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     return module
 
 
-def finding(dispatch: Any, msg: str, *, age: int = 0, code: str = "SPAWN-003", src: str = "spawn-watch") -> None:
+def finding(dispatch: Any, msg: str, *, age: int = 0, code: str = "STORM-003", src: str = "spawn-watch") -> None:
     dispatch.findings_ledger.record(sev="MEDIUM", code=code, src=src, msg=msg, now=int(time.time()) - age)
 
 
@@ -61,7 +61,7 @@ def test_a_finding_reaches_stdout_once_beside_the_quiet_token(dispatch: Any, cap
     finding(dispatch, "something else", src="daemon", age=60)
     lines = fire(dispatch, capsys)
     assert len(shown(lines)) == 1
-    assert shown(lines)[0].startswith("[findings] MEDIUM SPAWN-003 (spawn-watch): own command in proj")
+    assert shown(lines)[0].startswith("[findings] MEDIUM STORM-003 (spawn-watch): own command in proj")
     assert "[janitor-quiet]" in lines
     assert not any("something else" in line for line in lines)
     assert not shown(fire(dispatch, capsys))
@@ -100,9 +100,9 @@ def test_a_newer_finding_is_shown_and_the_shown_ones_are_not(dispatch: Any, caps
 
 def test_two_findings_of_one_second_are_each_shown_once(dispatch: Any, capsys: Any) -> None:
     now = int(time.time()) - 30
-    dispatch.findings_ledger.record(sev="MEDIUM", code="SPAWN-003", src="spawn-watch", msg="one storm", now=now)
+    dispatch.findings_ledger.record(sev="MEDIUM", code="STORM-003", src="spawn-watch", msg="one storm", now=now)
     first = shown(fire(dispatch, capsys))
-    dispatch.findings_ledger.record(sev="MEDIUM", code="SPAWN-003", src="spawn-watch", msg="other storm", now=now)
+    dispatch.findings_ledger.record(sev="MEDIUM", code="STORM-003", src="spawn-watch", msg="other storm", now=now)
     second = shown(fire(dispatch, capsys))
     assert len(first) == 1 and "one storm" in first[0]
     assert len(second) == 1 and "other storm" in second[0]
@@ -118,8 +118,8 @@ def test_the_first_run_shows_only_the_last_24_hours(dispatch: Any, capsys: Any) 
 
 def test_an_ignored_code_is_not_shown(dispatch: Any, capsys: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     finding(dispatch, "ignored storm")
-    finding(dispatch, "wanted storm", code="SPAWN-004")
-    monkeypatch.setattr(dispatch.findings_ledger, "is_suppressed", lambda code, *_a: code == "SPAWN-003")
+    finding(dispatch, "wanted storm", code="STORM-004")
+    monkeypatch.setattr(dispatch.findings_ledger, "is_suppressed", lambda code, *_a: code == "STORM-003")
     lines = shown(fire(dispatch, capsys))
     assert len(lines) == 1 and "wanted storm" in lines[0]
 
