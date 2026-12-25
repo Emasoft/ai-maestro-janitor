@@ -1,10 +1,10 @@
 ---
 trdd-id: OM29HYP7
 title: Run the quiet heartbeat from a mod timer at zero model tokens
-column: todo
+column: dev
 status: tasked
 created: 2026-11-29T23:55:58+0100
-updated: 2026-12-25T13:24:58+0100
+updated: 2026-12-25T13:26:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -30,6 +30,7 @@ every cron fire is a billed model turn (96 a day per armed session at */15). Pro
 ## Approval log
 
 - 2026-11-29T23:55:58+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T13:26:13+0100 — column → dev by main-agent@ai-maestro-janitor. step (a) starts on feat/mods-migration
 
 ## Design 2026-12-23 (replaces the proposal above)
 
