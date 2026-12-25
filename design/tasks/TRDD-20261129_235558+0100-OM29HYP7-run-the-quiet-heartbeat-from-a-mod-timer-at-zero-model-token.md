@@ -4,7 +4,7 @@ title: Run the quiet heartbeat from a mod timer at zero model tokens
 column: dev
 status: tasked
 created: 2026-11-29T23:55:58+0100
-updated: 2026-12-25T13:26:13+0100
+updated: 2026-12-25T13:32:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -65,3 +65,4 @@ Source: a read-only map of the merged code (feat/mods-migration, merge 5bb4f8a32
 5. Several stamps are spent when a line is printed (reload, renew, repeats of a line). The daemon must merge results that no session has read, never overwrite them. A trial run beside the cron must use its own state folder, or it takes findings away from the cron.
 6. Stays outside the daemon: the rate limit recovery (a daemon run proves nothing about the API), the roll-back of a crash-looping daemon, and the start or restart of the daemon. A host where an ai-maestro server owns the daemon keeps the cron.
 Order, the cron works after every step: (a) dispatch.py gets one lock per project, a time limit for the whole run (TRDD-X3SULDUH) and a JSON output mode; (b) the session card; (c) the daemon runs the dispatcher as a trial with its own state; (d) the mod reads results and gains the two reload cases, rate limit recovery and the daemon start; (e) change over behind a switch, with point 1; (f) on by default, texts and token accounting.
+Limit of point 1: the code before line 2290 of scripts/daemon.py and the RECOVERY_RUNG row of the pane policy were not read; read them before step (e).

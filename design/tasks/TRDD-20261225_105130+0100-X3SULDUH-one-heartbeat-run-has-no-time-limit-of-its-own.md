@@ -1,10 +1,10 @@
 ---
 trdd-id: X3SULDUH
 title: One heartbeat run has no time limit of its own
-column: todo
+column: dev
 status: tasked
 created: 2026-12-25T10:51:30+0100
-updated: 2026-12-25T10:51:30+0100
+updated: 2026-12-25T13:32:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -41,3 +41,8 @@ Give the run a budget (for example 180 s). When it is used up, start no further 
 ## Approval log
 
 - 2026-12-25T10:51:30+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T13:32:29+0100 — column → dev by main-agent@ai-maestro-janitor. built together with step (a) of OM29HYP7
+
+## STATE
+
+2026-12-25: being built on feat/mods-migration as part of step (a) of TRDD-OM29HYP7, with a limit of 240 s, because a caller was seen cutting a run at 280 s.
