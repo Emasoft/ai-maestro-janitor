@@ -4,7 +4,7 @@ title: Make every agent create worktrees with git twig
 column: dev
 status: tasked
 created: 2026-12-25T00:36:20+0100
-updated: 2026-12-25T06:19:52+0100
+updated: 2026-12-25T09:06:31+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -85,3 +85,11 @@ WAITS FOR THE OWNER: one folder, one cache and one lock stay, but finished progr
 The other choice for the owner, not tested: one identical CARGO_TARGET_DIR for everything, one re-entrant lock around each whole cargo command, and programs copied out before the lock is released. Cost: a long `cargo run` or test blocks every project, and build scripts that call cargo hang until they are edited.
 Also needed with the link: `target/` in .gitignore does not match a link, so git would show it as untracked. Add `target` to .git/info/exclude or change .gitignore. Still wrong in both layouts: a registry crate whose build script reads an undeclared environment variable can carry the value of one project into another (one made-up case).
 The size figures (936 MB against 1531 MB) are single runs of a worker with the one-target layout, not with the recommended one.
+
+## Twig part, worker result 2026-12-25
+
+Built on branch feat/mods-migration (report reports/mods-forge-agent/20261225_085039+0100-twig-worktrees.md). By the report: the suites and Python tests of the changed parts pass, 31 checks with real git and twig pass, and one live session with the whole plugin made a subagent worktree through twig (copy-on-write), removed it when it ended, and refused git worktree add. I read the new logic, the guard and the changes to existing files; not the tests.
+OPEN, owner decision: the guard does not see `git worktree add` behind the administrator-rights wrapper. The worker took that word out of the guard list because jev-auto-allow refused to write a file that holds it.
+OPEN: a kept twig worktree is probably never swept by Claude Code (inferred from its docs, not tested). It must be covered by the worktree cleanup, TRDD-3Q2S97DT and TRDD-G9BEXFX6, before this ships.
+OPEN: janitor job worktrees are made under the DATA folder on the main disk. For a repository on another disk nothing can be shared, twig then writes full copies. TRDD-980I24VN (move them inside the project) fixes this.
+Not tried: twig through bg_launch, an interactive terminal, the Desktop app, Linux, Windows.
