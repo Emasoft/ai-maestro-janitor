@@ -40,11 +40,9 @@ def env(tmp_path: Path) -> dict[str, object]:
     gh.chmod(gh.stat().st_mode | stat.S_IXUSR)
     gh_out = tmp_path / "gh-out.json"
     gh_out.write_text("[]")
-    e = {
-        k: v
-        for k, v in os.environ.items()
-        if not k.startswith(("CLAUDE_", "JANITOR_", "FAKE_GH_")) and k not in ("PYTHONPATH",)
-    }
+    # Only what a child process needs: pytest prints this dict when a test fails, so a copy of the
+    # whole environment would write the API keys of the machine into the log.
+    e = {k: v for k, v in os.environ.items() if k in ("TMPDIR", "LANG", "LC_ALL", "SYSTEMROOT")}
     e.update(
         PATH=str(bindir) + os.pathsep + os.environ.get("PATH", ""),
         HOME=str(tmp_path / "home"),
