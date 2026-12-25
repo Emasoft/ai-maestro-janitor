@@ -21,7 +21,7 @@ approval-datetime: 2026-12-25T03:02:34+0100
 
 # Tests must not see the API keys of the machine
 
-On 2026-12-25 a failing test of tests/test_nudge_snapshot.py printed its fixture, a copy of the whole environment, and a live API key landed in a local test log. That helper is fixed (675a50fad). A search counts 100 test files that copy the environment in some form.
+On 2026-12-25 a failing test of tests/test_nudge_snapshot.py printed its fixture, a copy of the whole environment, and a live API key landed in a local test log. That helper is fixed (755b5d1ad). A search counts 100 test files that copy the environment in some form.
 
 Fix once for all: tests/conftest.py drops every variable whose name marks a secret (scripts/lib/secret_names.py) before the first test module loads, as it already does for host plugin options.
 
