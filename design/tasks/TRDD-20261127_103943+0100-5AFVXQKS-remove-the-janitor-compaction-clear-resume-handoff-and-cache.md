@@ -1,10 +1,10 @@
 ---
 trdd-id: 5AFVXQKS
 title: Remove the janitor compaction, clear, resume, handoff and cache-expiry machinery and leave Claude Code auto-compact alone
-column: dev
+column: todo
 status: tasked
 created: 2026-11-27T10:39:43+0100
-updated: 2026-12-25T09:28:50+0100
+updated: 2026-12-25T11:54:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -42,6 +42,7 @@ Scope (inventory 2026-11-27, to be confirmed by a full sweep before deleting):
 
 - 2026-11-27T10:39:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-25T09:28:50+0100 — column → dev by main-agent@ai-maestro-janitor.
+- 2026-12-25T11:54:18+0100 — column → todo by main-agent@ai-maestro-janitor.
 
 ## Decisions 2026-11-27
 
@@ -54,3 +55,4 @@ A1 landed in a98b0732e (hooks.json entries, four skills, cold-cache daemon task,
 
 Step D defect found 2026-11-29 (verified at HEAD): claudemd_queue.drain_if_queued() has no caller left; its only caller was scripts/hooks/post-compact-resume.py (line 864 before a5bca9843), which step C removed, so scripts/detectors/claudemd-migration-queue.py now queues a CLAUDE.md wikimem-index write that nothing performs, and its proposals (fastedit TRDD-D2PY6EQT) would rewrite CLAUDE.md on approval and reset every session's prompt cache. The queue ALSO failed to drain before 3.10.0 (fastedit saw it recurring since 2026-09-14 and CLAUDE.md unchanged after a 3.9.9 compaction), for a cause not yet found. Fix in step D: retire the queue detector and its proposal, or give the write a consumer that runs at a moment that already pays the invalidation; first find why it did not drain on 3.9.9.
 - 2026-12-24, decided for step D: the queue is retired, not given a new consumer. scripts/detectors/claudemd-migration-queue.py and scripts/lib/claudemd_queue.py only record that CLAUDE.md is stale and print that it 'will drain on next compaction'; nothing in scripts/ or hooks/ calls drain_if_queued (checked again today). A new consumer would write CLAUDE.md by itself and reset the prompt cache of every session, which the owner wanted to stop. Why it did not drain on 3.9.9 no longer matters once the code is gone. The index can still be written by hand (claudemd_slim.py). In the same step: remove what is left without a caller in scripts/lib/transcript_roles.py after the handoff code went (is_heartbeat_reply, is_heartbeat_status_reply, heartbeat_run_key, each checked with tldr references first). This also ends the test owed on the archived TRDD-IYNS7H83 (its bracket-tag rule had no test against real dispatcher output). Start after the storm watch worker has finished with dispatch.py.
+2026-12-25: step D starts after the release, not before it: each removal is a full-suite risk that would only show inside publish.py. The worker was stopped partway. Its change (queue detector, library and test deleted, dispatch.py entries removed) is saved as reports_dev/main-agent/step-d-partial-20261225.patch and the worktree is back at HEAD. Still to do in step D also: the daemon write of daemon-wake-covered.ts, which nothing reads any more.

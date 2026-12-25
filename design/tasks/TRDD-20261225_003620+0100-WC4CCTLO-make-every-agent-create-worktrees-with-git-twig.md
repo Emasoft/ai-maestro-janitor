@@ -4,7 +4,7 @@ title: Make every agent create worktrees with git twig
 column: dev
 status: tasked
 created: 2026-12-25T00:36:20+0100
-updated: 2026-12-25T09:29:00+0100
+updated: 2026-12-25T11:54:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -85,6 +85,7 @@ WAITS FOR THE OWNER: one folder, one cache and one lock stay, but finished progr
 The other choice for the owner, not tested: one identical CARGO_TARGET_DIR for everything, one re-entrant lock around each whole cargo command, and programs copied out before the lock is released. Cost: a long `cargo run` or test blocks every project, and build scripts that call cargo hang until they are edited.
 Also needed with the link: `target/` in .gitignore does not match a link, so git would show it as untracked. Add `target` to .git/info/exclude or change .gitignore. Still wrong in both layouts: a registry crate whose build script reads an undeclared environment variable can carry the value of one project into another (one made-up case).
 The size figures (936 MB against 1531 MB) are single runs of a worker with the one-target layout, not with the recommended one.
+Before the owner decides, the recommended layout is tried on the real crate memgrep with the clones in tests_dev/cargo-shared-checks/cargo-real2: right program, size, time. Two questions also need an answer here: how the `cargo` front script gets in front of the real one and for whom, and who changes the other projects. Linking `target` and the ignore entry in another project is the job of the session of that project, not of this one.
 
 ## Twig part, worker result 2026-12-25
 
@@ -94,3 +95,4 @@ OPEN: a kept twig worktree is probably never swept by Claude Code (inferred from
 OPEN: janitor job worktrees are made under the DATA folder on the main disk. For a repository on another disk nothing can be shared, twig then writes full copies. TRDD-980I24VN (move them inside the project) fixes this.
 Not tried: twig through bg_launch, an interactive terminal, the Desktop app, Linux, Windows.
 Commit 7703270e9 on feat/mods-migration, made by the main agent; its 17 files equal the ones the final checks ran on. The six guard removals were repeated on that code, all red. The part that refuses git worktree add counts as incomplete until the owner decides on the administrator-rights wrapper.
+Decided 2026-12-25 by the main agent, on the advice of the advisor: the guard stays as it is for a `git worktree add` behind the administrator-rights wrapper. On this machine jev-auto-allow already refuses commands with administrator rights. The gap is documented here and in the commit message.

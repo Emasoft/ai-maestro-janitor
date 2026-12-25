@@ -1,10 +1,10 @@
 ---
 trdd-id: ROG60LFB
 title: Tests must not see the API keys of the machine
-column: dev
+column: todo
 status: tasked
 created: 2026-12-25T03:02:34+0100
-updated: 2026-12-25T09:28:55+0100
+updated: 2026-12-25T11:54:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -34,3 +34,8 @@ Fix once for all: tests/conftest.py drops every variable whose name marks a secr
 
 - 2026-12-25T03:02:34+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-25T09:28:55+0100 — column → dev by main-agent@ai-maestro-janitor.
+- 2026-12-25T11:54:23+0100 — column → todo by main-agent@ai-maestro-janitor.
+
+## State 2026-12-25
+
+Not started. Starts after the release, because it changes the environment of every test.
