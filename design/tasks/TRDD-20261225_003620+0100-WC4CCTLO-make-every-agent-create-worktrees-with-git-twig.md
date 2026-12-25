@@ -4,7 +4,7 @@ title: Make every agent create worktrees with git twig
 column: dev
 status: tasked
 created: 2026-12-25T00:36:20+0100
-updated: 2026-12-25T02:51:14+0100
+updated: 2026-12-25T05:54:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -80,3 +80,5 @@ Without the wrapper: four projects with different crate names each ran their own
 KNOWN GAP, also with the wrapper: the finished program `target/debug/<name>` belongs to the checkout that built last. A script or test that opens it by path (see instruction 8) gets the program of another checkout; measured. This needs a fix before anything ships; the running checks look for one.
 EXTERNAL_CARGO_ROOT is set in the interactive shell only. A process started by launchd, such as the janitor daemon, does not see it. The daemon needs the value from a session, stored in the machine-local janitor data, or must do without it.
 Correction on the callers named in instruction 8: tests/conftest.py sets CARGO_TARGET_DIR to the checkout own `scripts/memgrep/target` and builds there, so it does not get the program of another checkout; it keeps filling a second large folder outside the shared one. tests/test_autorecall_hook.py takes an existing local `target/release/memgrep` without a date check, so an old local program would be used silently once builds go elsewhere. The known gap was measured with a small demo project, not with these tests.
+RESULT 2026-12-25 (report reports/main-agent/*-one-shared-rust-folder.md): instructions 1, 2 and 4 are not safe as written. With one identical CARGO_TARGET_DIR and the wrapper, `cargo run` and `cargo test` still used the program of another checkout, because Cargo releases its lock before the program starts; build scripts that call cargo hang; path crates outside the workspace members still mix. A front script with one shared cache `build/` and finished programs in `out/<workspace id>/` inside the same folder gave 0 wrong results in 542 concurrent commands.
+WAITS FOR THE OWNER: one folder, one cache and one lock stay, but finished programs get a subfolder per workspace, and `<workspace>/target` becomes a link to it. No code for this part is written before the answer. If yes, instructions 1, 2 and 4 are replaced by the layout and the six rules of the report, tried first on a throwaway copy of a real project, then on SVG_PLAYER and ANIME2SVG copies.
