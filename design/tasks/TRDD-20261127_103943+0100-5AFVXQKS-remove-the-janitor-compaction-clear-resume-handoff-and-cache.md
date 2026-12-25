@@ -1,10 +1,10 @@
 ---
 trdd-id: 5AFVXQKS
 title: Remove the janitor compaction, clear, resume, handoff and cache-expiry machinery and leave Claude Code auto-compact alone
-column: design
+column: dev
 status: tasked
 created: 2026-11-27T10:39:43+0100
-updated: 2026-12-24T23:43:35+0100
+updated: 2026-12-25T09:28:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -41,6 +41,7 @@ Scope (inventory 2026-11-27, to be confirmed by a full sweep before deleting):
 ## Approval log
 
 - 2026-11-27T10:39:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-25T09:28:50+0100 — column → dev by main-agent@ai-maestro-janitor.
 
 ## Decisions 2026-11-27
 

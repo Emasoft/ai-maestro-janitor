@@ -4,7 +4,7 @@ title: Make every agent create worktrees with git twig
 column: dev
 status: tasked
 created: 2026-12-25T00:36:20+0100
-updated: 2026-12-25T09:06:31+0100
+updated: 2026-12-25T09:29:00+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -93,3 +93,4 @@ OPEN, owner decision: the guard does not see `git worktree add` behind the admin
 OPEN: a kept twig worktree is probably never swept by Claude Code (inferred from its docs, not tested). It must be covered by the worktree cleanup, TRDD-3Q2S97DT and TRDD-G9BEXFX6, before this ships.
 OPEN: janitor job worktrees are made under the DATA folder on the main disk. For a repository on another disk nothing can be shared, twig then writes full copies. TRDD-980I24VN (move them inside the project) fixes this.
 Not tried: twig through bg_launch, an interactive terminal, the Desktop app, Linux, Windows.
+Commit 7703270e9 on feat/mods-migration, made by the main agent; its 17 files equal the ones the final checks ran on. The six guard removals were repeated on that code, all red. The part that refuses git worktree add counts as incomplete until the owner decides on the administrator-rights wrapper.
