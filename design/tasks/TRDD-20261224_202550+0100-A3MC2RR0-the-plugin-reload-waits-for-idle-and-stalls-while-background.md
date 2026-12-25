@@ -4,7 +4,7 @@ title: The plugin reload waits for idle and stalls while background agents run
 column: todo
 status: tasked
 created: 2026-12-24T20:25:50+0100
-updated: 2026-12-24T20:25:50+0100
+updated: 2026-12-25T11:03:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -30,3 +30,7 @@ Decide first, with a live probe: does a reload end background agents that are ru
 ## Approval log
 
 - 2026-12-24T20:25:50+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Observed 2026-12-25
+
+A background agent (the twig worker of TRDD-WC4CCTLO) was running when /reload-plugins --force ran at about 07:00. It was still listed as running afterwards, went on working, and finished two hours later. So this reload did not end a running agent. One case, one agent type, Claude Code 2.1.354.
