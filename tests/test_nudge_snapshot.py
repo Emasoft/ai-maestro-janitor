@@ -8,6 +8,7 @@ copies, to prove each test can fail).
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import stat
@@ -273,14 +274,19 @@ def test_uncommitted_is_null_without_git(env: dict[str, object]) -> None:
     assert out["uncommitted"] is None
 
 
-def test_uncommitted_is_null_when_git_status_hangs(env: dict[str, object]) -> None:
-    gh_log = env["gh_log"]
-    assert isinstance(gh_log, Path)
-    git = gh_log.parent / "bin" / "git"
-    git.write_text("#!/bin/sh\nif [ \"$1\" = status ]; then exec sleep 90; fi\nexit 1\n")
-    git.chmod(git.stat().st_mode | stat.S_IXUSR)
-    started = time.monotonic()
-    out = _run(env)  # _run itself gives up after 60 s
-    assert "error" not in out, out
-    assert out["uncommitted"] is None
-    assert time.monotonic() - started < 45
+def test_uncommitted_is_null_when_git_status_times_out(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The 5 s limit is read from the call itself: a wall-clock bound would depend on machine load."""
+    monkeypatch.syspath_prepend(str(_SCRIPT.parent / "lib"))
+    spec = importlib.util.spec_from_file_location("nudge_snapshot_under_test", _SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    seen: list[tuple[list[str], object]] = []
+
+    def time_out(cmd: list[str], **kwargs: object) -> None:
+        seen.append((cmd, kwargs.get("timeout")))
+        raise subprocess.TimeoutExpired(cmd, 5)
+
+    monkeypatch.setattr(subprocess, "run", time_out)
+    assert module._uncommitted(tmp_path) is None
+    assert seen == [(["git", "status", "--porcelain"], 5)]

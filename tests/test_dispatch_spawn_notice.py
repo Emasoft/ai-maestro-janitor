@@ -89,7 +89,8 @@ def test_the_line_goes_through_the_real_detector_filters(
     assert seen == {name: [lines[0]] for name in ("_quiet_filter", "_drop_ticketed_blocks", "_drop_suppressed_lines")}
 
 
-def test_a_newer_finding_is_shown_and_the_shown_one_is_not(dispatch: Any, capsys: Any) -> None:
+def test_a_newer_finding_is_shown_and_the_shown_ones_are_not(dispatch: Any, capsys: Any) -> None:
+    finding(dispatch, "older storm", age=120)
     finding(dispatch, "first storm", age=60)
     fire(dispatch, capsys)
     finding(dispatch, "second storm")
