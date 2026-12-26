@@ -13,9 +13,12 @@ with its two subprocess-touching calls monkeypatched — no real CLI, no network
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import signal
 import sys
+import time
 from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -437,6 +440,75 @@ def test_run_probe_outcome_timeout_on_exceeded_deadline() -> None:
     _, outcome = fs._run_probe_outcome(["sleep", "5"], timeout=0.05)
     assert outcome == "timeout"
 
+
+
+def _sleeper_with_a_child(pidfile: Path, *, own_session: bool) -> list[str]:
+    """A probe that starts a child of its own on the same pipes, writes that child's pid, and hangs."""
+    code = (
+        "import subprocess, sys, time\n"
+        "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'], start_new_session=sys.argv[2] == '1')\n"
+        "open(sys.argv[1], 'w').write(str(p.pid))\n"
+        "time.sleep(120)\n"
+    )
+    return [sys.executable, "-c", code, str(pidfile), "1" if own_session else "0"]
+
+
+def _gone_within(pid: int, seconds: float = 10.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)  # signal 0 only asks whether the process exists
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+@pytest.mark.no_timeout_scale
+@pytest.mark.parametrize("probe", ["_run", "_run_probe_outcome"])
+def test_a_probe_past_its_deadline_kills_what_it_started(tmp_path: Path, probe: str) -> None:
+    """`subprocess.run` killed only the probe itself, so its children stayed behind (TRDD-6CF3L7IJ)."""
+    pidfile = tmp_path / "pid"
+    getattr(fs, probe)(_sleeper_with_a_child(pidfile, own_session=False), timeout=10)
+    child = int(pidfile.read_text())
+    gone = _gone_within(child)
+    if not gone:
+        os.kill(child, signal.SIGKILL)  # this test's own process: do not leave it behind
+    assert gone
+
+
+@pytest.mark.no_timeout_scale
+def test_a_child_outside_the_group_does_not_hold_the_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The read after the kill has a deadline too: whoever still holds the pipe cannot keep the caller (TRDD-6CF3L7IJ)."""
+    monkeypatch.setattr(fs, "_KILL_DRAIN_S", 1.0)
+    pidfile = tmp_path / "pid"
+    started = time.monotonic()
+    out = fs._run(_sleeper_with_a_child(pidfile, own_session=True), timeout=10)
+    elapsed = time.monotonic() - started
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(int(pidfile.read_text()), signal.SIGKILL)  # still alive by construction: this test's own process
+    assert out == "" and elapsed < 60
+
+
+def test_a_scan_whose_ps_answers_nothing_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """TRDD-UUAS4BOM: a failed `ps` read as a host with no claude process. It also gets 60 s, not the default 10."""
+    monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(tmp_path / "gs"))
+    ps = {"text": ""}
+    seen: list[tuple[str, object]] = []
+
+    def run(cmd: list[str], **kw: object) -> str:
+        seen.append((cmd[0], kw.get("timeout")))
+        return ps["text"] if cmd[0] == "ps" else ""
+
+    monkeypatch.setattr(fs, "_run", run)
+    monkeypatch.setattr(fs, "_aimaestro_agents", lambda *_a, **_k: (None, [], False))
+    monkeypatch.setattr(fs, "last_scan_gaps", dict(fs.last_scan_gaps))  # restored, so no later test sees this scan
+    assert fs.gather_fleet(now=1_790_000_000) == []
+    assert fs.last_scan_gaps["ps_failed"] is True
+    assert ("ps", 60) in seen
+    ps["text"] = "  1 ?? /sbin/launchd\n"
+    assert fs.gather_fleet(now=1_790_000_000) == []
+    assert fs.last_scan_gaps["ps_failed"] is False
 
 
 def _probe_log() -> str:
