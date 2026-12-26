@@ -28,6 +28,7 @@ import bg_session  # sibling in scripts/lib/
 import state  # sibling in scripts/lib/
 
 CHORES_ARG = "--chores"
+NOTICE = "cut-off.txt"
 # One run of the chores may take this long; TRDD-X3SULDUH: it had no limit of its own.
 CHORES_LIMIT_S = 1200
 # A session that has not taken its result for so long has ended, or sleeps; a live one fires every few minutes.
@@ -46,19 +47,25 @@ def run(dispatch: Path) -> int | None:
 
     That is so for what must act in this very fire and is quick there: a machine-wide stop, and a rate limit that has
     cleared. And where the split is not possible: no lock on this system, or a state folder that cannot be written."""
-    if fcntl is None:
-        return None
     if bg_session.is_janitor_bg_session():
         return 0
     if (state.state_dir() / "rate-limited.flag").is_file() or _stopped():
         return None
     folder = _folder()
+    cut_off = _cut_off(folder)
+    if fcntl is None:
+        print("\n".join(cut_off), end="\n" if cut_off else "")
+        return 0 if cut_off else None
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        lines = _tidy([*_inherit(folder), *_take(folder)])
+        # Alone in its fire: every line after [janitor-resume] is read as part of it. The findings wait for the next one.
+        lines = cut_off or _tidy([*_inherit(folder), *_take(folder)])
         state.log_line("heartbeat-fires", f"fire epoch={int(time.time())}")
         _start(dispatch, folder)
     except OSError as exc:
+        if cut_off:
+            print("\n".join(cut_off))
+            return 0
         sys.stderr.write(f"ai-maestro-janitor: the heartbeat could not be split ({type(exc).__name__}: {exc}); running it whole\n")
         return None
     print("\n".join(lines))
@@ -69,6 +76,17 @@ def _stopped() -> bool:
     import global_state  # noqa: PLC0415 - only a fire needs it
 
     return global_state.kill_switch_present()
+
+
+def _cut_off(folder: Path) -> list[str]:
+    """The notice that cut_off.py left at the restart of this session, delivered once (TRDD-2880UP74)."""
+    taken = folder / "cut-off.sent"
+    try:
+        os.replace(folder / NOTICE, taken)
+        lines = taken.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:  # no restart cut anything off
+        return []
+    return ["[janitor-resume]", *lines]
 
 
 def _take(folder: Path) -> list[str]:

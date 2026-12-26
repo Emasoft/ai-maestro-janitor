@@ -156,6 +156,15 @@ def test_a_cleared_rate_limit_and_a_stop_are_done_in_the_same_fire(fire: Fire, t
     assert not fire.ran.exists()
 
 
+def test_cut_off_work_is_handed_over_once_and_alone(fire: Fire) -> None:
+    fire.folder().mkdir(parents=True)
+    (fire.folder() / "out-1.txt").write_text("a finding\n")
+    (fire.folder() / "cut-off.txt").write_text("continue these\n- agent a1\n")
+    assert fire("") == ["[janitor-resume]", "continue these", "- agent a1"]
+    fire.settle(1)
+    assert fire("") == ["[janitor-quiet]", "a finding"], "the findings waited, and the notice came once"
+
+
 def test_a_background_session_of_the_janitor_does_nothing(fire: Fire, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("JANITOR_BG_SESSION", "1")
     assert fire("x") == [] and not fire.ran.exists()

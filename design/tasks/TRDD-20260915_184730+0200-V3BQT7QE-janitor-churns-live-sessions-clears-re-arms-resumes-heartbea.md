@@ -3,7 +3,7 @@ trdd-id: V3BQT7QE
 title: Janitor churns live sessions -- clears, re-arms, resumes, heartbeat and chore cost, late compaction (owner complaint 2026-09-15)
 column: testing
 created: 2026-09-15T18:47:30+0200
-updated: 2026-12-26T18:47:13+0100
+updated: 2026-12-26T18:54:30+0100
 current-owner: janitor-main-session
 created-by: Emasoft
 task-type: audit
@@ -95,3 +95,7 @@ The one remaining gate is TRDD-PA9E2GJ1 box 1: the live Esc reproduction, armed 
 ## CORRECTION 2026-12-26 18:47 to the STATE of the same day
 
 That the reproduction no longer needs a person is not proven: the script is untried. It answers no question by itself, so when Claude Code asks whether it trusts the test folder, the owner has to accept that folder once.
+
+## CORRECTION 2026-12-26 18:54 to the correction before
+
+The script now uses one fixed folder, tests_dev/janitor-esc-probe/project, for all runs. If the trust question comes up there, the script stops without answering, and the owner accepts that folder in a session of their own.

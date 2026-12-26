@@ -337,6 +337,7 @@ def main() -> int:
     try:
         from lib import (  # noqa: E402  -- local package, not PyPI
             bg_session,
+            cut_off,
             harness_backend,
             memory_scopes,
             plugin_versions,
@@ -388,6 +389,7 @@ def main() -> int:
 
     source = "startup"
     session_id = ""
+    transcript_path = ""
     try:
         if not sys.stdin.isatty():
             raw = sys.stdin.read()
@@ -398,12 +400,24 @@ def main() -> int:
                 # the session id so a clear/compact restart of the SAME session
                 # doesn't repeat it.
                 session_id = str(payload.get("session_id", "") or "")
+                transcript_path = str(payload.get("transcript_path", "") or "")
     except Exception:  # noqa: BLE001 -- best-effort; never break session start
         source = "startup"
     # Record what was parsed. The reload ack seeding below is gated on `source`, and from
     # outside a wrong `source` is INDISTINGUISHABLE from the branch having run and failed —
     # both leave no file. One log line makes that difference readable after the fact.
     _slog(state, "session-start", f"source={source}")
+
+    # TRDD-2880UP74: the end of the old process stopped every subagent and workflow of this session. The next
+    # heartbeat names them to the main agent, because only a turn can continue them. Only on "resume": after a
+    # clear or a compaction the process, and so its agents, live on, and a startup has none yet.
+    if source == "resume" and transcript_path and not bg_active:
+        try:
+            cut = cut_off.prepare(Path(transcript_path).with_suffix(""))
+            if cut:
+                print(f"[janitor] The restart cut off {cut} running agent(s) or workflow(s). The next heartbeat has them continued.")
+        except Exception as exc:  # noqa: BLE001 -- best-effort; never break session start
+            _slog(state, "session-start", f"looking for cut-off agents failed: {exc}")
 
     # "fork" added for CC 2.1.214 ("SessionStart hooks now report source 'fork' when a
     # session begins as a fork instead of 'resume'"). A fork is a NEW process that loaded
