@@ -11,7 +11,11 @@ network layer stays out; what is proven is the staging + the parser reading it.
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -161,3 +165,37 @@ def test_fix_path_does_not_select_no_pr_review_for_unresolved_facts() -> None:
         classic_protected=None, has_workflows=True,
     )
     assert "NO_PR_REVIEW" not in {f.code for f in gcf.gca.classify_repo(facts)}
+
+
+def test_staging_removes_only_day_old_folders_of_dead_runs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """janitor#420: a killed run leaves its staged folder; the next staging removes it, and
+    leaves folders of a live run, fresh ones and old pid-less names alone."""
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    child.wait()  # reaped, so its pid belongs to no process
+    two_days_ago = time.time() - 2 * 86400
+
+    def folder(name: str, *, old: bool) -> Path:
+        made = tmp_path / name
+        (made / ".github").mkdir(parents=True)
+        if old:
+            os.utime(made, (two_days_ago, two_days_ago))
+        return made
+
+    dead = folder(f"janitor-ghcfg-wf-{child.pid}-dead", old=True)
+    live = folder(f"janitor-ghcfg-wf-{os.getpid()}-live", old=True)
+    fresh = folder(f"janitor-ghcfg-wf-{child.pid}-fresh", old=False)
+    unnamed = folder("janitor-ghcfg-wf-abc12345", old=True)
+    staged: list = []
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(gcf, "_STAGED_TMPDIRS", staged)
+    monkeypatch.setattr(gcf, "_fetch_remote_workflows", lambda slug: {"ci.yml": _PR_WORKFLOW})
+
+    root = gcf._project_root_for("Emasoft/some-fleet-repo", None)
+
+    try:
+        assert root.name.startswith(f"janitor-ghcfg-wf-{os.getpid()}-")
+        assert not dead.exists()
+        assert live.is_dir() and fresh.is_dir() and unnamed.is_dir()
+    finally:
+        for tmp in staged:
+            tmp.cleanup()
