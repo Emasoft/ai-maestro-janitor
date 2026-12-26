@@ -23,6 +23,7 @@ All notable changes to this project will be documented in this file.
 - **memgrep:** Verbs that move text refuse a published page again (TRDD-IWZ6SJ08, janitor#436) (c81d872)
 - **shield:** Give the UBS exit code a value before the retry loop (TRDD-WKBE4X3F) (d45d15b)
 - **ci:** No pipe into grep -q in the smoke steps, and a typed sample list (TRDD-WKBE4X3F) (7becc0e)
+- **gate:** A push from a linked worktree must not aim the tests at this repository (TRDD-WKBE4X3F) (0364922)
 
 ### Documentation
 
@@ -104,6 +105,8 @@ All notable changes to this project will be documented in this file.
 - Spelling exceptions for the new checks, scoped to their files (7444f44)
 - Spelling exceptions for the storm watch and twig files, scoped to them (1129a00)
 - Spelling exception for the name of a tool in one card (b2201aa)
+- Bump version to 3.13.5 (477b668)
+- **spelling:** Two cut-off commit titles in the generated changelog (TRDD-WKBE4X3F) (d1c8b45)
 
 ### Refactor
 
