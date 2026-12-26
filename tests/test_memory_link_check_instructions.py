@@ -30,3 +30,19 @@ def test_link_check_is_the_read_only_three_root_lint(name):
 
     assert _CHECK in text
     assert not _VALIDATE_AS_CHECK.search(text)
+
+
+def test_the_link_script_command_sits_where_the_plugin_root_is_substituted():
+    """janitor#362: a reference file is read from disk, so the plugin root variable stays literal there."""
+    skill = _ROOT / "skills/janitor-memory-repair"
+    reference = (skill / "references/pre-transaction-verb-fixes.md").read_text(encoding="utf-8")
+
+    assert '"${CLAUDE_PLUGIN_ROOT}/scripts/memory_link_fix_cli.py"' in (skill / "SKILL.md").read_text(encoding="utf-8")
+    assert "${CLAUDE_PLUGIN_ROOT}/scripts" not in reference
+
+
+def test_the_harvest_skill_names_no_unset_root_variable():
+    """janitor#403: nothing sets JANITOR_ROOT there, so the to-do listing could not import."""
+    text = (_ROOT / "skills/janitor-memory-harvest/SKILL.md").read_text(encoding="utf-8")
+
+    assert "$JANITOR_ROOT" not in text
