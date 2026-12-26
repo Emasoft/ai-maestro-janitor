@@ -640,10 +640,17 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
 
     notes: list[tuple[str, str]] = []
     pages: list[str] = []
+    stamped: list[str] = []
+    unmirrored: list[str] = []
     for p in sorted(root.glob("*.md")):
         if not memory_scopes.is_note_file(p.name):
             continue
-        text = p.read_text(encoding="utf-8")
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            # One bad file must not leave every later note unstamped (janitor#403).
+            unmirrored.append(f"{p.name}: not verified (unreadable)")
+            continue
         if memory_scopes.is_curated_wiki_page(text):
             pages.append(text)
         elif not memory_content_precheck.is_merge_tombstone(text) and not (
@@ -652,15 +659,24 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
             notes.append((p.name, text))
     # Legacy pages in wikimem/ (janitor#349).
     for p in sorted(memory_scopes.resolve_wiki_dir(root).glob("*.md")):
-        text = p.read_text(encoding="utf-8")
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue  # a page left out of the corpus only makes the check stricter
         if memory_scopes.is_curated_wiki_page(text):
             pages.append(text)
     corpus = "\n".join(pages)
 
-    stamped: list[str] = []
-    unmirrored: list[str] = []
     for name, text in notes:
-        ok, missing = mirror_preservation_ok([(name, text)], corpus)
+        try:
+            # With no line to check, the gate passes vacuously: never stamp on that (janitor#403).
+            if not _substantive_body_lines(text):
+                unmirrored.append(f"{name}: not verified (no body line long enough to check)")
+                continue
+            ok, missing = mirror_preservation_ok([(name, text)], corpus)
+        except ValueError:
+            unmirrored.append(f"{name}: not verified (more than one lessons heading)")
+            continue
         if ok:
             # Stamp the text that was checked, not a re-read of the file.
             memory_settings.harvest_mark_mirrored(scope, str(root), name, text)

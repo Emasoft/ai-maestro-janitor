@@ -382,6 +382,9 @@ _BULK_CHILD_KILL_GRACE_SEC = 120
 
 # How long the session-liveness pass works through instances before the rest waits for the next beat (TRDD-6CF3L7IJ).
 _LIVENESS_LOOP_DEADLINE_S = 300
+# (pid, project_root) of the first instance a cut pass did not reach: the next pass starts there, so slow leading
+# instances cannot keep the ones behind them unserved on every beat (TRDD-6CF3L7IJ).
+_liveness_resume_at: Optional[tuple[int, Optional[str]]] = None
 
 # Wall-clock cap on a single workload subprocess. Generous: a slow bulk update
 # on a flaky network can legitimately take many minutes. Beyond this we kill
@@ -2034,20 +2037,25 @@ def task_session_liveness(fleet: list | None = None) -> None:
         )
         return
 
+    global _liveness_resume_at
+    start = next((n for n, x in enumerate(fleet) if (x.pid, x.project_root) == _liveness_resume_at), 0)
+    order = fleet[start:] + fleet[:start]  # first what the last cut pass did not reach
+    _liveness_resume_at = None
     loop_started = time.monotonic()
-    for i, inst in enumerate(fleet):
+    for i, inst in enumerate(order):
         # A bound on the per-instance work (TRDD-6CF3L7IJ: one pass ran 1028 s). Counted from the loop start, not the
         # pass start: the fleet scan alone can take minutes on a loaded host, and a deadline that included it could
         # leave every instance unserved on every beat. The first instance is always served.
         if i and time.monotonic() - loop_started >= _LIVENESS_LOOP_DEADLINE_S:
-            last = fleet[i - 1]
+            last = order[i - 1]
+            _liveness_resume_at = (inst.pid, inst.project_root)
             state.log_line(
                 "daemon",
                 f"session-liveness: deadline of {_LIVENESS_LOOP_DEADLINE_S}s passed after "
                 f"{int(time.monotonic() - loop_started)}s, last on {os.path.basename(last.project_root or '?')} "
-                f"pid {last.pid}; {len(fleet) - i} instance(s) wait for the next beat",
+                f"pid {last.pid}; {len(order) - i} instance(s) wait for the next beat",
             )
-            return
+            break  # the two passes after the loop still run
         if not inst.project_root:
             continue  # no .janitor project → nothing to re-arm; can't key state
         sf = _recovery_state_path(rec_dir, inst.project_root)

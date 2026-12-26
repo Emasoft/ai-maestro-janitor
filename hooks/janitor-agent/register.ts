@@ -148,21 +148,28 @@ function isUnderDontAsk(parent: string | undefined, config: Config): boolean {
 
 // WHY (TRDD-GASOJLQG): the model writes cwd and the native Agent tool has no such argument, so without
 // the raised cap it must not move a subagent out of the session root. Both paths are resolved, so a
-// symlink inside the root cannot lead out of it.
-async function cwdError($: EngineInterface, cwd: string, cap: Mode): Promise<string | null> {
-  if (cap === 'bypassPermissions') return null
+// symlink inside the root cannot lead out of it, and the subagent gets the resolved path, so a link
+// repointed after this check does not move it.
+async function checkCwd($: EngineInterface, cwd: string, cap: Mode): Promise<{ cwd: string } | { refused: string }> {
+  if (cap === 'bypassPermissions') return { cwd }
   const root = await $.session.root()
   if (isPlainAbsolute(cwd)) {
-    const real = (await $.fs.stat(cwd, { resolve: true }).catch(() => undefined))?.realPath
+    const stat = await $.fs.stat(cwd, { resolve: true }).catch(() => undefined)
+    const real = stat?.realPath
     const realRoot = (await $.fs.stat(root, { resolve: true }).catch(() => undefined))?.realPath
-    if (real !== undefined && realRoot !== undefined && isWithin(real, realRoot)) return null
+    if (stat?.kind === 'dir' && real !== undefined && realRoot !== undefined && isWithin(real, realRoot)) return { cwd: real }
   }
-  return 'janitor-agent: cwd must be an absolute path without .. to an existing directory inside the session root (' + root + ') unless janitor_agent_max_permission is bypassPermissions.'
+  return { refused: 'janitor-agent: cwd must be an absolute path without .. to an existing directory inside the session root (' + root + ') unless janitor_agent_max_permission is bypassPermissions.' }
 }
 
 async function launchAgent($: EngineInterface, launch: Launch, config: Config, caller: string | undefined): Promise<Answer> {
-  const refused = capError(launch, config.maxPermission) ?? (launch.cwd === undefined ? null : await cwdError($, launch.cwd, config.maxPermission))
+  const refused = capError(launch, config.maxPermission)
   if (refused !== null) return fail(refused)
+  if (launch.cwd !== undefined) {
+    const checked = await checkCwd($, launch.cwd, config.maxPermission)
+    if ('refused' in checked) return fail(checked.refused)
+    launch.cwd = checked.cwd
+  }
   const isClamped = isUnderDontAsk(caller, config)
   if (isClamped) dropLooserMode(launch.fields)
   const requested = launch.fields.permissionMode as Mode | undefined
@@ -170,9 +177,12 @@ async function launchAgent($: EngineInterface, launch: Launch, config: Config, c
   const needed = registerFields(launch)
   let base: BaseAgent | null = null
   let built: ReturnType<typeof buildSpec> | null = null
-  if (needed.length > 0) {
-    if (launch.subagentType !== undefined) base = await resolveBase($, launch.subagentType)
-    if (isClamped && base !== null) dropLooserMode(base.fields)
+  // WHY (TRDD-GASOJLQG): a native type runs with its agent file's permissionMode, so under dontAsk the
+  // file is read even when no field needs a type, and a looser mode forces a type without it. Also for an
+  // omitted subagent_type: a user or project file named general-purpose overrides the built-in.
+  if (needed.length > 0 ? launch.subagentType !== undefined : isClamped) base = await resolveBase($, agentType)
+  const isFileLooser = isClamped && base !== null && dropLooserMode(base.fields)
+  if (needed.length > 0 || isFileLooser) {
     if (base === null && launch.systemPrompt === undefined) {
       return fail('janitor-agent: ' + needed.join(', ') + ' need an agent type of their own, built from the agent file of ' + agentType + ', and no agent file was found for it (built-in types have none). Give system_prompt to define the agent, or leave those fields out.')
     }
@@ -205,7 +215,7 @@ async function launchAgent($: EngineInterface, launch: Launch, config: Config, c
     status: record.status ?? 'launched',
     agentId: record.agentId,
     agentType,
-    base: base?.source ?? (built === null ? 'the native ' + agentType + ' type' : 'none: the launch fields alone'),
+    base: built === null ? 'the native ' + agentType + ' type' : base?.source ?? 'none: the launch fields alone',
     resolvedModel: record.resolvedModel,
     outputFile: record.outputFile,
     permissionMode: isClamped ? 'dontAsk' : requested ?? 'inherited',

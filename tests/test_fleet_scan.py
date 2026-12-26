@@ -464,6 +464,8 @@ def _gone_within(pid: int, seconds: float = 10.0) -> bool:
     return False
 
 
+# "kill": the cleanup signals a grandchild by its recorded PID after it was re-parented, which the sandbox refuses.
+@pytest.mark.real_subprocess("kill")
 @pytest.mark.no_timeout_scale
 @pytest.mark.parametrize("probe", ["_run", "_run_probe_outcome"])
 def test_a_probe_past_its_deadline_kills_what_it_started(tmp_path: Path, probe: str) -> None:
@@ -477,6 +479,7 @@ def test_a_probe_past_its_deadline_kills_what_it_started(tmp_path: Path, probe: 
     assert gone
 
 
+@pytest.mark.real_subprocess("kill")  # as above: the grandchild is re-parented once the probe is killed
 @pytest.mark.no_timeout_scale
 def test_a_child_outside_the_group_does_not_hold_the_probe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The read after the kill has a deadline too: whoever still holds the pipe cannot keep the caller (TRDD-6CF3L7IJ)."""
