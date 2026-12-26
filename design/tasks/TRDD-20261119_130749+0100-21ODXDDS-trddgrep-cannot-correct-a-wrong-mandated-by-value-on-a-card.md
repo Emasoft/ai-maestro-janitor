@@ -4,7 +4,7 @@ title: trddgrep cannot correct a wrong mandated-by value on a card
 column: todo
 status: tasked
 created: 2026-11-19T13:07:49+0100
-updated: 2026-11-19T13:07:54+0100
+updated: 2026-12-26T23:19:26+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -33,3 +33,4 @@ Filed under PRRD G34.1 (every issue becomes a ticket or a TRDD).
 ## Approval log
 
 - 2026-11-19T13:07:49+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-26, main-agent@ai-maestro-janitor: reproduced with version 0.5.0 and reported as Emasoft/3-pillars-tasks-management#77. This card waits for that command; then correct TRDD-6IFL3OXG with it.
