@@ -379,7 +379,8 @@ jobs:
             elif [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
               echo "::error::$h not executable or not found (rc=$rc)"; fail=1
             fi
-            if printf '%s' "$out" | grep -q 'Traceback (most recent call last)'; then
+            # No pipe to grep -q here: under pipefail its early exit can turn a match into a failure (SC2337).
+            if [[ "$out" == *'Traceback (most recent call last)'* ]]; then
               echo "::error::$h raised an unhandled exception"; fail=1
             fi
           done
@@ -404,7 +405,8 @@ jobs:
             if [ "$rc" -ne 0 ]; then
               echo "::error::$d exited $rc"; fail=1
             fi
-            if printf '%s' "$out" | grep -q 'Traceback (most recent call last)'; then
+            # No pipe to grep -q here: under pipefail its early exit can turn a match into a failure (SC2337).
+            if [[ "$out" == *'Traceback (most recent call last)'* ]]; then
               echo "::error::$d raised an unhandled exception"; fail=1
             fi
           done
