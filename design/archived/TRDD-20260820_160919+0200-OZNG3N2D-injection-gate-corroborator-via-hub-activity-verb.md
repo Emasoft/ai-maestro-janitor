@@ -1,17 +1,21 @@
 ---
 trdd-id: OZNG3N2D
 title: Injection gate corroborator — consume the hub's aimaestro-session activity verb as a second presence signal
-column: backburner
+column: cancelled
 created: 2026-08-20T16:09:19+0200
-updated: 2026-08-28T11:40:00+0200
+updated: 2026-12-26T19:32:45+0100
 current-owner: janitor-main-session
 task-type: feature
 priority: high
-approval-tier: 0
 scope: project
 external-refs: [TRDD-D2DD5GO8, TRDD-AM8JD9SG]
 npt: []
 eht: []
+min-approval-requirement: none
+status: archived
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T19:32:45+0100
 ---
 
 # Consume `aimaestro-session.sh activity <tmux-session>` as an injection-gate corroborator
@@ -100,3 +104,9 @@ F3 and F4 on TRDD-AM8JD9SG unblock with it.
       401s with no credential in env, so every acceptance box above would pass vacuously
 
 ## Approval log
+- 2026-12-26T19:32:45+0100 — CANCELLED by main-agent@ai-maestro-janitor. no change: needs a credential the daemon is not given; the owner may reverse it.
+
+## Decision 2026-12-26
+
+NOT DONE. The query needs a credential that the janitor daemon does not have, and it is not given one. If the hub offers the query without a credential, a new card can use it.
+Decided by the main agent, not by the owner, under the standing orders to decide itself and never to loosen the shield, widen access, spend more or change a default unasked. The owner can reverse it at any time: that would be a new card.

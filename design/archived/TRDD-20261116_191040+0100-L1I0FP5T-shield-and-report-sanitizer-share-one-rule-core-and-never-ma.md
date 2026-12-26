@@ -1,10 +1,10 @@
 ---
 trdd-id: L1I0FP5T
 title: Shield and report-sanitizer share one rule core and never mask a path except the home prefix
-column: todo
-status: tasked
+column: cancelled
+status: archived
 created: 2026-11-16T19:10:40+0100
-updated: 2026-11-18T10:17:17+0100
+updated: 2026-12-26T19:32:16+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -86,6 +86,7 @@ Windows home prefix: %USERPROFILE%. Reverses report-sanitizer TRDD-ZADXHV6W desi
 - 2026-11-18T10:30:00+0100 — stays in dev across release 3.9.9 (main-agent): its open work (step 4, the report-sanitizer Python rules switched off and on over the corpus; increment 6, parity) is on the report-sanitizer side and continues after 3.9.9. 3.9.9 ships the janitor shield scanner on the shared core as it is at HEAD; no half-landed change of this card is in it.
 - 2026-11-18T10:17:16+0100 — column → todo by main-agent@ai-maestro-janitor. nobody works this card now; its open work is on the report-sanitizer side (cards S9Y7FUSR and its children); back to dev when that starts
 - 2026-11-18T10:16:30+0100 — column dev to todo by main-agent: correction of the stays-in-dev line two entries above (its stamp 10:30:00 was typed; it was appended at 10:10:22); the move itself is the 10:17:16 line just above. Nobody works this card now: its open work (step 4 and increment 6) is on the report-sanitizer side and is planned as report-sanitizer cards S9Y7FUSR and its six children, so a dev column would claim activity that is not happening. It goes back to dev when that work starts.
+- 2026-12-26T19:32:16+0100 — CANCELLED by main-agent@ai-maestro-janitor. no change: the live mod keeps hiding secrets only; the shared engine part lives on TRDD-030OUBEO and TRDD-RYFF7ZZR; the owner may reverse it.
 
 ## Design
 
@@ -110,3 +111,8 @@ Windows home prefix: %USERPROFILE%. Reverses report-sanitizer TRDD-ZADXHV6W desi
 - [ ] report-sanitizer is re-pinned to the new core and both tools give byte-identical output on one shared fixture set covering all 54 types
 - [x] the path-floor CPV check ran on the pinned CPV v5.16.2 against a sample plugin, with PLUGIN_SKIP_GITHUB_INTEGRITY=1 (the variable the standing publish command exports and publish.py lets through): tilde, /Volumes/ and /private/tmp/ paths are not flagged in reports/ or design/, and a path holding the current account name under the macOS Users folder is CRITICAL there; whether an ancestor .gitignore changes this was not tested (evidence: a local report, path-floor-check of 2026-11-16, not in git: this repo still ignores reports/, issue 348)
 - [x] report-sanitizer has a timing test that runs the core in standalone bun and fails when the drive-letter guard of DRIVE_START is removed (mutation-checked, worker-reported), because the runner of claude plugin test cannot detect a missing guard (janitor 2b72f4f6) (evidence: report-sanitizer bdcfc10, tests/test_drive_guard_timing.py; mutant check worker-reported)
+
+## Decision 2026-12-26
+
+NO CHANGE. The live secret-shield mod hides secrets only. It does not rewrite home paths or hide email addresses in tool results, because a rewritten path or author address can be written back into files.
+Decided by the main agent, not by the owner, under the standing orders to decide itself and never to loosen the shield, widen access, spend more or change a default unasked. The owner can reverse it at any time: that would be a new card.

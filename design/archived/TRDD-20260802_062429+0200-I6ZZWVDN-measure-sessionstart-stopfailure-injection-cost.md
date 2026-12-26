@@ -1,10 +1,10 @@
 ---
 trdd-id: I6ZZWVDN
 title: Measure the janitor's remaining two injected blocks — SessionStart compact and StopFailure rate_limit
-column: backburner
+column: cancelled
 
 created: 2026-08-02T06:24:29+0200
-updated: 2026-11-16T09:42:56+0100
+updated: 2026-12-26T19:32:41+0100
 current-owner: claude-ai-maestro-janitor
 task-type: spike
 severity: MEDIUM
@@ -13,10 +13,13 @@ release-via: none
 parent-trdd: null
 relevant-rules: []
 implementation-commits: []
-status: tasked
+status: archived
 review-after: 2026-11-11
 blocker-probe: trddgrep --porcelain show I6ZZWVDN | cut -f3
 blocker-holds-if: not-match:^(complete|completed|cancelled|superseded|published|live|failed|live_auditing)$
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T19:32:41+0100
 ---
 
 # Measure the janitor's remaining two injected blocks (SessionStart:compact, StopFailure:rate_limit)
@@ -152,3 +155,9 @@ the named block has LEFT `topOffenders`.
 - 2026-10-07T04:30:11+0200 — column → todo by main-agent@ai-maestro-janitor. premise stale: the blocking event (a same-day rate-limit fire) has occurred; measurement can proceed
 - 2026-10-07 correction: the move reason overstated; whether the rate-limit lines are the StopFailure rate_limit matcher this card measures is not verified
 - 2026-10-08T19:03:38+0200 — column → backburner by main-agent@ai-maestro-janitor. restore the 2026-08-12 STATE park (frontmatter had drifted back to todo): StopFailure:rate_limit last fired 2026-07-17; nothing to pull until a real rate limit occurs. Review-after renewed to 2026-11-11.
+- 2026-12-26T19:32:41+0100 — CANCELLED by main-agent@ai-maestro-janitor. no change: its measuring tool is switched off on purpose; the owner may reverse it.
+
+## Decision 2026-12-26
+
+NOT DONE. The two rows can only be measured with AgentlensPro collection running, and it is switched off on purpose since 2026-10-27. It is not switched on again for this measurement.
+Decided by the main agent, not by the owner, under the standing orders to decide itself and never to loosen the shield, widen access, spend more or change a default unasked. The owner can reverse it at any time: that would be a new card.

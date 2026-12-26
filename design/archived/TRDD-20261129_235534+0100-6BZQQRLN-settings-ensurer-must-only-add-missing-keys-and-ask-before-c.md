@@ -1,10 +1,10 @@
 ---
 trdd-id: 6BZQQRLN
 title: Settings ensurer must only add missing keys and ask before changing a value the user set
-column: todo
-status: tasked
+column: cancelled
+status: archived
 created: 2026-11-29T23:55:34+0100
-updated: 2026-11-29T23:55:34+0100
+updated: 2026-12-26T19:32:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -28,3 +28,9 @@ scripts/lib/settings_ensurer.py:48-57 adds 8 env keys; :63-65 with :109-115 over
 ## Approval log
 
 - 2026-11-29T23:55:34+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T19:32:21+0100 — CANCELLED by main-agent@ai-maestro-janitor. no change: the one overwriting key is the owner's recorded spec; the owner may reverse it.
+
+## Decision 2026-12-26
+
+NO CHANGE. askUserQuestionTimeout stays enforced, as TRDD-EQ792YPX records the owner's own spec. The eight env keys are add-only already.
+Decided by the main agent, not by the owner, under the standing orders to decide itself and never to loosen the shield, widen access, spend more or change a default unasked. The owner can reverse it at any time: that would be a new card.

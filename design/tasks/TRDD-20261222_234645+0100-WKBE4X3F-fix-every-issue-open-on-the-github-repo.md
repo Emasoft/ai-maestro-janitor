@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-26T08:06:47+0100
+updated: 2026-12-26T19:32:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -44,3 +44,7 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 ## After 3.13.5
 
 2026-12-26 three cards were closed on commits that are on the release branch but in no release yet: TRDD-GV3PS7KV, TRDD-E30RUJM1, TRDD-V4IV9153. Check after the release that their commits are in it.
+
+## Closed 2026-12-26 after 3.13.5
+
+Issues 399, 389, 415, 433, 447 and 452, each checked in the installed 3.13.5. Issues 445, 446, 386, 436 and 358 wait for a run of the Rust tests; 454 stays open, its cause is unknown. Written 19:32.

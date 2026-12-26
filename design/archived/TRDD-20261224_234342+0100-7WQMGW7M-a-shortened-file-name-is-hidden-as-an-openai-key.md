@@ -1,10 +1,10 @@
 ---
 trdd-id: 7WQMGW7M
 title: A shortened file name is hidden as an OpenAI key
-column: todo
-status: tasked
+column: cancelled
+status: archived
 created: 2026-12-24T23:43:42+0100
-updated: 2026-12-24T23:43:42+0100
+updated: 2026-12-26T19:32:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,9 @@ Seen 2026-12-24: git show --stat cuts long names from the left; a card name with
 ## Approval log
 
 - 2026-12-24T23:43:42+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T19:32:34+0100 — CANCELLED by main-agent@ai-maestro-janitor. no change: the secret pattern is not loosened; the owner may reverse it.
+
+## Decision 2026-12-26
+
+NO CHANGE. The openai-key rule stays as it is; a shortened file name that starts with sk- can be hidden by mistake, which is harmless.
+Decided by the main agent, not by the owner, under the standing orders to decide itself and never to loosen the shield, widen access, spend more or change a default unasked. The owner can reverse it at any time: that would be a new card.
