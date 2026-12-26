@@ -2199,7 +2199,8 @@ def gather_fleet(
     last_scan_gaps.update(
         processes=len(claude), no_folder=sum(not cwd for cwd in cwd_of_pid.values()), refused=sorted(set(refused)),
         # `ps` never prints nothing on success, so an empty answer is a failed probe and not an idle host (TRDD-UUAS4BOM).
-        ps_failed=not ps_text.strip(),
+        # Windows has no `ps` at all: called a failure there, it would fail every ticket beat for good.
+        ps_failed=sys.platform != "win32" and not ps_text.strip(),
     )
     instances_per_root = {
         r: sum(1 for other in root_of_pid.values() if other == r)

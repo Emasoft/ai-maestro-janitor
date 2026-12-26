@@ -509,6 +509,10 @@ def test_a_scan_whose_ps_answers_nothing_says_so(tmp_path: Path, monkeypatch: py
     assert fs.gather_fleet(now=1_790_000_000) == []
     assert fs.last_scan_gaps["ps_failed"] is True
     assert ("ps", 60) in seen
+    with monkeypatch.context() as windows:
+        windows.setattr(fs.sys, "platform", "win32")  # has no `ps`, so nothing failed there
+        assert fs.gather_fleet(now=1_790_000_000) == []
+    assert fs.last_scan_gaps["ps_failed"] is False
     ps["text"] = "  1 ?? /sbin/launchd\n"
     assert fs.gather_fleet(now=1_790_000_000) == []
     assert fs.last_scan_gaps["ps_failed"] is False
