@@ -175,7 +175,7 @@ def test_wrapper_preserves_an_arbitrary_nonzero_exit(tmp_path: Path) -> None:
 
 def _run_with_fake_uv(
     tmp_path: Path, fail_times: int, event: str = "UserPromptSubmit",
-    err: str = "error: Interrupted system call (os error 4)",
+    err: str = "error: Interrupted system call (os error 4)", key: str = "hook_event_name",
 ) -> tuple[subprocess.CompletedProcess[str], int, str]:
     """Run the wrapper with a FAKE uv (not the real one) that exits 2 with `err` on stderr
     `fail_times` times, then echoes its stdin to stdout. The hook payload names `event`.
@@ -196,7 +196,7 @@ def _run_with_fake_uv(
     hook = tmp_path / "hook.py"
     hook.write_text("pass\n", encoding="utf-8")
     env = {**os.environ, "PATH": f"{bindir}{os.pathsep}{os.environ['PATH']}"}
-    payload = json.dumps({"hook_event_name": event})
+    payload = json.dumps({key: event})
     res = subprocess.run([exe("bash"), str(_WRAPPER), str(hook)], input=payload, env=env,
                          capture_output=True, text=True, timeout=60)
     return res, int(count.read_text(encoding="utf-8").strip()), payload
@@ -233,3 +233,83 @@ def test_another_uv_exit_2_error_is_not_retried(tmp_path: Path) -> None:
     res, launches, _ = _run_with_fake_uv(
         tmp_path, fail_times=99, err="error: Address already in use (os error 48)")
     assert (res.returncode, launches) == (2, 1)
+
+
+def _run_in_stuck_folder(
+    tmp_path: Path, *, project_dir: bool, after: str = "cat\n",
+) -> tuple[subprocess.CompletedProcess[str], int, str, str]:
+    """Run the wrapper from a folder where a FAKE uv always fails with EINTR; anywhere else the fake runs `after`.
+    Returns the result, the number of uv launches, the payload sent and JANITOR_HOOK_FROM_ROOT as the fake saw it."""
+    stuck, bindir, count, seen = (tmp_path / n for n in ("stuck", "bin", "count", "seen"))
+    stuck.mkdir()
+    bindir.mkdir()
+    fake = bindir / "uv"
+    fake.write_text(
+        "#!/bin/sh\n"
+        f'echo x >>"{count}"\n'
+        f'if [ "$(pwd -P)" = "{stuck.resolve()}" ]; then\n'
+        '  echo "error: Interrupted system call (os error 4)" >&2; exit 2\n'
+        "fi\n"
+        f'printf %s "${{JANITOR_HOOK_FROM_ROOT:-}}" >"{seen}"\n'
+        f"{after}",
+        encoding="utf-8")
+    fake.chmod(0o755)
+    hook = tmp_path / "hook.py"
+    hook.write_text("pass\n", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "JANITOR_HOOK_FROM_ROOT")}
+    env["PATH"] = f"{bindir}{os.pathsep}{env['PATH']}"
+    if project_dir:
+        env["CLAUDE_PROJECT_DIR"] = str(stuck)
+    payload = json.dumps({"hook_event_name": "PreToolUse"})
+    res = subprocess.run([exe("bash"), str(_WRAPPER), str(hook)], input=payload, env=env, cwd=str(stuck),
+                         capture_output=True, text=True, timeout=60, check=False)
+    flag = seen.read_text(encoding="utf-8") if seen.exists() else ""
+    return res, len(count.read_text(encoding="utf-8").split()), payload, flag
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_an_eintr_retry_leaves_the_folder_that_cannot_be_read(tmp_path: Path) -> None:
+    """janitor#449: getcwd of the project folder is what fails, so the retry starts from / and tells the script."""
+    res, launches, payload, flag = _run_in_stuck_folder(tmp_path, project_dir=True)
+    assert (res.returncode, res.stdout, launches, flag) == (0, payload, 2, "1")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_an_eintr_retry_stays_put_without_a_project_dir(tmp_path: Path) -> None:
+    """Without CLAUDE_PROJECT_DIR the hooks read the process folder, so it must not become /."""
+    res, launches, _, _ = _run_in_stuck_folder(tmp_path, project_dir=False)
+    assert (res.returncode, launches) == (2, 3)
+    assert "Nothing was checked" in res.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_a_real_deny_after_the_retry_from_root_survives(tmp_path: Path) -> None:
+    """The retry must hand on the guard's own refusal, not the launch error."""
+    res, launches, _, _ = _run_in_stuck_folder(tmp_path, project_dir=True, after='echo "denied by the guard" >&2; exit 2\n')
+    assert (res.returncode, launches) == (2, 2)
+    assert res.stderr == "denied by the guard\n"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_a_blocked_pretooluse_says_that_nothing_was_checked(tmp_path: Path) -> None:
+    """The bare uv error reads like a denial; the message says it is not one and what to do."""
+    res, _, _ = _run_with_fake_uv(tmp_path, fail_times=99, event="PreToolUse")
+    assert res.returncode == 2
+    assert "os error 4" in res.stderr
+    assert "not a decision about your call" in res.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+@pytest.mark.parametrize("event", ["Stop", "SubagentStop", "ConfigChange"])
+def test_a_persistent_uv_eintr_fails_open_outside_pretooluse(tmp_path: Path, event: str) -> None:
+    """Exit 2 on these forces Claude to continue or blocks a config change, for as long as the fault lasts."""
+    res, launches, _ = _run_with_fake_uv(tmp_path, fail_times=99, event=event)
+    assert (res.returncode, launches) == (0, 3)
+    assert "os error 4" in res.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")
+def test_a_persistent_uv_eintr_blocks_a_payload_that_names_no_event(tmp_path: Path) -> None:
+    """An unknown call may be a guarded one, so it stays blocked."""
+    res, _, _ = _run_with_fake_uv(tmp_path, fail_times=99, event="PreToolUse", key="other")
+    assert res.returncode == 2

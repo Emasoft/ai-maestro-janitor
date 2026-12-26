@@ -6,12 +6,15 @@ answers become one, and that a broken or slow guard costs only itself.
 
 from __future__ import annotations
 
+import errno
 import importlib.util
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -207,3 +210,124 @@ def test_the_guard_asked_alone_gives_its_real_verdict(tmp_path: Path) -> None:
     code, out, err = dispatch.ask_alone("pre-tool-pkg-guard", json.dumps(payload))
     assert code == 0, err
     assert "enableScripts" in json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_a_guard_the_disk_did_not_answer_refuses_the_call() -> None:
+    """janitor#449: InterruptedError is not a broken guard to skip; nothing was judged."""
+    code, out, problems, asked = _run({"pre-bash-safety": InterruptedError(errno.EINTR, "stalled")})
+    assert (code, out, problems, asked) == (2, {}, [dispatch.NOT_CHECKED], ["pre-bash-safety"])
+    assert "Interrupted system call (os error 4)" not in dispatch.NOT_CHECKED, "hook-run.sh would retry it as a uv failure"
+
+
+@pytest.mark.parametrize(
+    ("tool", "stopped", "want"),
+    [
+        ("Edit", "pre-tool-publish-lock", 2),
+        ("Write", "pre-tool-pkg-guard", 2),
+        ("Edit", "pre-tool-wikimem-write-path", 2),
+        ("Edit", "pre-tool-token-budget", 0),
+        ("Bash", "pre-tool-wikimem-write-path", 0),
+        ("Bash", "pre-tool-release-age-guard", 0),
+    ],
+)
+def test_a_deadline_refuses_an_edit_only_while_a_disk_gate_is_unfinished(tool: str, stopped: str, want: int) -> None:
+    assert _run({stopped: dispatch.OutOfTime()}, tool)[0] == want
+
+
+def _stall_stat(monkeypatch: pytest.MonkeyPatch, stalled: Path, code: int = errno.EINTR) -> None:
+    """os.stat of `stalled` fails with `code`; every other path is real."""
+    real = os.stat
+
+    def stat_or_stall(path: object, *args: object, **kwargs: object) -> os.stat_result:
+        if str(path) == str(stalled):
+            raise OSError(code, "stalled")
+        return real(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "stat", stat_or_stall)
+    # WHY: from Python 3.14 these answer False on any OSError. Emulated, so the test means the same on every Python.
+    for name, answer in (("is_dir", os.path.isdir), ("is_file", os.path.isfile), ("exists", os.path.exists)):
+        monkeypatch.setattr(Path, name, lambda self, *, follow_symlinks=True, answer=answer: answer(self))
+
+
+def _only(real_guard: str, raw: str, tool: str) -> tuple[int, str, list[str]]:
+    """The dispatcher's loop with one real guard; the others have nothing to say."""
+    return dispatch.run(raw, tool, lambda name, payload: dispatch.ask(name, payload) if name == real_guard else (0, "", ""))
+
+
+def _repo_with_live_lock(tmp_path: Path) -> Path:
+    repo = tmp_path.resolve() / "repo"
+    (repo / ".git").mkdir(parents=True)
+    (repo / "scripts").mkdir()
+    (repo / "scripts" / "foo.py").write_text("x = 1\n", encoding="utf-8")
+    lock = repo / ".janitor" / "state" / "publish-in-progress.json"
+    lock.parent.mkdir(parents=True)
+    lock.write_text(json.dumps({"pid": os.getpid(), "started": time.time()}), encoding="utf-8")
+    return repo
+
+
+@pytest.mark.parametrize("code", [errno.EINTR, errno.EIO, errno.ETIMEDOUT])
+@pytest.mark.parametrize("stalled", ["scripts/foo.py", ".git", ".janitor/state/publish-in-progress.json"])
+def test_publish_lock_refuses_an_edit_it_could_not_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stalled: str, code: int) -> None:
+    """A live lock is there, so reading the fault as "nothing there" would let the edit into a running publish."""
+    repo = _repo_with_live_lock(tmp_path)
+    raw = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(repo / "scripts" / "foo.py")}})
+    _stall_stat(monkeypatch, repo / stalled, code)
+    assert _only("pre-tool-publish-lock", raw, "Edit") == (2, "", [dispatch.NOT_CHECKED])
+
+
+def test_publish_lock_still_allows_on_an_error_that_is_an_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    repo = _repo_with_live_lock(tmp_path)
+    raw = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": str(repo / "scripts" / "foo.py")}})
+    _stall_stat(monkeypatch, repo / ".janitor/state/publish-in-progress.json", errno.EACCES)
+    assert _only("pre-tool-publish-lock", raw, "Edit") == (0, "", [])
+
+
+def test_publish_lock_finds_the_repo_of_a_relative_path_from_another_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """hook-run.sh may have retried from /: the payload's cwd, not the process folder, says where the file is."""
+    repo = _repo_with_live_lock(tmp_path)
+    monkeypatch.chdir("/")
+    raw = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "scripts/foo.py"}, "cwd": str(repo)})
+    code, out, problems = _only("pre-tool-publish-lock", raw, "Edit")
+    assert (code, problems) == (0, [])
+    assert json.loads(out)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("code", [errno.EINTR, errno.EIO])
+def test_pkg_guard_refuses_a_config_it_could_not_read_and_takes_a_missing_one_as_empty(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    config = tmp_path / ".npmrc"
+    raw = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(config), "content": "color=true\n"}, "cwd": str(tmp_path)})
+    assert _only("pre-tool-pkg-guard", raw, "Write") == (0, "", [])
+    config.write_text("minimum-release-age=10080\n", encoding="utf-8")
+    _stall_stat(monkeypatch, config, code)
+    assert _only("pre-tool-pkg-guard", raw, "Write") == (2, "", [dispatch.NOT_CHECKED])
+
+
+def test_pkg_guard_run_on_its_own_refuses_a_config_it_could_not_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """ask_alone runs the file as a script, where an escaped error would be exit 1 and allow the edit."""
+    config = tmp_path / ".yarnrc.yml"
+    raw = json.dumps({"tool_name": "Write", "tool_input": {"file_path": str(config), "content": _YARN_WEAKENED}, "cwd": str(tmp_path)})
+    guard = dispatch.load("pre-tool-pkg-guard")
+    _stall_stat(monkeypatch, config)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(raw))
+    with pytest.raises(SystemExit) as stopped:
+        guard._cli_entry()
+    assert stopped.value.code == 2
+    assert "Nothing was decided about your call" in capsys.readouterr().err
+
+
+def test_a_run_retried_from_root_cuts_the_guards_sooner(tmp_path: Path) -> None:
+    """hook-run.sh already spent part of the hook timeout: the refusal must be written before the harness kills the hook."""
+    hooks = tmp_path / "hooks"
+    hooks.mkdir()
+    text = (HOOKS / "pre-tool-dispatch.py").read_text(encoding="utf-8")
+    text, n = re.subn(r"^FROM_ROOT_DEADLINE_S = 25\.0$", "FROM_ROOT_DEADLINE_S = 0.5", text, flags=re.MULTILINE)
+    assert n == 1
+    (hooks / "pre-tool-dispatch.py").write_text(text, encoding="utf-8")
+    for name, _ in dispatch.GUARDS:
+        body = "    import time\n    time.sleep(30)\n" if name == "pre-tool-pkg-guard" else "    return 0\n"
+        (hooks / f"{name}.py").write_text(f"def main():\n{body}", encoding="utf-8")
+    raw = json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "/x"}})
+    env = {**os.environ, "JANITOR_HOOK_FROM_ROOT": "1"}
+    done = subprocess.run([sys.executable, str(hooks / "pre-tool-dispatch.py")], input=raw, capture_output=True, text=True, timeout=20, env=env, check=False)
+    assert done.returncode == 2
+    assert "Nothing was decided about your call" in done.stderr
