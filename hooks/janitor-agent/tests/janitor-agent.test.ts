@@ -38,6 +38,7 @@ type World = {
   calls: any[]
   spawns: any[]
   verdict: any
+  checks: any[]
   files: Map<string, string>
   dirs: Map<string, any[]>
   links: Map<string, string>
@@ -49,7 +50,7 @@ type World = {
 // Stubs every call register.ts makes. A stub may not call the mods API itself, so the engine's
 // agent.spawn for an Agent call is raised by the test body while the call is held (launchFor).
 function engine(on: any): World {
-  const w: World = { tools: [], specs: [], calls: [], spawns: [], verdict: { decision: 'ask', reason: "Claude requested permissions to write to /work/x, but you haven't granted it yet." }, files: new Map(), dirs: new Map(), links: new Map() }
+  const w: World = { tools: [], specs: [], calls: [], spawns: [], verdict: { decision: 'ask', reason: "Claude requested permissions to write to /work/x, but you haven't granted it yet." }, checks: [], files: new Map(), dirs: new Map(), links: new Map() }
   let started = 0
   on('session.start', ($: any, e: any) => ({ cwd: e.cwd }))
   on('tool.register', ($: any, e: any) => {
@@ -80,7 +81,10 @@ function engine(on: any): World {
     return { value: { result: { isAsync: true, status: 'async_launched', agentId: w.record?.agentId, resolvedModel: w.record?.model, outputFile: '/tmp/a.output' } } }
   })
   on('agent.offer', () => ({ isOffered: true }))
-  on('tool.check', () => w.verdict)
+  on('tool.check', ($: any, e: any) => {
+    w.checks.push(e)
+    return w.verdict
+  })
   return w
 }
 
@@ -392,19 +396,32 @@ describe('janitor-agent engine', () => {
     expect(w.specs[0].permissionMode).toBeUndefined()
   })
 
-  test('an agent that the permission rules deny is not launched under another type name', DONTASK, async ($, on) => {
+  test('an agent that a permission rule denies or asks about is not launched under another type name', DONTASK, async ($, on) => {
     const w = engine(on)
     w.dirs.set('/home/User/.claude/agents', [{ name: 'worker.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
     w.files.set('/home/User/.claude/agents/worker.md', WORKER_MD)
-    w.verdict = { decision: 'deny', reason: 'Agent(worker) is denied' }
     await start($)
-    for (const frontmatter of [{}, { tools: ['Read'] }]) {
-      const out: any = await launch($, { prompt: 'p', description: 'd', subagent_type: 'worker', frontmatter })
-      expect(out.isError).toBe(true)
-      expect(out.result).toContain('Agent(worker) is denied')
+    const launches = [{ subagent_type: 'worker' }, { subagent_type: 'worker', frontmatter: { tools: ['Read'] } }, { system_prompt: 's' }]
+    for (const verdict of [{ decision: 'deny', reason: 'the rule says no' }, { decision: 'ask', reason: 'the rule asks', rule: 'Agent(worker)' }]) {
+      w.verdict = verdict
+      w.checks = []
+      for (const args of launches) {
+        const out: any = await launch($, { prompt: 'p', description: 'd', ...args })
+        expect(out.isError).toBe(true)
+        expect(out.result).toContain(verdict.rule ?? verdict.reason)
+      }
+      expect(w.checks.map(e => e.tool + ' ' + e.input.subagent_type)).toEqual(['Agent worker', 'Agent worker', 'Agent general-purpose'])
     }
     expect(w.specs).toEqual([])
     expect(w.calls).toEqual([])
+  })
+
+  test('a rule that asks about every Agent call is left to the Agent call itself', ON, async ($, on) => {
+    const w = engine(on)
+    w.verdict = { decision: 'ask', reason: 'the rule asks', rule: 'Agent' }
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd', system_prompt: 's' })
+    expect(w.calls.length).toBe(1)
   })
 
   test('under a dontAsk policy an agent file with no looser mode runs as its native type', DONTASK, async ($, on) => {
@@ -604,6 +621,8 @@ describe('agent files', () => {
   })
   test('sniffName reads the name line only', () => {
     expect(sniffName('---\ndescription: d\nname: "w-1" # c\n---\n')).toBe('w-1')
+    expect(sniffName('---\nname: c#-reviewer # c\n---\n')).toBe('c#-reviewer')
+    expect(sniffName('---\nname: # c\n---\n')).toBe('')
     expect(sniffName('no frontmatter')).toBeNull()
   })
 })

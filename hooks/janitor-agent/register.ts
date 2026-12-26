@@ -188,11 +188,13 @@ async function launchAgent($: EngineInterface, launch: Launch, config: Config, c
     if (base === null && launch.systemPrompt === undefined) {
       return fail('janitor-agent: ' + needed.join(', ') + ' need an agent type of their own, built from the agent file of ' + agentType + ', and no agent file was found for it (built-in types have none). Give system_prompt to define the agent, or leave those fields out.')
     }
-    if (launch.subagentType !== undefined || base !== null) {
-      // WHY (TRDD-GASOJLQG): the subagent runs under a type name of its own, which a deny rule for the named
-      // agent, such as Agent(worker), does not match. So the rule is asked about the real name first.
-      const { decision, reason } = await $.tool.check({ tool: 'Agent', input: { subagent_type: agentType, description: launch.description, prompt: launch.prompt }, ...(caller !== undefined ? { agentId: caller } : {}) })
-      if (decision === 'deny') return fail('janitor-agent: the agent ' + agentType + ' is refused' + (reason !== undefined ? ': ' + reason : '.'))
+    // WHY (TRDD-GASOJLQG): the subagent runs under a type name of its own, which a rule for the named agent, such as
+    // Agent(worker), does not match. So the rules are asked about the real name first, general-purpose when none is given.
+    const { decision, reason, rule } = await $.tool.check({ tool: 'Agent', input: { subagent_type: agentType, description: launch.description, prompt: launch.prompt } })
+    if (decision === 'deny') return fail('janitor-agent: the agent ' + agentType + ' is refused' + (reason !== undefined ? ': ' + reason : '.'))
+    // A rule for the whole Agent tool also matches the new name, so the Agent call below asks the person by itself.
+    if (decision === 'ask' && rule?.includes('(') === true) {
+      return fail('janitor-agent: the permission rule ' + rule + ' wants a person asked about the agent ' + agentType + ', and that rule does not match a launch under a type of its own. Launch it with the Agent tool.')
     }
     launches += 1
     built = buildSpec(launchTypeName(launches, await $.clock.now()), base, launch)

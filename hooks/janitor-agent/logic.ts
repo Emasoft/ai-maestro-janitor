@@ -316,7 +316,8 @@ export function sniffName(text: string): string | null {
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i] ?? ''
     if (line.trim() === '---') break
-    const match = /^name:\s*(?:"([^"]*)"|'([^']*)'|([^#]*?))\s*(?:#.*)?$/.exec(line)
+    // A # opens a comment only after a space, so an unquoted name such as c#-reviewer is kept whole.
+    const match = /^name:\s*(?:"([^"]*)"|'([^']*)'|(?!#)(.*?))\s*(?:\s#.*)?$/.exec(line)
     if (match) return (match[1] ?? match[2] ?? match[3] ?? '').trim()
   }
   return null
