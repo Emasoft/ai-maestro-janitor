@@ -772,20 +772,24 @@ def test_harvest_gate_does_not_recheck_a_watermarked_note(tmp_path, monkeypatch)
         "---\nname: s\ndescription: \"port 80\"\n---\n",
         "---\nname: s\n---\nsee [[ports]]\n",
         "---\nname: s\n---\n## Notes and lessons learned\n\nport 80\n",
+        "---\nname: s\n---\n# Port 80\n",
+        "---\nname: s\n---\n#42 on port 80\n",
+        "---\nname: s\ndescription: >-\n  retry twice\n  port 80\n---\n",
+        "---\nname: s\n---\n1. port 80\n",
     ],
-    ids=["short lines", "description only", "a link", "under the lessons heading"],
+    ids=["short lines", "description only", "a link", "under the lessons heading", "heading only", "a number sign", "block description", "numbered"],
 )
 def test_harvest_gate_stamps_a_short_note_only_when_one_page_holds_it_all(tmp_path, monkeypatch, note):
     """janitor#403: unchecked it would be stamped for nothing, never stamped it would call the agent for ever."""
     root, _ = _harvest_root(tmp_path, monkeypatch)
     (root / "short.md").write_text(note, encoding="utf-8")
-    (root / "one-topic.md").write_text(_note(name="one-topic", body="We retry twice, not on port 8080."), encoding="utf-8")
+    (root / "one-topic.md").write_text(_note(name="one-topic", body="We retry twice, not on port 8080, 80.5 or no-port 80: port 80.5."), encoding="utf-8")
 
     stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
     assert "short.md" not in stamped
     assert "short.md: its short text is not all on one page" in missing
 
-    (root / "two-topic.md").write_text(_note(name="two-topic", body="We retry twice, on port 80, see `[[ports]]`."), encoding="utf-8")
+    (root / "two-topic.md").write_text(_note(name="two-topic", body="We retry twice (#42 on port 80), see `[[ports]]`."), encoding="utf-8")
     assert v.harvest_verify_and_stamp("LOCAL", root)[0] == ["short.md"]
 
 

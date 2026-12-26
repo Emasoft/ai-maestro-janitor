@@ -626,20 +626,33 @@ def mirror_preservation_ok(buffer_notes, wiki_corpus: str, min_len: int = 24) ->
     return (not unmirrored, unmirrored[:8])
 
 
+# A Markdown heading: `#42 retry twice` is none, it is a line about number 42.
+_MD_HEADING_RE = re.compile(r"\s*#{1,6}(?:\s|$)")
+# A description written as a YAML block (`description: >-` and indented lines), which `parse_frontmatter` reads as `>-`.
+_BLOCK_DESCRIPTION_RE = re.compile(r"^description:[ \t]*[|>][0-9+-]*[ \t]*\n((?:(?:[ \t][^\n]*)?\n)+)", re.MULTILINE)
+
+
+def _description_of(text: str) -> str:
+    block = _BLOCK_DESCRIPTION_RE.search(text[: len(text) - len(_strip_frontmatter(text))])
+    return block.group(1) if block else str(parse_frontmatter(text).get("description") or "")
+
+
 def _is_short_note_mirrored(text: str, pages: list[str]) -> bool:
     """The check for a note with no body line long enough for `mirror_preservation_ok`: every line of it that is no
-    heading, or its description when there is none, stands on ONE curated page as whole words.
+    heading, or its headings and its description when there is none, stands on ONE curated page as whole words.
 
     One page and whole words, because a few letters are found somewhere in a whole wiki by chance ("port 80" in
-    "port 8080"). Links compare as in `mirror_preservation_ok`. A note with no words has nothing to mirror."""
+    "port 8080" or "port 80.5"). Links compare as in `mirror_preservation_ok`. A note with no words has nothing to mirror."""
 
-    def lines_of(part: str) -> list[str]:
-        lines = [re.sub(r"^[-*+]\s+", "", _norm_page_blob(line)) for line in part.splitlines() if not line.lstrip().startswith("#")]
-        return [_CODE_SPANNED_LINK_RE.sub(r"\1", line) for line in lines if re.search(r"\w", line)]
+    def lines_of(part: str, *, headings: bool = False) -> list[str]:
+        lines = [line for line in part.splitlines() if bool(_MD_HEADING_RE.match(line)) is headings]
+        facts = [re.sub(r"^(?:[-*+]|\d+[.)]|#{1,6})\s+", "", _norm_page_blob(line)) for line in lines]
+        return [_CODE_SPANNED_LINK_RE.sub(r"\1", fact) for fact in facts if re.search(r"\w", fact)]
 
-    facts = lines_of(_strip_frontmatter(text)) or lines_of(str(parse_frontmatter(text).get("description") or ""))
-    wanted = [re.compile(rf"(?<!\w){re.escape(fact)}(?!\w)") for fact in facts]
-    shown = (_norm_page_blob(page) + " " + _norm_page_blob(str(parse_frontmatter(page).get("description") or "")) for page in pages)
+    body = _strip_frontmatter(text)
+    facts = lines_of(body) or lines_of(body, headings=True) + lines_of(_description_of(text))
+    wanted = [re.compile(rf"(?<![\w-])(?<!\d\.){re.escape(fact)}(?![\w-]|\.\d)") for fact in facts]
+    shown = (_norm_page_blob(page) + " " + _norm_page_blob(_description_of(page)) for page in pages)
     return not wanted or any(all(w.search(_CODE_SPANNED_LINK_RE.sub(r"\1", page)) for w in wanted) for page in shown)
 
 
