@@ -109,6 +109,15 @@ def test_under_the_threshold_it_is_silent(fake: Fake, capsys: pytest.CaptureFixt
     assert _run(capsys) == ""
 
 
+def test_a_call_that_times_out_drops_only_its_own_part(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real = mod._run
+    monkeypatch.setattr(mod, "_run", lambda binary, *args: None if args[:2] == ("left", "--all") else real(binary, *args))
+    out = _run(capsys)
+    assert "free space is low" in out and "/proj/target" in out and "/scratch/agent-tmp" not in out
+
+
 def test_help_exit_1_is_silent_and_nothing_else_is_called(fake: Fake, capsys: pytest.CaptureFixture[str]) -> None:
     """Bloodwork 1.2.0: no CLI, and another call could start the app."""
     fake.answer({**_answers(), "help": [1, "Unknown command"]})
