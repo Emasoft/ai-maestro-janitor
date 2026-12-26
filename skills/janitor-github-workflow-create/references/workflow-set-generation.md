@@ -73,17 +73,20 @@ Cache the lookups so a repeated SHA is fetched once. Bake `<sha>  # v<X.Y.Z>` in
 
 ## Repo bootstrap
 
-When the GitHub repo does not yet exist:
+When the GitHub repo does not yet exist, ask the user first whether to create it and with which visibility. The default is private. No answer, or nobody to ask → create nothing (TRDD-KMKJMUUL).
 
 ```bash
 REPO_OWNER="${GITHUB_OWNER:-$(git config --get user.email | awk -F@ '{print $1}')}"
 REPO_NAME="$(basename "$(pwd)")"
+# Run only after the user said yes. Use --public in place of --private only when the user chose public.
 if ! gh repo view "$REPO_OWNER/$REPO_NAME" >/dev/null 2>&1; then
-  gh repo create "$REPO_OWNER/$REPO_NAME" --public --source . --remote origin --push
+  gh repo create "$REPO_OWNER/$REPO_NAME" --private --source . --remote origin
 fi
 ```
 
-If `git remote get-url origin` already points elsewhere, abort with `[FAILED] origin already configured: <url>` and ask the user. Default to `--public` unless the user explicitly requested private. Honour an optional user-supplied description.
+The command creates the repo and sets `origin`; it uploads nothing. Run no `git push` unless the user explicitly confirms that push.
+
+If `git remote get-url origin` already points elsewhere, abort with `[FAILED] origin already configured: <url>` and ask the user. Honour an optional user-supplied description.
 
 ## Secret installation
 

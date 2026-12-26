@@ -1,13 +1,13 @@
 ---
 name: janitor-github-workflow-create
-description: Analyzes a project and creates a zizmor-clean set of GitHub Actions workflows from scratch, including bootstrapping the GitHub repo via `gh repo create` if it does not yet exist. Use when starting a new project, when a project has no .github/workflows/ directory, when the user asks to "set up CI", "create the GitHub workflows", "scaffold CI", "bootstrap github actions", or "set up the repo". Trigger with /janitor-github-workflow-create.
+description: Analyzes a project and creates a zizmor-clean set of GitHub Actions workflows from scratch, including bootstrapping the GitHub repo via `gh repo create` if it does not yet exist (asks first, private by default, pushes only when the user confirms). Use when starting a new project, when a project has no .github/workflows/ directory, when the user asks to "set up CI", "create the GitHub workflows", "scaffold CI", "bootstrap github actions", or "set up the repo". Trigger with /janitor-github-workflow-create.
 ---
 
 # Janitor github-workflow-create
 
 ## Overview
 
-Generates a zizmor-clean GitHub Actions workflow set tailored to the project's languages, package managers, and release model. Bootstraps the GitHub repo via `gh repo create` when missing. Every workflow is hardened so the final `zizmor` pass reports zero findings.
+Generates a zizmor-clean GitHub Actions workflow set tailored to the project's languages, package managers, and release model. Bootstraps a missing GitHub repo via `gh repo create` after asking the user (private by default). Every workflow is hardened so the final `zizmor` pass reports zero findings.
 
 Pairs with `/janitor-github-workflow-doctor`.
 
@@ -22,7 +22,7 @@ Detail for every numbered step (signal table, full bash blocks, generation invar
 
 1. **Detect the project shape.** Inspect for language / package-manager / test-runner signals. Record matches in `$REPORT_DIR/<TS>-project-shape.md`.
 
-2. **Bootstrap the repo if missing.** If `gh repo view <owner>/<name>` fails, run `gh repo create --public --source . --remote origin --push`.
+2. **Bootstrap the repo if missing, only after asking.** If `gh repo view <owner>/<name>` fails, ask the user whether to create it and with which visibility (default `private`), then run `gh repo create <owner>/<name> --private --source . --remote origin` (`--public` only when the user chose public). The command uploads nothing; a push needs its own explicit confirmation. No answer, or nobody to ask → create nothing and skip steps 5-6 (TRDD-KMKJMUUL).
 
 3. **Resolve action SHAs.** Every third-party action SHA-pinned with a `# v<X.Y.Z>` comment. Cache lookups.
 
@@ -57,6 +57,8 @@ Detail for every numbered step (signal table, full bash blocks, generation invar
    janitor-github-workflow-create: created <N> workflow(s), repo <owner/name>, secrets set: <list>. Report: <path>
    Next: `git push -u origin main` to put the workflows online.
    ```
+
+   The `Next:` hint is for the user. Run no `git push` unless the user explicitly confirms that push in this conversation (TRDD-KMKJMUUL).
 
 ## Output
 

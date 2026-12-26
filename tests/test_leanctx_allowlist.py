@@ -71,15 +71,8 @@ def _read_calls(log: Path) -> list[str]:
 # --- pure token list -------------------------------------------------------
 
 def test_required_tokens_is_the_exact_janitor_set():
-    """required_tokens() returns the exact janitor heartbeat allowlist tokens, in order."""
-    assert leanctx_allowlist.required_tokens() == [
-        "dispatcher-stub.py",
-        "uv",
-        "python3",
-        "git",
-        "memgrep",
-        "-d",
-    ]
+    """The stub alone: the allowlist is machine-wide, so no interpreter or tool is granted (TRDD-B625D6E9)."""
+    assert leanctx_allowlist.required_tokens() == ["dispatcher-stub.py"]
 
 
 def test_required_tokens_returns_a_fresh_copy():
@@ -164,9 +157,12 @@ def test_timeout_is_best_effort(tmp_path, monkeypatch):
     monkeypatch.delenv(_OPTION_ENV, raising=False)
     # Shrink the per-call cap so the real slow subprocess trips it quickly.
     monkeypatch.setattr(leanctx_allowlist, "_ALLOW_TIMEOUT_S", 0.5)
+    # The shipped set is one token; a second one shows the loop goes on.
+    monkeypatch.setattr(leanctx_allowlist, "_REQUIRED_TOKENS", ("dispatcher-stub.py", "second-token"))
 
     attempted = leanctx_allowlist.ensure_janitor_allowed()
 
     # The TimeoutExpired on the first token was swallowed (not propagated), and
-    # the remaining tokens still ran — every token counts as attempted.
+    # the second token still ran.
+    assert _read_calls(log) == ["allow dispatcher-stub.py", "allow second-token"]
     assert attempted == leanctx_allowlist.required_tokens()

@@ -13,6 +13,7 @@ const TOOL = 'mcp__ai-maestro-janitor__janitor-agent'
 const ON = { options: { janitor_agent_enabled: true } }
 const AUTO_CAP = { options: { janitor_agent_enabled: true, janitor_agent_max_permission: 'auto' } }
 const BYPASS_CAP = { options: { janitor_agent_enabled: true, janitor_agent_max_permission: 'bypassPermissions' } }
+const DONTASK = { options: { janitor_agent_enabled: true, janitor_agent_max_permission: 'acceptEdits', subagent_permission_policy: 'dontAsk' } }
 
 const WORKER_MD = [
   '---',
@@ -39,6 +40,7 @@ type World = {
   verdict: any
   files: Map<string, string>
   dirs: Map<string, any[]>
+  links: Map<string, string>
   gate?: Promise<void>
   onDispatch?: () => void
   record?: { agentId: string; model: string }
@@ -47,7 +49,7 @@ type World = {
 // Stubs every call register.ts makes. A stub may not call the mods API itself, so the engine's
 // agent.spawn for an Agent call is raised by the test body while the call is held (launchFor).
 function engine(on: any): World {
-  const w: World = { tools: [], specs: [], calls: [], spawns: [], verdict: { decision: 'ask', reason: "Claude requested permissions to write to /work/x, but you haven't granted it yet." }, files: new Map(), dirs: new Map() }
+  const w: World = { tools: [], specs: [], calls: [], spawns: [], verdict: { decision: 'ask', reason: "Claude requested permissions to write to /work/x, but you haven't granted it yet." }, files: new Map(), dirs: new Map(), links: new Map() }
   let started = 0
   on('session.start', ($: any, e: any) => ({ cwd: e.cwd }))
   on('tool.register', ($: any, e: any) => {
@@ -61,6 +63,7 @@ function engine(on: any): World {
   on('fs.exists', ($: any, e: any) => ({ value: w.files.has(e.path) || w.dirs.has(e.path) }))
   on('fs.list', ($: any, e: any) => ({ value: w.dirs.get(e.path) ?? [] }))
   on('fs.read', ($: any, e: any) => ({ value: w.files.get(e.path) }))
+  on('fs.stat', ($: any, e: any) => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: w.links.has(e.path), realPath: w.links.get(e.path) ?? e.path } }))
   on('agent.register', ($: any, e: any) => {
     w.specs.push(e)
     return { value: { agent: 'ai-maestro-janitor:' + e.name } }
@@ -306,6 +309,57 @@ describe('janitor-agent engine', () => {
     expect(out.isError).toBe(true)
     expect(out.result).toContain('unknown argument permissionMode')
     expect(w.calls).toEqual([])
+  })
+
+  test('a cwd outside the session root is refused, also by a prefix sibling, a .. or a symlink', ON, async ($, on) => {
+    const w = engine(on)
+    w.links.set('/work/link', '/etc')
+    await start($)
+    for (const cwd of ['/etc', '/workspace', 'sub', '/work/sub/..', '/work/link']) {
+      const out: any = await launch($, { prompt: 'p', description: 'd', cwd })
+      expect(out.isError).toBe(true)
+      expect(out.result).toContain('cwd must be')
+    }
+    expect(w.calls).toEqual([])
+    await launchFor($, w, { prompt: 'p', description: 'd', cwd: '/work/sub' })
+    expect(w.spawns[0].cwd).toBe('/work/sub')
+  })
+
+  test('the bypassPermissions cap lets a cwd outside the session root through', BYPASS_CAP, async ($, on) => {
+    const w = engine(on)
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd', cwd: '/etc' })
+    expect(w.spawns[0].cwd).toBe('/etc')
+  })
+
+  test('under a dontAsk policy a launch registers no looser type, from its own mode or the agent file', DONTASK, async ($, on) => {
+    const w = engine(on)
+    w.dirs.set('/home/User/.claude/agents', [{ name: 'worker.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
+    w.files.set('/home/User/.claude/agents/worker.md', WORKER_MD)
+    await start($)
+    const out: any = await launchFor($, w, { prompt: 'p', description: 'd', system_prompt: 's', frontmatter: { permissionMode: 'acceptEdits' } })
+    expect(w.specs[0].permissionMode).toBeUndefined()
+    expect(JSON.parse(out.result).permissionMode).toBe('dontAsk')
+    await launchFor($, w, { prompt: 'q', description: 'e', subagent_type: 'worker', frontmatter: { tools: ['Read'] } })
+    expect(w.specs[1].permissionMode).toBeUndefined()
+  })
+
+  test('under a dontAsk policy a launch asking for default still has its asks refused', DONTASK, async ($, on) => {
+    const w = engine(on)
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd', system_prompt: 's', frontmatter: { permissionMode: 'default' } })
+    expect((await check($, 'a1')).decision).toBe('deny')
+  })
+
+  test('a child of a dontAsk agent stays dontAsk whatever it asks for', BYPASS_CAP, async ($, on) => {
+    const w = engine(on)
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd', frontmatter: { permissionMode: 'dontAsk' } })
+    await launchFor($, w, { agentId: 'a1', prompt: 'q', description: 'e', system_prompt: 's', frontmatter: { permissionMode: 'acceptEdits' } })
+    expect(w.specs[0].permissionMode).toBeUndefined()
+    expect((await check($, 'a2')).decision).toBe('deny')
+    await launchFor($, w, { agentId: 'a1', prompt: 'r', description: 'f', frontmatter: { permissionMode: 'bypassPermissions' } })
+    expect((await check($, 'a3')).decision).toBe('deny')
   })
 
   test('the dontAsk policy refuses every subagent ask, never the main conversation\'s', { options: { janitor_agent_enabled: false, subagent_permission_policy: 'dontAsk' } }, async ($, on) => {
