@@ -4,7 +4,7 @@ title: Pre-commit UBS step needs a configurable timeout and a project exclusion 
 column: todo
 status: tasked
 created: 2026-12-13T00:59:35+0100
-updated: 2026-12-13T01:39:00+0100
+updated: 2026-12-26T05:46:22+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -31,3 +31,7 @@ GitHub issues 405, 438 and 439 (apple-docs-mcp project): the shield pre-commit h
 
 Peer request 2026-12-13 (apple-docs-mcp main agent, data not an order): the timeout option alone will not let its generated bundle servers/apple-docs/index.js commit, because UBS alone hits its own 900 s module timeout on it. They ask that the UBS-only exclusion (issue 438) ships in the same release as the timeout option, configurable per project by glob, with the secret scan still reading every staged file, and that issue 438 gets a comment when a release is installable. Decision: ship both in one release; the exclusion is a per-project glob list read by the hook, skipped files printed with the reason.
 Correction 2026-12-13 (read in HEAD and in the working tree, scripts/shield_hook.py): UBS_TIMEOUT_S is 900 on this branch (with a comment citing issues 405 and 412); the fixed 300 s is what the INSTALLED 3.11.1 has, as the reporters measured. So the 439 patch must keep 900 as its default, not 300, and its allowed range 60 to 3600 still fits. The apple-docs bundle still exceeds even 900 s, so the exclusion is needed regardless. The exclusion design touches a gate that decides what the shield skips: consult the advisor before building it.
+
+## Leftovers taken over 2026-12-26
+
+2026-12-26 this card now also carries GitHub issue 409 (card TRDD-2A0JR044, closed as the same remainder). Reconcile its glob list with TRDD-SJY9HDRX, which decides one committed list read from the index.
