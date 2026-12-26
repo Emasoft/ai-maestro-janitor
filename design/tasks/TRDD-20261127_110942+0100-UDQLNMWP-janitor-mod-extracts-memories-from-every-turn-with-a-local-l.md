@@ -1,10 +1,10 @@
 ---
 trdd-id: UDQLNMWP
 title: Janitor mod extracts memories from every turn with a local llm-ext model and nudges recall at each turn start
-column: backburner
+column: blocked
 status: tasked
 created: 2026-11-27T11:09:42+0100
-updated: 2026-11-27T11:32:38+0100
+updated: 2026-12-26T08:06:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-27T11:09:42+0100
 blocked-by: [5AFVXQKS]
+pre-block-column: backburner
 ---
 
 # Janitor mod extracts memories from every turn with a local llm-ext model and nudges recall at each turn start
@@ -47,6 +48,7 @@ Design questions for the mods agent:
 ## Approval log
 
 - 2026-11-27T11:09:42+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T08:06:52+0100 — column → blocked by main-agent@ai-maestro-janitor. its blocker TRDD-5AFVXQKS is open, the column said backburner
 
 ## Owner correction 2026-11-27
 
