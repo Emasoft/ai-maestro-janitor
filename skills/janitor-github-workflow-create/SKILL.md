@@ -22,7 +22,7 @@ Detail for every numbered step (signal table, full bash blocks, generation invar
 
 1. **Detect the project shape.** Inspect for language / package-manager / test-runner signals. Record matches in `$REPORT_DIR/<TS>-project-shape.md`.
 
-2. **Bootstrap the repo if missing, only after asking.** If `gh repo view <owner>/<name>` fails, ask the user whether to create it and with which visibility (default `private`), then run `gh repo create <owner>/<name> --private --source . --remote origin` (`--public` only when the user chose public). The command uploads nothing; a push needs its own explicit confirmation. No answer, or nobody to ask → create nothing and skip steps 5-6 (TRDD-KMKJMUUL).
+2. **Bootstrap the repo if missing, only after asking.** If `gh repo view <owner>/<name>` fails, ask the user whether to create it and with which visibility (default `private`), then run `gh repo create <owner>/<name> --private --source . --remote origin` (`--public` only when the user chose public). The command uploads nothing; a push needs its own explicit confirmation. Create only on an explicit yes: a no, no answer, or nobody to ask → create nothing and skip steps 5-6 (TRDD-KMKJMUUL).
 
 3. **Resolve action SHAs.** Every third-party action SHA-pinned with a `# v<X.Y.Z>` comment. Cache lookups.
 
@@ -30,7 +30,7 @@ Detail for every numbered step (signal table, full bash blocks, generation invar
 
 5. **Install required secrets.** Iterate the env-var list and `gh secret set` for each one. Missing vars → one warning each; commit still lands.
 
-6. **Initialise branch protection** (best-effort, non-fatal). Failure → `[warn]`, continue.
+6. **Initialise branch protection** (best-effort, non-fatal). No `main` on GitHub yet (nothing pushed) → skip it. Failure → `[warn]`, continue.
 
 7. **Final validation — zero findings required:**
 
@@ -54,9 +54,11 @@ Detail for every numbered step (signal table, full bash blocks, generation invar
 9. **Print summary + hint:**
 
    ```
-   janitor-github-workflow-create: created <N> workflow(s), repo <owner/name>, secrets set: <list>. Report: <path>
+   janitor-github-workflow-create: created <N> workflow(s), repo <owner/name|none>, secrets set: <list>. Report: <path>
    Next: `git push -u origin main` to put the workflows online.
    ```
+
+   No `origin` → leave out the `Next:` line. Step 6 skipped for lack of `main` → add: after the push, run `/janitor-branch-protection-setup`.
 
    The `Next:` hint is for the user. Run no `git push` unless the user explicitly confirms that push in this conversation (TRDD-KMKJMUUL).
 

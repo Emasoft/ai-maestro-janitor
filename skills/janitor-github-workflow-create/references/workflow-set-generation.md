@@ -73,7 +73,7 @@ Cache the lookups so a repeated SHA is fetched once. Bake `<sha>  # v<X.Y.Z>` in
 
 ## Repo bootstrap
 
-When the GitHub repo does not yet exist, ask the user first whether to create it and with which visibility. The default is private. No answer, or nobody to ask → create nothing (TRDD-KMKJMUUL).
+When the GitHub repo does not yet exist, ask the user first whether to create it and with which visibility. The default is private. Create only on an explicit yes: a no, no answer, or nobody to ask → create nothing (TRDD-KMKJMUUL).
 
 ```bash
 REPO_OWNER="${GITHUB_OWNER:-$(git config --get user.email | awk -F@ '{print $1}')}"
@@ -107,6 +107,8 @@ The skill never echoes the value, never writes it to a file.
 ## Branch protection (best-effort, non-fatal)
 
 ```bash
+# Nothing is pushed by this skill, so a new repo has no `main` to protect yet (TRDD-KMKJMUUL).
+if gh api "repos/$REPO_OWNER/$REPO_NAME/branches/main" >/dev/null 2>&1; then
 gh api -X PUT "repos/$REPO_OWNER/$REPO_NAME/branches/main/protection" --input <(cat <<EOF
 {
   "required_status_checks": {"strict": true, "contexts": ["CI / Lint", "CI / Test"]},
@@ -119,4 +121,7 @@ gh api -X PUT "repos/$REPO_OWNER/$REPO_NAME/branches/main/protection" --input <(
 }
 EOF
 ) || echo "[warn] branch protection setup failed — set it manually in repo settings"
+else
+  echo "[skip] no main branch on GitHub yet — after the first push, run /janitor-branch-protection-setup"
+fi
 ```
