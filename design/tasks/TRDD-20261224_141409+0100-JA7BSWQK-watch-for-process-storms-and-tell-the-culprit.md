@@ -4,7 +4,7 @@ title: Watch for process storms and tell the culprit
 column: dev
 status: tasked
 created: 2026-12-24T14:14:09+0100
-updated: 2026-12-25T02:29:18+0100
+updated: 2026-12-26T20:38:48+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -52,3 +52,7 @@ WHAT TO BUILD: a daemon chore `spawn-watch`.
 
 Five fixes are in (report reports/sonnet-worker/20261225_020632+0100-spawn-watch-fixes.md). By the report: test_spawn_watch 56 passed, test_ledger_to_card 27, test_dispatch_phases re-run exit 0 after a first run that exited 3 because another worker edited a watched file, linters clean, ubs 0 critical, every new guard turned its test red.
 Open: two different commands can share one remembered owner, because the memory key blanks quoted strings, paths and digits, so a finding can name the wrong plugin until the plugin list changes. Three test files ran before the last dispatch.py edit. No live daemon run yet. The sampler test ran 13 times instead of at most twice.
+
+## Open after the build of 2026-12-26
+
+- Code on feat/issues-next-b (last change 8b1c3e108), untested. A command whose bare words change at every run gets a new identity each time, so it still goes ahead of the others and can use up the search time. Only changes in quoted text, paths and numbers are covered.
