@@ -25,7 +25,9 @@ Refusals (always):
   - paths outside the project root (resolved canonically — symlink
     tricks don't slip past)
   - the project root itself
-  - .git, .claude, .claude-plugin (critical infrastructure)
+  - .git, .claude, .claude-plugin at ANY depth below the root, any letter case
+    (critical infrastructure; a nested clone or submodule stops working without
+    its .git). Moving a whole folder that contains one stays allowed.
   - anything already inside .trashcan/
 
 Exit code:
@@ -78,6 +80,9 @@ Each invocation creates one timestamped subfolder under .trashcan/ plus an
 identically-named .txt manifest file with the original paths (one per line,
 project-relative, prefixed with ./). The timestamp uses local time + GMT
 offset (compact ±HHMM form), collision-free at second granularity.
+
+Refused: paths outside the project root, the project root itself, .trashcan/,
+and any .git, .claude or .claude-plugin folder at any depth (and its contents).
 """
 
 
@@ -144,22 +149,21 @@ def _safe_to_trash(path: Path, project_root: Path, trash_dir: Path) -> Optional[
         return f"refuse: {p} is the project root"
 
     try:
-        p.relative_to(project_root)
+        rel = p.relative_to(project_root)
     except ValueError:
         return f"refuse: {p} is outside the project root ({project_root})"
 
-    blocked = [
-        (project_root / ".git", ".git"),
-        (project_root / ".claude", ".claude"),
-        (project_root / ".claude-plugin", ".claude-plugin"),
-        (trash_dir, ".trashcan/"),
-    ]
-    for blocked_root, label in blocked:
-        try:
-            p.relative_to(blocked_root)
-            return f"refuse: {p} is inside {label}"
-        except ValueError:
-            pass
+    # janitor#462: every part below the root, not only the first — inner/.git is as
+    # critical as .git. Casefolded because case-insensitive disks open .GIT as .git.
+    for part in rel.parts:
+        if part.casefold() in (".git", ".claude", ".claude-plugin"):
+            return f"refuse: {p} is inside {part.casefold()}"
+
+    try:
+        p.relative_to(trash_dir)
+        return f"refuse: {p} is inside .trashcan/"
+    except ValueError:
+        pass
 
     return None
 
