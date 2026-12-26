@@ -2,6 +2,131 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.13.5] — 2026-12-26
+
+### Bug Fixes
+
+- **tests:** Test the memgrep of this tree, and name its two provenance options in the spec (cf4f5b0)
+- **agents:** The repair agent refuses a dispatch without a valid ticket before any write (janitor#399) (f1310d8)
+- **detectors:** A leaked-secret card no longer names the variable or its fingerprint (janitor#389) (ca43f57)
+- **detectors:** The dangling keychain finding shows what the search list stores (janitor#433) (bb50e20)
+- **detectors:** Two unrelated dropped memory dispatches no longer open a card (janitor#415) (30c036f)
+- **shield-scan:** A failed git check names its cause (janitor#454) (a59d4c4)
+- **memgrep:** Refuse pages with a lost header end or a thin new description, add move-mem-atom (janitor#445 #446 #371 #386 #358 #436) (b1054d3)
+- **commit-gate:** Run an incomplete code scan once more before refusing the commit (janitor#447) (b73071a)
+- **detectors:** The task card checks start a handful of processes instead of one per card (f841ee4)
+- **nudge:** An idle main agent is nudged after 20 s, with the user present and with background agents running (TRDD-GOLIQHY3) (f736cd8)
+- **dispatch:** Spawn-watch notice goes through the line filters (e3f5beb)
+- **nudge:** End the wait after a refused nudge on a worked turn (4a84d45)
+- **dispatch:** Keep spawn-watch notices from a second written after a fi (483fd04)
+- **issues:** The process storm codes are called STORM (TRDD-JA7BSWQK) (1ea57d2)
+- **memgrep:** Verbs that move text refuse a published page again (TRDD-IWZ6SJ08, janitor#436) (c81d872)
+- **shield:** Give the UBS exit code a value before the retry loop (TRDD-WKBE4X3F) (d45d15b)
+- **ci:** No pipe into grep -q in the smoke steps, and a typed sample list (TRDD-WKBE4X3F) (7becc0e)
+- **gate:** A push from a linked worktree must not aim the tests at this repository (TRDD-WKBE4X3F) (0364922)
+
+### Documentation
+
+- **design:** Guards refuse test text in a here-document (TRDD-A42NUWKO) (bc8bda3)
+- **design:** Open gap of the release-age guard for uv tags (TRDD-A42NUWKO) (8ef4c0d)
+- **design:** Shield library rc7 is under test (TRDD-RYFF7ZZR) (056dc52)
+- **design:** Announced losses of shield library rc7 (TRDD-RYFF7ZZR) (923b2bd)
+- **design:** Owner allows Edit or Write for test files with guarded text (TRDD-A42NUWKO) (f19ba80)
+- **design:** Note on refused test text points to the owner's decision (TRDD-A42NUWKO) (639fddf)
+- **design:** 3.13.4 is out; daemon part of the migration is built (TRDD-WKBE4X3F, TRDD-HYHUEHDK) (ca6c805)
+- **design:** Decisions for wiring the hook groups into the mod (TRDD-WUIN2IGF) (e0808ea)
+- **design:** Guard gaps closed, what was compared and what not (TRDD-A42NUWKO) (17ddefb)
+- **design:** The glued token fix of the shield library comes with 0.6.0 (TRDD-RYFF7ZZR) (28b8cb5)
+- **design:** Limit of the library's glued token fix (TRDD-RYFF7ZZR) (f5e988d)
+- **design:** Glued tokens also leak from our own shield copy (TRDD-RYFF7ZZR) (e4580b5)
+- **design:** Forms the shield library leaves visible, to compare before the switch (TRDD-RYFF7ZZR) (fdc6429)
+- **design:** 24 issues closed, next issue package (TRDD-WKBE4X3F) (f665399)
+- **design:** Shield library rc7 rejected, two exact lines (TRDD-RYFF7ZZR) (d1688fe)
+- **rules:** Check memory links over all three roots after an edit (janitor#398) (b06fa82)
+- **skills:** The harvest skill records the source note through the memgrep flags (janitor#363) (a23f7c2)
+- **design:** Second issue package committed (TRDD-WKBE4X3F) (b533e71)
+- Add TRDD-JA7BSWQK, watch for process storms and tell the culprit (18d40fc)
+- **design:** Owner rule for the nudge, issues 447 and 452, a check for cloud trust rules (TRDD-GOLIQHY3, TRDD-WKBE4X3F) (365707e)
+- **design:** Four decisions after the review of the storm watch (TRDD-JA7BSWQK) (a9e6d4b)
+- **design:** Storm watch tells every culprit again, cards for the conditional password and the stalled reload (TRDD-JA7BSWQK, TRDD-DYKPPZRT, TRDD-A3MC2RR0) (7278a85)
+- **design:** A storm of the janitor itself opens a repair ticket at once (TRDD-JA7BSWQK, TRDD-DYKPPZRT) (8b9d539)
+- **spawn-watch:** Clarify which culprits get a finding or a notificatio (db013bd)
+- **design:** The library plans the conditional password for 0.6.0 (TRDD-DYKPPZRT) (3a80448)
+- **design:** What the storm watch still needs before the release (TRDD-JA7BSWQK) (24be2ba)
+- **design:** Open points of the storm watch (TRDD-JA7BSWQK) (86408ad)
+- **design:** The wait after a refused nudge, and the plugin before the rewrite (TRDD-GOLIQHY3, TRDD-JA7BSWQK) (9813228)
+- **design:** The daemon CA bundle fix is published, box 4 closed on recorded evidence (TRDD-X6I04SAO) (4f769f6)
+- **design:** The refused nudge fix is in work (TRDD-GOLIQHY3) (36e1d02)
+- **design:** The 0.6.0 rule leaves defaults without a digit visible (TRDD-DYKPPZRT) (7a252ff)
+- **design:** The refused nudge fix is built (TRDD-GOLIQHY3) (664fdca)
+- **design:** Nine cards about the removed clear and compaction code are superseded (TRDD-5AFVXQKS) (b7df661)
+- **design:** The CLAUDE.md queue is retired in step D, a file name hidden as a key (TRDD-5AFVXQKS, TRDD-7WQMGW7M) (8ce3d48)
+- **design:** Eight cards closed on field evidence I checked, the wish about uncommitted work moves to the nudge card (TRDD-GOLIQHY3, TRDD-ADIGRD0T) (2a489cf)
+- Add TRDD-make, every agent creates worktrees with git twig (2e7b672)
+- Rust build folders move off the main disk, one folder per checkout (TRDD-WC4CCTLO) (d692312)
+- One shared Rust target folder for all projects, by owner decision (TRDD-WC4CCTLO) (6cd1477)
+- Shared Rust folder measured with versions and compilers, its known gap; storm watch result (TRDD-WC4CCTLO, TRDD-JA7BSWQK) (68b5c73)
+- The nudge names uncommitted work, worker result (TRDD-GOLIQHY3) (68957a7)
+- How this project own tests meet the shared Rust folder, corrected (TRDD-WC4CCTLO) (f637a86)
+- Add a card, tests must not see the API keys of the machine (b5e6033)
+- The shared Rust folder needs a front script, tested result, waits for the owner (TRDD-WC4CCTLO) (38bb2a6)
+- Unsafe instructions on hold, the second choice for the owner (TRDD-WC4CCTLO) (2fac43f)
+- The twig part is built, its open points (TRDD-WC4CCTLO) (0b039d4)
+- Step D and the test secrets start, twig commit checked (TRDD-5AFVXQKS, TRDD-ROG60LFB, TRDD-WC4CCTLO) (48b8590)
+- Add a card, one heartbeat run has no time limit of its own (2d0b1d5)
+- The slow card check has one card, with its cause and fix (TRDD-BZWNUYM4, TRDD-503LNCM9) (5879d8d)
+- A plugin reload left a running agent alive (TRDD-A3MC2RR0) (5d8f330)
+- Step D and the test secrets wait for the release, twig gap decided (TRDD-5AFVXQKS, TRDD-ROG60LFB, TRDD-WC4CCTLO) (e8301c4)
+- Cards name the rebuilt commits (TRDD-JA7BSWQK) (1f52066)
+- The same-second storm report fix is done (TRDD-JA7BSWQK) (bc70a2f)
+- Close four proven cards, record the heartbeat map (TRDD-OM29HYP7) (b5ac913)
+- The heartbeat move starts with its run safety step (TRDD-OM29HYP7) (0d6c742)
+- Follow up the typed command records, note the run limit (TRDD-X3SULDUH) (b48e26a)
+- A card for the slow line in the secret shield (5ba3c13)
+- Cards for the new issues 460, 462, 463 and 464 (8e4886f)
+- A card for plain migrate-mem-atom moving private notes into a pushed page (TRDD-9T767EAG) (f1d2b33)
+- Close 60 cards that a later removal or card replaced (972cbbe)
+- Close the finished cards, each with its proof (002c4e6)
+- Park 20 cards that only wait for a live event (73a0de4)
+- Note three early closings for the release check, and name one card blocked (73049e6)
+- Close three cards whose last question is answered (TRDD-KE88RIKX, TRDD-WQJQ1DP7, TRDD-U0VLVJVT) (e823c5a)
+
+### Features
+
+- **spawn-watch:** Count process starts and tell the storm culprit (7633084)
+- **spawn-watch:** Print new storm findings in the heartbeat (583d5a2)
+- **spawn-watch:** A script in a project gets its own finding and a noti (8ca5435)
+- **nudge:** Add uncommitted entry count to the nudge text (79f5a36)
+- **issues:** Codes for the process storm findings (TRDD-JA7BSWQK) (535cf6c)
+
+### Miscellaneous Tasks
+
+- Mark a compared temp folder name for the security lint (d3c7071)
+- Spelling exceptions for the new checks, scoped to their files (7444f44)
+- Spelling exceptions for the storm watch and twig files, scoped to them (1129a00)
+- Spelling exception for the name of a tool in one card (b2201aa)
+- Bump version to 3.13.5 (477b668)
+- **spelling:** Two cut-off commit titles in the generated changelog (TRDD-WKBE4X3F) (d1c8b45)
+
+### Refactor
+
+- **watch:** Name the search limits in find_inline_owner (d21af5a)
+
+### Testing
+
+- A killed test run's temp folders are removed by the next run (janitor#420) (53043b2)
+- Validate on a missing page is expected to fail since janitor#407 (70e27c8)
+- **nudge:** The suite holds 45 tests, so losing one is noticed (e079e8e)
+- **dispatch:** A spawn finding reaches stdout once per heartbeat (efb7908)
+- **spawn:** The filter chain is checked on the spawn notice line (201c374)
+- **spawn-watch:** Cover same-second findings and janitor scope (b9f382d)
+- **nudge:** Cover uncommitted count and raise nudge test floor (8d73aeb)
+- The nudge timeout test reads the 5 s limit itself, older storm rows stay hidden (TRDD-GOLIQHY3, TRDD-JA7BSWQK) (719f2b8)
+- The nudge test helper no longer copies the whole environment (TRDD-GOLIQHY3) (755b5d1)
+- **spawn-watch:** Made-up names the privacy check accepts (TRDD-JA7BSWQK) (6c7243c)
+- **publish:** A dead group and the scanner's modules no longer depend on host load (941eb7e)
+- Two slow checks no longer depend on how loaded the host is (564c164)
+- A busy host no longer fails the shield's second timing run (TRDD-Z41A13XV) (98b80ba)
 ## [3.13.4] — 2026-12-23
 
 ### Bug Fixes
@@ -77,6 +202,7 @@ All notable changes to this project will be documented in this file.
 - Merge the released 3.13.3 branch into the next release (e42aec4)
 - **spelling:** Allow seven words used by the new fixes (TRDD-WKBE4X3F) (0525c06)
 - Bump version to 3.13.4 (19c90d7)
+- Bump version to 3.13.4 (f2759d9)
 
 ### Performance
 

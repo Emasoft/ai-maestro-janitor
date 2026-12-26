@@ -4,7 +4,7 @@ title: Migrate most janitor functionality to Claude Code mods
 column: dev
 status: tasked
 created: 2026-11-17T23:11:16+0100
-updated: 2026-12-25T13:25:01+0100
+updated: 2026-12-26T05:46:27+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -75,3 +75,7 @@ State 2026-12-23 18:15: all three hook groups are built and committed on feat/mo
 ## Before the mods branch is published
 
 2026-12-25: the secret scan of feat/mods-migration names 17 lines in 3 older commits: 0671532ba (hooks/tests/guards-world.ts), f122ca910 (fixture post-edit-safety.ts) and f8fc9bdf9 (fixture pre-tool-token-budget.ts). They are test fixtures. Most rows show option names beside plain numbers, and ssh public keys in attack examples; that every value is made up is likely but not checked value by value, so check that first. The scan blocks a publish, so they need made-up values that it accepts, in the files and in those unpushed commits. A public key is not a secret by itself, but the scan does not know that.
+
+## Leftovers taken over 2026-12-26
+
+2026-12-26 before the Python SessionStart hook is deleted: no TypeScript port of its _migrate_local_design was found on the mods branch (found while closing TRDD-TAPZ5XNV). Port it or decide to drop it.

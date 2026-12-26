@@ -658,7 +658,7 @@ def judge(
     """Add this sample to the history, send the notices that are due, return the new state."""
     total = len(sample.started) + sample.unread
     rates = {k: round(t.count / sample.seconds, 1) for k, t in tallies.items()}
-    samples = [*saved.get("samples", []), {"ts": now, "rates": {k: r for k, r in rates.items() if r >= STORM_RATE}}]
+    samples: list[dict[str, Any]] = [*saved.get("samples", []), {"ts": now, "rates": {k: r for k, r in rates.items() if r >= STORM_RATE}}]
     samples = samples[-SESSION_SAMPLES:]
     notices = {k: v for k, v in saved.get("notices", {}).items() if now - max(v["told"], v.get("ended") or 0) < 30 * 86400}
     for ident, record in notices.items():

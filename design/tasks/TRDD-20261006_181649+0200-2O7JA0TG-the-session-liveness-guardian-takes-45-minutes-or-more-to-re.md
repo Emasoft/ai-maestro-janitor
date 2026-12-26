@@ -1,10 +1,10 @@
 ---
 trdd-id: 2O7JA0TG
 title: The session-liveness guardian waits three heartbeat intervals before re-arming a session left with no heartbeat after a clear
-column: backburner
+column: blocked
 status: tasked
 created: 2026-10-06T18:16:49+0200
-updated: 2026-10-10T23:36:59+0200
+updated: 2026-12-26T07:37:25+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: lean-worker#cd372946-645f-4e16-a8a0-7013e0d8c5b6
 task-type: bugfix
@@ -18,10 +18,12 @@ approval-datetime: 2026-10-06T18:16:49+0200
 parent-trdd: K60FT7PJ
 derived: true
 derived-kind: eht
-review-after: 2026-12-10
+review-after: 2027-01-26
 blocker-probe: python3 -c "import re,time;P='.janitor/logs/';T=lambda s:time.mktime(time.strptime(s[:19],'%Y-%m-%dT%H:%M:%S'));c=[T(m) for m in re.findall(r'\[(\S+?)\] \[s:\w+\] source=clear\n',open(P+'session-start.log').read())];f=[int(x) for x in re.findall(r'fire epoch=(\d+)',open(P+'heartbeat-fires.log').read())];print('LONGGAP' if any(t>1791664800 and min([x-t for x in f if x>=t] or [0])>2700 for t in c) else 'NOGAP')"
 blocker-holds-if: match:NOGAP
 blocker-probe-canary: match:GAP
+pre-block-column: backburner
+unblock-when: [date:>=2027-01-26]
 ---
 
 # The session-liveness guardian takes 45 minutes or more to re-arm a session left with no heartbeat after a clear
@@ -40,6 +42,7 @@ A session left with no live heartbeat cron after a clear (failed startup arm, th
 ## Approval log
 
 - 2026-10-06T18:16:49+0200 — MANDATE issued by lean-worker#cd372946-645f-4e16-a8a0-7013e0d8c5b6 (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T07:37:25+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
 
 ## STATE
 
@@ -50,3 +53,7 @@ NEXT ACTION (2026-10-06, second): measure how often transcript-staleness false p
 2026-10-10 22:41. CORRECTIONS from the review of 40a92aba, accepted. (1) 'mostly the bootstrap's own arm and resume runs' was not measured; read it as likely, unmeasured. (2) The refutation of 'the window was not the binding term' assumes the transcript last advanced at the clear of 15:35:05, which is in another project's transcript and unverified; read it as contradicted by the card's figures if the transcript stopped at the clear. (3) The pull condition names a guardian log line whose file and exact text were not read; and the 4 long gaps in this project show a clear followed by hours of silence with no re-arm found, a case that condition cannot see. SECOND PULL CONDITION: a clear in this project followed by more than 45 minutes without a fire while the session's process is alive. (4) The in-project measurements the proposal's review asked for (transcript-entry gaps after clears, cron-only fires, how diagnose_root learns a session id) were runnable today and were not run; they are the first steps when the card is pulled.
 2026-10-10 23:50 PROBE LIMIT, from the review of 1a3e6be4, accepted and NOT cured: since the probe ignores a clear with no later fire, a session that is alive and silent right now is invisible to it until a fire lands; counting such a clear instead trips on every session closed after a clear. The two cannot be told apart from these two logs; it needs the session process state. So this probe sees a gap only afterwards, and LONGGAP also appears when a new session fires hours after an old one ended.
 2026-10-11 00:10 CORRECTION, from the review of f9beb259: it needs the session process state was asserted, not tested. The session-start log carries a session id on every line, so a later entry under another id after a clear may show the old session ended; try that before calling the open-gap case undetectable.
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A /clear in this project followed by more than 45 minutes with no heartbeat fire, while the machine is awake and the session is alive. Compare 'source=clear' lines in .janitor/logs/session-start.log with 'fire epoch=' lines in .janitor/logs/heartbeat-fires.log, then check `pmset -g log` for sleep. Look again on 2027-01-26, or earlier when the event is seen.

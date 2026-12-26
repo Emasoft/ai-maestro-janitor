@@ -198,6 +198,20 @@ def test_git_may_mutate_a_tmp_repo(tmp_path: Path) -> None:
     assert _verdict(["git", "-C", str(tmp_path), "init"], cwd=_REPO).allowed is True
 
 
+@pytest.mark.parametrize("var", ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY"])
+def test_git_in_tmp_may_not_mutate_a_repository_its_environment_points_at(tmp_path: Path, var: str) -> None:
+    """These variables beat the folder: the folder is tmp, the write lands in the real repository."""
+    real = str(_REPO / ".git")
+    assert not _verdict(["git", "init"], cwd=tmp_path, env={**_ENV, var: real}).allowed
+    assert _verdict(["git", "log"], cwd=tmp_path, env={**_ENV, var: real}).allowed
+    assert _verdict(["git", "init"], cwd=tmp_path, env={**_ENV, var: str(tmp_path / ".git")}).allowed
+
+
+def test_no_git_repository_variable_reaches_a_test() -> None:
+    """conftest drops them at import. Fails when the suite is started with one set and that line is gone."""
+    assert not [var for var in sandbox_guard.GIT_REPO_ENV if var in os.environ]
+
+
 def test_git_reads_are_allowed_anywhere() -> None:
     """Reading the real repo is harmless and pervasive (`git rev-parse`, `git status`)."""
     assert _verdict(["git", "status", "--porcelain"], cwd=_REPO).allowed is True

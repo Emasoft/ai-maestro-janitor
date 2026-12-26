@@ -1,10 +1,10 @@
 ---
 trdd-id: F6LC853D
 title: Sessions freeze for hours waiting on a model request and the idle nudge never fires for them
-column: dev
+column: blocked
 status: tasked
 created: 2026-12-22T18:13:21+0100
-updated: 2026-12-23T03:00:23+0100
+updated: 2026-12-26T07:41:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,9 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-22T18:13:21+0100
+pre-block-column: dev
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
 ---
 
 # Sessions freeze for hours waiting on a model request and the idle nudge never fires for them
@@ -39,3 +42,8 @@ PLAN: a. settings_ensurer adds CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS
 2026-12-22 recovery chore built, commit f2f5c2511 on feat/herdr-recovery, default report-only. Its three test files pass (55, 13, 43); 3 of 32 condition-removal checks confirmed, 29 still to run. The detector finds the wait on the real reminzer screen captured today. Not proven on a real frozen session: the account-change test, the stop key and the send. Before mode on: check in real logs whether a retry writes a new api-request record, because that would hide an earlier switch.
 2026-12-22 owner (verbatim): 'the most important nudge is the one that happens as soon as the agent becomes idle.' Then: 'no, let's just wait some 20 seconds of time after it becomes idle, before nudging it. sometimes a main agent resume the work by itself.' And: 'of course if it has resumed working, the nudging will not necessary anymore.' Done in 4aa8f4152 and corrected in 7b97fd7da (work is the length of the turn, not the time since the last nudge); both are in the 3.13.3 release run. Two edge cases of missed or doubled idle events are fixed on release/next-3.13.4.
 2026-12-23: the checks that remove one safety condition at a time from the Herdr recovery are PAUSED at 5 of 32 confirmed (agent and live tonight, 3 before). They were stopped by the main agent to leave the CPU to release 3.13.3 and nothing restarts them by itself. Restart after the release: python3 reports_dev/sonnet-worker/herdr_runs.py mutations, with no release running. The recovery stays in report mode until they are done.
+- 2026-12-26T07:41:14+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A real frozen session is logged by the chore as a usage-limit wait with 'would press the stop key and send continue'. Check: rg 'herdr-recovery: .*usage-limit wait' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log. Read the whole card before acting on this verdict. Also look at the one screen rejected on 2026-12-25T06:11:52 as a possible detection miss. Look again on 2027-01-26, or earlier when the event is seen.

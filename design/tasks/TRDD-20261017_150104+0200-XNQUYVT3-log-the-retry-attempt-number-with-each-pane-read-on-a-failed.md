@@ -1,10 +1,10 @@
 ---
 trdd-id: XNQUYVT3
 title: Log the retry attempt number with each pane read on a failed unwedge step
-column: testing
+column: blocked
 status: tasked
 created: 2026-10-17T15:01:04+0200
-updated: 2026-10-18T00:53:16+0200
+updated: 2026-12-26T07:43:56+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -18,6 +18,9 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-17T15:01:04+0200
 implementation-commits: [71abf205]
+pre-block-column: testing
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
 ---
 
 # Log the retry attempt number with each pane read on a failed unwedge step
@@ -28,6 +31,7 @@ Derived from TRDD-315X5OWA (its FINDING lists rival causes H1 wall persists, H2 
 
 - 2026-10-17T15:01:04+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-18T00:52:36+0200 — column → testing. code landed in 71abf205; field check needs a release (see Verify)
+- 2026-12-26T07:43:56+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
 
 ## Implementation notes
 
@@ -37,3 +41,7 @@ Derived from TRDD-315X5OWA (its FINDING lists rival causes H1 wall persists, H2 
 ## Verify
 
 After a release via scripts/publish.py and a local plugin update: a daemon.log line containing 'unwedge: failed' carries reads= tokens of the form retry_wedge@<N>[<countdown>] (find it with grep 'unwedge: failed', then read its reads= list). A hit proves only the new format; telling H1, H2 and H3 apart needs an attempt drop or a countdown restart inside one step, which may never be observed. Until such a failure is observed the field case is unobserved and the card stays in testing.
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A failed unwedge step logs reads=retry_wedge@<N>[<countdown>]. Check: rg 'unwedge: failed' in global-state/daemon.log* and the pane-policy logs, then read its reads= list. Look again on 2027-01-26, or earlier when the event is seen.

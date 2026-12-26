@@ -1,9 +1,9 @@
 ---
 trdd-id: L32WC0H7
 title: session-liveness ESC nudge loops on a stalled heartbeat fire and the cold-cache gate types /clear into an empty session
-column: testing
+column: blocked
 created: 2026-09-03T15:25:14+0200
-updated: 2026-10-11T01:24:06+0200
+updated: 2026-12-26T07:43:10+0100
 current-owner: ai-maestro-janitor main session
 task-type: bugfix
 priority: high
@@ -17,6 +17,13 @@ eht: []
 implementation-commits: [9cc22049, 5ae6b9b0, 09c33156, e74ead11, 02f13540, bc9f62b8, 7784344b]
 assignee: ai-maestro-janitor main session
 created-by: ai-maestro-janitor main session
+pre-block-column: testing
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T07:43:10+0100
+status: tasked
 ---
 
 # session-liveness ESC nudge loops on a stalled heartbeat fire and the cold-cache gate types /clear into an empty session
@@ -305,5 +312,10 @@ Mechanism, verified in code + transcript:
 - 2026-09-23T19:06:42+0200 — column → testing. card 1 of the Jev spec landed 2026-09-22; only the F5 live stalled-fire observation remains, per this card's STATE
 2026-10-09 STAYS in testing (board drain, wave 3). Per the assessing worker, not re-checked by the main session: fix commits are ancestors of the v3.8.11 tag and the card's test files pass. Three live boxes open: a stalled fire recovering with one nudge has not been observed with transcript evidence. DETECT: grep -E '\[frozen\] attempt=[0-9]' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log* per episode, then count interrupt records in that project's transcript. The 3 GIVING UP lines of 2026-10-09 are cron_dead diagnoses, a different case. Assessment: reports/board/20261009_234031+0200-wave3-batchI.md.
 2026-10-10 03:48 STAY NOTE RE-CHECKED against rotated logs (board drain; reports/board/20261010_034608+0200-stay-notes-rotated-logs.md; worker-read unless marked). OBSERVED, AS FAILURES: 10 '[frozen] attempt=' lines in daemon.log (count confirmed by the main session), 2026-10-09T19:21:26 to 19:56:23, 5 episodes in two other projects, every one FIRE-FAILED esc_nudge at pane=retry_wedge with attempts climbing 0, 1, 2. The fix's success case is unseen; these failures still need their own card (drain step vi).
+- 2026-12-26T07:43:10+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
 
 ## Notes and lessons learned
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: One stalled heartbeat fire recovers with a single nudge: a '[frozen] attempt=0' FIRED esc_nudge line with one interrupt record in that project's transcript and no attempt=1. `rg '\[frozen\] attempt=' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log*` Look again on 2027-01-26, or earlier when the event is seen.

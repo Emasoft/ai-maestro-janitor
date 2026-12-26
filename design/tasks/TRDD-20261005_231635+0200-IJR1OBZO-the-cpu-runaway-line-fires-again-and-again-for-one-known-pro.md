@@ -1,10 +1,10 @@
 ---
 trdd-id: IJR1OBZO
 title: The CPU runaway line fires again and again for one known program
-column: testing
+column: blocked
 status: tasked
 created: 2026-10-05T23:16:35+0200
-updated: 2026-10-18T03:49:39+0200
+updated: 2026-12-26T07:42:00+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -16,6 +16,9 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-05T23:16:35+0200
 implementation-commits: [19e57a11]
+pre-block-column: testing
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
 ---
 
 # The CPU runaway line fires again and again for one known program
@@ -26,6 +29,7 @@ Goal: investigate, verify and decide. MEASURED 2026-10-05: drift-lines-seen.txt 
 
 - 2026-10-05T23:16:35+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-10T20:26:55+0200 — column → testing. built; the field check needs a release
+- 2026-12-26T07:42:00+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
 
 ## Corrections
 
@@ -38,3 +42,7 @@ Goal: investigate, verify and decide. MEASURED 2026-10-05: drift-lines-seen.txt 
 
 - [x] One program gives one CPU report and not one per process id: pinned by test_respawned_cpu_program_under_a_new_pid_is_not_reported_again, which failed before the change (tests/test_system_daemon_runaway.py, 47 passed on the main session's own re-run of 19e57a11's tree).
 - [ ] FIELD: with a release carrying 19e57a11 installed, system-daemon-runaway-seen.txt of this project holds one runaway:cpu:JumpConnect line while system-daemon-runaway-streaks.json shows the helper under a new process id, and no second line was printed. Cannot be seen before a release: the installed 3.8.11 detector is what fires here.
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A named program such as JumpConnect stays over the CPU bar, then respawns under a new pid. Then 'cat .janitor/state/system-daemon-runaway-seen.txt' shows one runaway:cpu:JumpConnect line while system-daemon-runaway-streaks.json shows the new pid and no second line was printed. Look again on 2027-01-26, or earlier when the event is seen.

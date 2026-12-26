@@ -1,16 +1,22 @@
 ---
 trdd-id: QE390SJA
 title: A model-scoped window limit stops the session while the account has headroom — fall back to another model instead of rotating or stalling
-column: backburner
-review-after: 2026-08-26
+column: blocked
+review-after: 2027-01-26
 created: 2026-08-06T14:04:19+0200
-updated: 2026-08-15T16:41:35+0200
+updated: 2026-12-26T07:43:32+0100
 current-owner: claude-ai-maestro-janitor
 task-type: feature
 scope: project
 severity: high
 relevant-rules: []
 implementation-commits: [d7d8e9c9, dd72291c, 70afff57, b08c2d64, 491a2c3a, 251056e8, ab00a40e, 674fe785]
+pre-block-column: backburner
+unblock-when: [date:>=2027-01-26]
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T07:43:32+0100
+status: tasked
 ---
 
 # Model-scoped window ⇒ switch model, don't rotate (janitor#222; owner failure report item 8)
@@ -171,3 +177,11 @@ Wire the EXISTING detector to the EXISTING injector.
   and `compact_trigger.py` as the existing self-typing precedents.
 - Siblings: TRDD-UA4FAX67 (post-rotation ESC unblock — same actuation layer),
   TRDD-32acd15f (rotator selection policy).
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A session still on a model whose scoped window is at 100% while the account is under 90% and no other account has headroom, so the detector switches it. Show it with: rg 'MODEL-FALLBACK' .janitor/state/findings-ledger.ndjsonl ; rg 'not sent|skip|inject' .janitor/logs/model-fallback.log Look again on 2027-01-26, or earlier when the event is seen.
+
+## Approval log
+
+- 2026-12-26T07:43:32+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26

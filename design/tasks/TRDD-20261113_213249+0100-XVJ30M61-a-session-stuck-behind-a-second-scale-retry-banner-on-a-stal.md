@@ -1,10 +1,10 @@
 ---
 trdd-id: XVJ30M61
 title: A session stuck behind a second-scale retry banner on a stale transcript is declined, never escaped
-column: testing
+column: blocked
 status: tasked
 created: 2026-11-13T21:32:49+0100
-updated: 2026-11-15T11:00:27+0100
+updated: 2026-12-26T07:44:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,6 +19,9 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-13T21:32:49+0100
 parent-trdd: RJJGXPIK
 derived: true
+pre-block-column: testing
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
 ---
 
 # A session stuck behind a second-scale retry banner on a stale transcript is declined, never escaped
@@ -41,6 +44,7 @@ Child of TRDD-RJJGXPIK (EHT). Blocks RJJGXPIK reaching complete: the owner's rep
 - 2026-11-13T21:32:49+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-13T22:16:42+0100 — column → dev. decision taken: option 0
 - 2026-11-15T11:00:25+0100 — SHIPPED in 3.9.0 (bump commit 69942978): the countdown logging retry_wedge@<attempt>[<countdown>] (daemon.log line 'session-liveness: <project> retry_wedge@...') is in the release; the retry_stuck route is NOT built. FIELD CHECK this card's own STATE names: the COUNTING RULE, final (2026-11-14): a static-0s episode is two or more daemon.log lines for one project with read_age 0 s, '[0s]' and the same attempt, at beats with no differing attempt between them; the retry_stuck route stays DEFERRED until a real static 0s line appears on the running build. Unverified end to end per the card: read_age 0 s relies on task_session_liveness passing one now to gather_fleet and to the log helper; no test drives a real pane read through the daemon beat. Column moved to testing.
+- 2026-12-26T07:44:21+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
 
 ## Implementation notes
 
@@ -67,3 +71,7 @@ Scope rule: parse the WHOLE countdown into seconds (e.g. `4h 59m 30s` = 17970 s)
 2026-11-14 Countdown logging BUILT (this commit): each liveness beat logs one daemon.log line per project root holding a retry-wedge episode: 'session-liveness: <project> retry_wedge@<attempt>[<countdown>] read_age=<N>s instances=<n>'. read_age comes from a read_at stamp set only by a real pane read (not file mtime: the resume marker rewrites the file); the countdown is last_retry_in, the raw parse of that beat's first capture (never the carried retry_in, which would fake [0s]). COUNTING RULE for a static-0s episode: at least two consecutive beat lines for one project with the same attempt, '[0s]' present, and read_age under 120 s on each line. Coverage limits: only roots the scan polls get a line (stale lane, or fast lane on single-instance roots in the quiet in-flight shape); a shared root logs one line for all its sessions (instances=n), not per session; an episode file from an older build has no read_at and logs nothing until the next real read. retry_wedge_token (session_liveness) is now the one spelling, shared with pane_policy._read_detail. NEXT ACTION: release, then watch daemon.log for a line matching the counting rule; the retry_stuck route stays deferred until one appears.
 2026-11-14 Counting rule tightened (review of 51252521): each counted line must have read_age 0 s, i.e. the pane was read on that same beat; a line with a larger age re-logs an earlier read. A root logs whenever its episode file exists, so a root polled earlier in the episode and then spared also logs, with a growing read_age; the bar filters those. mypy and pyright re-run on the committed tree after the final test repair: both clean.
 2026-11-14 COUNTING RULE, final (supersedes the 'read_age under 120 s' clause and the 0 s line above): a static-0s episode is two or more lines for one project with read_age 0 s, '[0s]' and the same attempt, at beats with no differing attempt between them. A line with read_age above 0 is an unobserved beat (blind capture or a spared scan): it neither counts nor breaks the episode. Known bias: false negatives on a flaky pane channel, acceptable for a gate that must not build retry_stuck on false evidence. Unverified end to end: read_age 0 s relies on task_session_liveness passing one now to gather_fleet and to the log helper; no test drives a real pane read through the daemon beat.
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A static 0s episode: two or more daemon.log lines for one project with read_age=0s, '[0s]' and the same attempt, with no differing attempt between them. Check: rg 'retry_wedge@[0-9]+\[0s\] read_age=0s' in global-state/daemon.log*. Look again on 2027-01-26, or earlier when the event is seen.

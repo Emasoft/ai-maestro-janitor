@@ -1,10 +1,10 @@
 ---
 trdd-id: 9GKP3BTP
 title: The iTerm alert's generic branch still names an Automation remedy and the fast probe error of 2026-10-05 is unexplained
-column: testing
+column: blocked
 status: tasked
 created: 2026-10-10T13:25:41+0200
-updated: 2026-10-13T13:04:53+0200
+updated: 2026-12-26T07:38:39+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,9 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-10T13:25:41+0200
 implementation-commits: [eac434749c1d5e09db58a1108423a353e67ddc25]
 release-via: publish
+pre-block-column: testing
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
 ---
 
 # The iTerm alert's generic branch still names an Automation remedy and the fast probe error of 2026-10-05 is unexplained
@@ -25,6 +28,7 @@ release-via: publish
 
 - 2026-10-10T13:25:41+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-13T13:04:53+0200 — column → testing. part(a) built; named non-timeout field failure remains open
+- 2026-12-26T07:38:39+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
 
 ## Task
 
@@ -33,3 +37,7 @@ release-via: publish
 ## Verification
 
 2026-10-13 part(a) implemented in eac434749c1d5e09db58a1108423a353e67ddc25; main-session rerun test_iterm_alarm_generic_text_points_at_probe_log_not_missing_age: 1 passed, 229 deselected, 1.04s; complete pinned CPV v5.16.2 source validation: exit 0, blocking 0, warnings 42, integrity exemption unset; full gate pending. Part(b) remains unobserved in retained daemon.log and daemon.log.1: only timeout 2026-10-12 15:38:47+0200 and ok after failures 15:38:55; no historical cause established.
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: The first iterm-probe line that is not a timeout: grep -a 'iterm-probe:' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log* | grep -v -e timeout -e 'ok after failures' Look again on 2027-01-26, or earlier when the event is seen.
