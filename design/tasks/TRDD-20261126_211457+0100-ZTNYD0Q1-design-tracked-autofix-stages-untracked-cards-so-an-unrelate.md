@@ -4,7 +4,7 @@ title: design-tracked autofix stages untracked cards so an unrelated by-name com
 column: todo
 status: tasked
 created: 2026-11-26T21:14:57+0100
-updated: 2026-11-26T21:19:42+0100
+updated: 2026-12-26T22:23:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -33,3 +33,4 @@ Fix: never stage. Report the untracked cards (as the autofix-off branch already 
 ## Approval log
 
 - 2026-11-26T21:14:57+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-26, main-agent@ai-maestro-janitor: TRDD-O26M70FZ asked the owner whether the janitor may stage new cards in every project. I closed it with reference to this card, but this card does not name propose(): applying its reason there is my conclusion, not a decision of the owner. The owner was asked to confirm it; if they decide otherwise, a new card is needed.
