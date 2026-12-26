@@ -341,9 +341,11 @@ def test_claude_md_rewrite_rows_never_become_a_card(project: Path, src: str) -> 
     _run(project)
     assert tickets.load_all() == [] and _proposals(project) == []
 
-def test_the_disk_report_is_a_human_finding() -> None:
-    """janitor#463: only the owner may delete to free disk space."""
-    assert mod._group_of("bloodwork-disk") == mod.HUMAN
+def test_a_failing_disk_detector_is_repaired_by_a_ticket(project: Path) -> None:
+    """janitor#463: the disk report lines never enter the ledger, so its only rows are the detector failing."""
+    _seed("DETECTOR-FAIL", "bloodwork-disk", sev="HIGH")
+    _run(project)
+    assert [(t.kind, t.dedupe_key) for t in tickets.load_all()] == [("ledger-finding-harness", "LEDGER:DETECTOR-FAIL:bloodwork-disk")]
 
 
 # --- codes that file nothing (janitor#422, #423, #424) -------------------------------------------------

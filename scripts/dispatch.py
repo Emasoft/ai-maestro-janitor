@@ -521,9 +521,10 @@ _DETECTORS: list[tuple[str, int, str]] = [
     # second-autocommit (janitor#460): another autocommit plugin commits with the repository hooks off,
     # so the secret and UBS gate never see its commits. Read-only; prints once a day while it is enabled.
     ("second-autocommit", 3600, "CLAUDE_PLUGIN_OPTION_SECOND_AUTOCOMMIT_INTERVAL"),
-    # bloodwork-disk (janitor#463): daily disk report from the Bloodwork CLI, macOS only. Silent
-    # unless the CLI exists and a threshold is crossed; it reports and never deletes.
-    ("bloodwork-disk", 86400, "CLAUDE_PLUGIN_OPTION_BLOODWORK_DISK_INTERVAL"),
+    # bloodwork-disk (janitor#463): disk report from the Bloodwork CLI, macOS only. Hourly for the session part; the
+    # detector itself holds the disk part to once a day. Silent unless the CLI exists and a threshold is crossed;
+    # it reports and never deletes.
+    ("bloodwork-disk", 3600, "CLAUDE_PLUGIN_OPTION_BLOODWORK_SESSION_INTERVAL"),
 ]
 
 # #J THIN MODE (TRDD-PZLVT2RN): detectors that must NOT run inside an ai-maestro

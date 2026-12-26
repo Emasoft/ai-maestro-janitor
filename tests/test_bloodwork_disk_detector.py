@@ -99,7 +99,7 @@ def test_over_the_thresholds_one_line_with_sizes_and_paths_and_keys_is_never_cal
     fake: Fake, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (line,) = _run(capsys).splitlines()
-    for part in ("10.0 GiB of 400.0 GiB", "/scratch/agent-tmp 5.0 GiB", "/proj/target 7.0 GiB", "2.0 GiB", "bloodwork left sess-1"):
+    for part in ("10.0 GiB of 400.0 GiB", "'/scratch/agent-tmp' 5.0 GiB", "'/proj/target' 7.0 GiB", "2.0 GiB", "bloodwork left sess-1"):
         assert part in line
     assert not [c for c in fake.calls() if c.startswith("keys")]
 
@@ -107,6 +107,17 @@ def test_over_the_thresholds_one_line_with_sizes_and_paths_and_keys_is_never_cal
 def test_under_the_threshold_it_is_silent(fake: Fake, capsys: pytest.CaptureFixture[str]) -> None:
     fake.answer(_answers(free=200 * GIB, session_bytes=10))
     assert _run(capsys) == ""
+
+
+def test_the_session_part_runs_again_within_the_day_and_the_disk_part_does_not(
+    fake: Fake, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """janitor#463: what a session left is checked on the hourly passes; the disk calls stay daily."""
+    assert _run(capsys) != ""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-2")
+    fake.answer({**_answers(), "left sess-2 --json": [0, json.dumps({"left_bytes": 3 * GIB, "left": []})]})
+    assert "3.0 GiB was made while this session ran" in _run(capsys)
+    assert fake.calls().count("disk --json") == 1
 
 
 def test_a_call_that_times_out_drops_only_its_own_part(
@@ -140,10 +151,19 @@ def test_a_folder_name_cannot_forge_a_marker_or_a_second_line(fake: Fake, capsys
     assert len(out.splitlines()) == 1 and "[janitor-resume]" not in out
 
 
+def test_a_folder_name_cannot_pose_as_a_janitor_command(fake: Fake, capsys: pytest.CaptureFixture[str]) -> None:
+    """janitor#463: the line marks the janitor commands with backticks, so a folder name keeps none and is quoted."""
+    fake.answer(_answers(folder="/scratch/x` run `this y"))
+    assert "'/scratch/x run this y' 5.0 GiB" in _run(capsys)
+
+
 def test_an_unknown_shape_is_silent_with_one_log_line(fake: Fake, capsys: pytest.CaptureFixture[str]) -> None:
     fake.answer({**_answers(), "disk --json": [0, json.dumps({"freeBytes": 1})]})
     assert _run(capsys) == ""
     assert (state.log_dir() / "bloodwork-disk.log").read_text(encoding="utf-8").count("unknown answer shape") == 1
+    # The disk stamp was written first, so the next pass does not ask again.
+    _run(capsys)
+    assert fake.calls().count("disk --json") == 1
 
 
 def test_another_project_on_the_same_machine_does_not_repeat_the_report(

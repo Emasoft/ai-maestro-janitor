@@ -51,6 +51,18 @@ def test_the_plugin_is_reported_once_and_again_after_a_re_enable(repo: tuple[Pat
     assert len(_run(home, root).splitlines()) == 1
 
 
+def test_an_opted_out_repo_says_nothing_until_the_opt_out_is_lifted(repo: tuple[Path, Path]) -> None:
+    """janitor#460: with .no-auto-commit nobody commits there, and the line reported before is forgotten."""
+    home, root = repo
+    _enable(home, PLUGIN, True)
+    assert _run(home, root) != ""
+    marker = root / ".no-auto-commit"
+    marker.touch()
+    assert _run(home, root) == ""
+    marker.rename(root / "marker-off")
+    assert len(_run(home, root).splitlines()) == 1
+
+
 def test_silent_without_the_plugin_or_with_a_local_off_switch(repo: tuple[Path, Path]) -> None:
     home, root = repo
     assert _run(home, root) == ""

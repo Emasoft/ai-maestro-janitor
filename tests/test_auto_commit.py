@@ -597,6 +597,13 @@ def test_status_says_the_hooks_do_not_run_for_the_known_hookless_plugin_only(rep
     assert any(ac.HOOKLESS_NOTE in ln for ln in ac.status_lines(repo.root))
 
 
+def test_status_does_not_warn_about_a_second_committer_in_an_opted_out_repo(repo: Repo) -> None:
+    _enable(Path(os.environ["HOME"]) / ".claude" / "settings.json", "autocommit@claude-autocommit", True)
+    repo.write(".no-auto-commit", "")
+    lines = ac.status_lines(repo.root)
+    assert not any("is enabled too" in ln or ac.HOOKLESS_NOTE in ln for ln in lines)
+
+
 def test_a_local_off_switch_beats_a_user_wide_second_committer(repo: Repo) -> None:
     """janitor#460: user, then project, then local settings; the later one wins."""
     _enable(Path(os.environ["HOME"]) / ".claude" / "settings.json", "autocommit@claude-autocommit", True)
