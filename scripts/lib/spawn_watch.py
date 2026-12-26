@@ -555,10 +555,11 @@ def _search_inline_owner(
                 for needle, owner in zip(needles, owners):
                     if needle in data:
                         owner.add(str(root))
-    for owner in owners:  # the longest piece first
+    for needle, owner in zip(needles, owners):  # the longest piece first
         found = {c.key: c for c in (_plugin_or_mod(f"{root}/") for root in owner) if c}
         if len(found) == 1:
-            return next(iter(found.values())), True
+            # The proving piece goes back in memory with the answer; `name_inline` keeps only its hash.
+            return replace(next(iter(found.values())), text=(needle.decode("utf-8", "replace"),)), True
     return None, True
 
 
@@ -611,12 +612,31 @@ def _heartbeat_is_live(folder: str) -> bool:
     return time.time() - beat <= HEARTBEAT_FRESH_S
 
 
+def _janitor_project() -> str:
+    """The main checkout of the janitor's own repository among the folders Claude Code knows; "" when there is none."""
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    known = _read_json((Path(config) if config else Path.home()) / ".claude.json").get("projects")
+    found = [
+        folder for folder in (known if isinstance(known, dict) else {})
+        # `.git` as a folder, not a file: a linked worktree of the repository goes away with its branch.
+        if os.path.isdir(os.path.join(folder, ".janitor")) and os.path.isdir(os.path.join(folder, ".git"))
+        and _read_json(Path(folder) / ".claude-plugin" / "plugin.json").get("name") == JANITOR
+    ]
+    # Several clones: one where a heartbeat fired lately is the one somebody will read.
+    return max(found, key=_heartbeat_is_live, default="")
+
+
 def tell(culprit: Culprit, message: str, *, again: str = "") -> str:
     """Send one notice to whoever can act on it. Returns what was done, for the daemon log."""
     if culprit.name == JANITOR:
-        # src "daemon" is the source the ticket system maps to the janitor's own repair agents.
-        findings_ledger.record(sev="HIGH", code=CODE_JANITOR, src="daemon", msg=message)
-        return "janitor finding"
+        # src "daemon" is the source the ticket system maps to the janitor's own repair agents. The project is named
+        # because the daemon's own is whichever project spawned it, so the finding landed there (TRDD-JA7BSWQK).
+        home = _janitor_project()
+        findings_ledger.record(sev="HIGH", code=CODE_JANITOR, src="daemon", msg=message, project_dir=home or None)
+        if home:
+            return "janitor finding"
+        pushed = notify.push(sev="HIGH", code=CODE_JANITOR, project="this machine", summary=message)
+        return f"janitor finding, push {pushed}"
     code = CODE_PLUGIN if culprit.kind in ("plugin", "mod") else CODE_OTHER
     if culprit.kind == "session":
         root = fleet_scan.find_janitor_root(culprit.folder)
@@ -685,6 +705,18 @@ def judge(
     return {"samples": samples, "notices": notices}
 
 
+def _mark(piece: str) -> list[Any]:
+    """[length, hash] of the piece of a command that proved its owner: the state file never holds the text itself."""
+    return [len(piece), hashlib.sha256(piece.encode("utf-8", "replace")).hexdigest()]
+
+
+def _holds(text: Sequence[str], mark: list[Any]) -> bool:
+    """True when the marked piece is somewhere in this command."""
+    size, digest = mark
+    whole = "\n".join(text)
+    return any(_mark(whole[i : i + size])[1] == digest for i in range(len(whole) - size + 1))
+
+
 def _remember(store: dict[str, Any], digest: str, value: Any) -> None:
     store.pop(digest, None)  # newest last, so the oldest is dropped first
     store[digest] = value
@@ -716,14 +748,17 @@ def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[
                     cache.clear()
                     cache.update(roots=listed, owners={}, tried={})
             digest, owners, tried = entry.culprit.name, cache["owners"], cache["tried"]
-            if digest in owners:
-                hit = owners[digest]
+            hit = owners.get(digest)
+            # WHY (TRDD-JA7BSWQK): the digest blanks quoted strings, paths and digits, so another command can share it.
+            # A remembered owner counts only when the piece of source that proved it is in THIS command too.
+            if digest in owners and (hit is None or (len(hit) > 4 and _holds(entry.culprit.text, hit[4]))):
                 owner = Culprit(hit[3], hit[0], hit[1], version=hit[2]) if hit else None
             elif time.monotonic() < deadline:
                 owner, finished = _search_inline_owner(entry.culprit.text, roots, deadline=deadline)
                 if finished:
                     tried.pop(digest, None)
-                    _remember(owners, digest, [owner.name, owner.label, owner.version, owner.kind] if owner else None)
+                    answer = [owner.name, owner.label, owner.version, owner.kind, *map(_mark, owner.text)] if owner else None
+                    _remember(owners, digest, answer)
                 elif not searched or time.monotonic() < deadline:
                     # Cut with the whole budget, or by its own limit: it goes to the back. One that only got
                     # what another left keeps its place, so that it gets a whole budget next.
