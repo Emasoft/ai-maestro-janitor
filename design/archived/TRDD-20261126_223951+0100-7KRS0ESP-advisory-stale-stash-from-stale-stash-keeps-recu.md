@@ -1,9 +1,9 @@
 ---
 trdd-id: 7KRS0ESP
 title: ADVISORY-STALE-STASH from stale-stash keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: complete
 created: 2026-11-26T22:39:51+0100
-updated: 2026-11-27T08:10:00+0100
+updated: 2026-12-26T22:11:55+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,10 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-STALE-STASH, stale-stash]
 ticket-dedupe-key: LEDGER:ADVISORY-STALE-STASH:stale-stash
 ticket-origin: ledger-to-card
+status: archived
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T22:11:55+0100
 ---
 
 # ADVISORY-STALE-STASH from stale-stash keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -61,3 +65,12 @@ path, and closes the ticket with an explicit status.
 
 Do not approve (approval dispatches an agent onto the repo). The condition is a stash left from Wave 31; dropping it destroys its content, so it needs the owner decision: keep, apply, or drop. Until then this card tracks it.
 Correction and resolution 2026-11-27 07:18, owner order "evaluate the stash and decide yourself. base the decisions on verified facts.": the repo held 78 stashes, not one (the Wave 31 entry was stash@{73}, 2026-05-28). Each was classified against HEAD with git apply --check on its diff: 2 already in HEAD, 14 still apply cleanly, 62 conflict with the current code. Decision: keep all content, empty the list. Every stash commit was saved as a local ref refs/stash-archive/<commit-date>-<sha9> (78 of 78 verified to match), then git stash clear ran (guard confirmation used on the owner order above). Restore one with: git stash store -m <msg> <sha>, or git show refs/stash-archive/<name>. The classification table is in reports_dev/main-agent/ (local, not tracked). The stale-stash condition is gone; this card closes when the advisory stops.
+
+## Acceptance
+
+- [x] The old stashes are saved as refs under refs/stash-archive and the list was emptied (2026-11-27, 78 of 78)
+- [x] The notice stopped: no such ledger row from 2026-12-20 to 2026-12-25 while the detector ran. The oldest stash of today is from 2026-11-29; a notice about it from about 2026-12-29 on is a new case
+
+## Approval log
+
+- 2026-12-26T22:11:55+0100 — COMPLETE by main-agent@ai-maestro-janitor. the condition is gone and the notice stopped.

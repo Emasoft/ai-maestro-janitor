@@ -1,9 +1,9 @@
 ---
 trdd-id: 2PFLWPW0
 title: ADVISORY-TRDD-REMINDER from trdd-reminder keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-28T04:58:34+0100
-updated: 2026-11-28T04:58:34+0100
+updated: 2026-12-26T22:11:38+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-TRDD-REMINDER, trdd-reminder]
 ticket-dedupe-key: LEDGER:ADVISORY-TRDD-REMINDER:trdd-reminder
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-TRDD-REMINDER from trdd-reminder keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -56,3 +57,7 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+
+## Approval log
+
+- 2026-12-26T22:11:38+0100 — REFUSED by main-agent@ai-maestro-janitor. The reminder only says how many cards are active; working them off is TRDD-S6GX1DHN. The finding stays in the ledger; the card stays in proposals/, so that it is not filed again..

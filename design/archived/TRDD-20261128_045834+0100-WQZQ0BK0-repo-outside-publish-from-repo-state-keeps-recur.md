@@ -1,9 +1,9 @@
 ---
 trdd-id: WQZQ0BK0
 title: REPO-OUTSIDE-PUBLISH from repo-state keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: complete
 created: 2026-11-28T04:58:34+0100
-updated: 2026-11-28T04:58:34+0100
+updated: 2026-12-26T22:12:01+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,10 @@ ticket-severity: low
 ticket-evidence: [REPO-OUTSIDE-PUBLISH, repo-state]
 ticket-dedupe-key: LEDGER:REPO-OUTSIDE-PUBLISH:repo-state
 ticket-origin: ledger-to-card
+status: archived
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T22:12:01+0100
 ---
 
 # REPO-OUTSIDE-PUBLISH from repo-state keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -56,3 +60,12 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+
+## Acceptance
+
+- [x] The commits since v3.9.9 are released: v3.10.0 to v3.13.5
+- [x] This finding now goes to a human and no longer becomes a project proposal: _HUMAN_ONLY_CODES in ledger-to-card.py, in v3.13.4
+
+## Approval log
+
+- 2026-12-26T22:12:01+0100 — COMPLETE by main-agent@ai-maestro-janitor. released, and the finding is routed to a human.

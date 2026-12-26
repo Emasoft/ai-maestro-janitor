@@ -1,9 +1,9 @@
 ---
 trdd-id: LOHYEKRL
 title: ADVISORY-TRDD-DRIFT from trdd-drift keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-26T22:39:51+0100
-updated: 2026-11-27T07:14:32+0100
+updated: 2026-12-26T22:11:40+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-TRDD-DRIFT, trdd-drift]
 ticket-dedupe-key: LEDGER:ADVISORY-TRDD-DRIFT:trdd-drift
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-TRDD-DRIFT from trdd-drift keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -60,3 +61,7 @@ path, and closes the ticket with an explicit status.
 ## Main-agent triage 2026-11-27
 
 Do not approve. Board drift (cards untouched in their columns) is the main agent work under the board drain TRDD-S6GX1DHN; this card closes when the drift findings stop.
+
+## Approval log
+
+- 2026-12-26T22:11:40+0100 — REFUSED by main-agent@ai-maestro-janitor. Cards that rest too long are worked off one by one under TRDD-S6GX1DHN, and a local card with the same key is open. The finding stays in the ledger; the card stays in proposals/, so that it is not filed again. Later drift shows in the ledger only..

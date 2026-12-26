@@ -1,9 +1,9 @@
 ---
 trdd-id: NS3IKFZO
 title: TRDD-CLOSEABLE from trdd-state-reconciliation keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-27T00:46:57+0100
-updated: 2026-11-27T07:14:33+0100
+updated: 2026-12-26T22:11:43+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [TRDD-CLOSEABLE, trdd-state-reconciliation]
 ticket-dedupe-key: LEDGER:TRDD-CLOSEABLE:trdd-state-reconciliation
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # TRDD-CLOSEABLE from trdd-state-reconciliation keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -60,3 +61,7 @@ path, and closes the ticket with an explicit status.
 ## Main-agent triage 2026-11-27
 
 Do not approve. Closeable cards are verified and closed one by one by the main agent under TRDD-S6GX1DHN; a scripted close is forbidden by the board rules.
+
+## Approval log
+
+- 2026-12-26T22:11:43+0100 — REFUSED by main-agent@ai-maestro-janitor. Cards that may be finished are checked and closed one by one under TRDD-S6GX1DHN, and a local card with the same key is open. The finding stays in the ledger; the card stays in proposals/, so that it is not filed again..

@@ -1,9 +1,9 @@
 ---
 trdd-id: QW88BOOG
 title: RESUME-ORPHANED from orphaned-resume-flag keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: superseded
 created: 2026-11-26T21:10:35+0100
-updated: 2026-11-27T07:14:33+0100
+updated: 2026-12-26T22:12:03+0100
 current-owner: janitor
 task-type: bugfix
 severity: high
@@ -12,6 +12,8 @@ ticket-severity: high
 ticket-evidence: [RESUME-ORPHANED, orphaned-resume-flag]
 ticket-dedupe-key: LEDGER:RESUME-ORPHANED:orphaned-resume-flag
 ticket-origin: ledger-to-card
+status: archived
+superseded-by: [5AFVXQKS]
 ---
 
 # RESUME-ORPHANED from orphaned-resume-flag keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -60,3 +62,7 @@ path, and closes the ticket with an explicit status.
 ## Main-agent triage 2026-11-27
 
 Misrouted: orphaned-resume-flag is janitor machinery, now mapped to JANITOR in 336899ee6. Retract this proposal once a released janitor carries that mapping; until then the installed detector would re-file it.
+
+## Approval log
+
+- 2026-12-26T22:12:03+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the detector behind this finding was deleted together with the resume and handoff code (a5bca9843, in v3.13.4).

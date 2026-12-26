@@ -1,10 +1,10 @@
 ---
 trdd-id: O26M70FZ
 title: Cards written by propose() are never staged and design-tracked only warns
-column: proposal
-status: proposed
+column: superseded
+status: archived
 created: 2026-10-18T06:29:00+0200
-updated: 2026-10-18T06:29:00+0200
+updated: 2026-12-26T22:12:05+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -13,6 +13,7 @@ scope: project
 project-id: ai-maestro-janitor
 approved: false
 parent-trdd: FQVEILVK
+superseded-by: [ZTNYD0Q1]
 ---
 
 # Cards written by propose() are never staged and design-tracked only warns
@@ -40,3 +41,4 @@ Owner question (primary): may the janitor stage files in the git index of EVERY 
 Re-minted 2026-10-18 from TRDD-A98YUYVP, which was created with a self-issued mandate (floor none) and only afterwards had its floor raised to user, leaving a MANDATE-FORGED record; this card replaces it as a proposal awaiting the owner.
 
 ## Approval log
+- 2026-12-26T22:12:05+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. TRDD-ZTNYD0Q1 decided that the janitor never stages cards, because a staged card was swept into an unrelated commit; the same holds for propose(). janitor#344 was closed with the opposite change, which eb43ba2ff took back.
