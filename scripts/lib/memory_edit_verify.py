@@ -627,20 +627,20 @@ def mirror_preservation_ok(buffer_notes, wiki_corpus: str, min_len: int = 24) ->
 
 
 def _is_short_note_mirrored(text: str, pages: list[str]) -> bool:
-    """The check for a note with no body line long enough for `mirror_preservation_ok`: all its text, or its
-    description when the body is empty, stands on ONE curated page.
+    """The check for a note with no body line long enough for `mirror_preservation_ok`: every line of it that is no
+    heading, or its description when there is none, stands on ONE curated page as whole words.
 
-    One page, because a few words are found somewhere in a whole wiki by chance, but hardly ever all of them on the
-    same page. A note with no text at all has nothing to mirror."""
-    description = str(parse_frontmatter(text).get("description") or "")
-    facts = [f for f in _substantive_body_lines(text, 1) or _substantive_body_lines(description, 1) if re.search(r"\w", f)]
-    if not facts:
-        return not _strip_frontmatter(text).strip()
-    for page in pages:
-        shown = _norm_page_blob(page) + " " + _norm_page_blob(str(parse_frontmatter(page).get("description") or ""))
-        if all(fact in shown for fact in facts):
-            return True
-    return False
+    One page and whole words, because a few letters are found somewhere in a whole wiki by chance ("port 80" in
+    "port 8080"). Links compare as in `mirror_preservation_ok`. A note with no words has nothing to mirror."""
+
+    def lines_of(part: str) -> list[str]:
+        lines = [re.sub(r"^[-*+]\s+", "", _norm_page_blob(line)) for line in part.splitlines() if not line.lstrip().startswith("#")]
+        return [_CODE_SPANNED_LINK_RE.sub(r"\1", line) for line in lines if re.search(r"\w", line)]
+
+    facts = lines_of(_strip_frontmatter(text)) or lines_of(str(parse_frontmatter(text).get("description") or ""))
+    wanted = [re.compile(rf"(?<!\w){re.escape(fact)}(?!\w)") for fact in facts]
+    shown = (_norm_page_blob(page) + " " + _norm_page_blob(str(parse_frontmatter(page).get("description") or "")) for page in pages)
+    return not wanted or any(all(w.search(_CODE_SPANNED_LINK_RE.sub(r"\1", page)) for w in wanted) for page in shown)
 
 
 def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:

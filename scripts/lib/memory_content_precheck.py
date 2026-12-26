@@ -1375,7 +1375,8 @@ def harvest_has_work(
     basenames; a CURATED page (`is_curated_wiki_page` True — the coexistence
     discriminator) is never buffer material; a raw note already watermarked with
     unchanged content (`harvest_note_is_mirrored`) is already mirrored. Anything
-    else is exactly one un-mirrored buffer note = real work. Unreadable notes and
+    else is exactly one un-mirrored buffer note = real work. A note that is not UTF-8 is
+    skipped, because no harvest can mirror it. Notes the system refuses to open and
     watermark-read failures fail OPEN (harvest re-mirroring is additive and safe,
     so a wrong dispatch is a no-op; a wrong suppress silently breaks the chore).
 

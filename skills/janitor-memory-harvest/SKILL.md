@@ -87,7 +87,10 @@ todo = []
 for p in sorted(root.glob("*.md")):
     if not msc.is_note_file(p.name):   # MEMORY.md, memory-index.md, *-proposed.md reports
         continue
-    text = p.read_text(encoding="utf-8")
+    try:
+        text = p.read_text(encoding="utf-8")
+    except UnicodeError:                        # not UTF-8: nothing can mirror it (janitor#403)
+        continue
     if msc.is_curated_wiki_page(text):          # already curated → not a buffer note
         continue
     if mcp.is_merge_tombstone(text):            # merged-away pointer, nothing to mirror (janitor#450)
