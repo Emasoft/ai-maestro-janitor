@@ -4,7 +4,7 @@ title: FLEET-AWAITING-DISMISS becomes a ticket though only a human can act
 column: todo
 status: tasked
 created: 2026-12-07T12:36:56+0100
-updated: 2026-12-07T12:36:56+0100
+updated: 2026-12-26T22:15:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -32,3 +32,4 @@ Fix line: scripts/detectors/ledger-to-card.py:97 add FLEET-AWAITING-DISMISS to _
 ## Approval log
 
 - 2026-12-07T12:36:56+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-26, main-agent@ai-maestro-janitor: the fix with its test is in v3.12.0 and later. The two points that issue 404 left open are settled: the ESC to an unanswered prompt is the owner's directive of 2026-08-11, quoted in daemon.py, and only when keyboard and mouse have been idle; that the figure is this idle time and not the waiting time is now said in the message itself, which is written on feat/issues-next and comes with 3.13.6. Close issue 404 and this card after that release.

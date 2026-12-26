@@ -4,7 +4,7 @@ title: Deterministic auto-fixers in memgrep and the scripts replace LLM repair i
 column: design
 status: tasked
 created: 2026-10-01T17:23:43+0200
-updated: 2026-10-05T01:57:11+0200
+updated: 2026-12-26T22:14:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -45,6 +45,7 @@ ruff model: every lint rule is classified SAFE-FIX (deterministic, provably loss
 - 2026-10-01 — CORRECTION (review of the previous line): items (1) and (3) are superseded. (1) The main agent may not loosen the owner's tools rule: ~/.claude/rules/code-tools-tldr-fastedit.md forbids the Edit/Write tools, and on a fastedit refusal the worker skips that item and reports the snippet and refusal verbatim. That also voids the earlier 'PREAMBLE AMENDED' permission for Edit on .sh/.lock. Exceptions for stubs and non-symbol lines are an OWNER decision, pending; until then workers follow the rule's own skip-and-report path. (3) Corrected: C21 (memgrep, Rust) uses lint_config::load_lenient and reports CONFIG-001; C24 (Python) catches C1A's is_suppressed config error in the ledger/drift path, emits CONFIG-001 and treats nothing as suppressed.
 - 2026-10-01 — C1A/C1C/C1D open items (do NOT archive as-is): C1A — a malformed .janitor.toml makes is_suppressed raise; either C1A handles it or C24 owns it explicitly (catch, CONFIG-001, nothing suppressed), recorded on both cards before C1A closes. C1C — HOST-001 fires on nearly every heartbeat on this host (load runs 8-13x cores); decide the dedupe (on state change or once an hour) and a measured default multiplier, implement it in C1C or hand it to C24's wiring, then close. C1D — record its result on the card (C41 passing dirs is the fix; C40 optional), set implementation-commits if any, close.
 - 2026-10-02 — C1D closed as complete (3db4719f) on a keep-going resume: Verify line met; deviations recorded on its checklist (host not idle, load1 115-170; no profiler frames). Its result was handed to C41 (TRDD-RQMJFJGR). The C1D part of the 'C1A/C1C/C1D open items' line is now resolved; C1A and C1C remain open.
+2026-12-26, main-agent@ai-maestro-janitor: C30 (TRDD-I4MOD020) is not dropped, by decision of 2026-10-10: the two repair branches of the precheck stay, because they are what starts the repair of those defects. The card is cancelled for that reason. C47 (TRDD-7IPJA0ED) is cancelled too: the limit it was about is now 15 seconds.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body)
 
