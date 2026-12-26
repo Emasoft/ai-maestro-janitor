@@ -74,7 +74,7 @@ distinction: [repair-background § Execution context and what this is](reference
    A `unreadable-page` reason: do NOT edit/recreate it, report it in your result line.
    Bound to the **top-K most-broken pages** (K ≈ 5). `memgrep lint --apply-fixes` ALSO
    runs BEFORE repairs, on those same claimed pages (the checklist's Pass 1) — never
-   to DISCOVER candidates (issue #227); plain `memgrep lint`/`validate` stays the
+   to DISCOVER candidates (issue #227); `memgrep lint <page> --no-fix` stays the
    post-edit verifier.
 
 ## What makes a page malformed (the repair checklist)
@@ -149,8 +149,8 @@ verb fixes, before the replace; a page whose only defects were these two fixes s
 the replace entirely but still prints its Output line and closes the claim; on a
 refusal from either verb, report it and continue with the rest of the checklist. Their
 guards, missing from the bare verb calls above: dry-run
-the one-sided link first — `to gains a link` means do NOT run it live, report the one-sided
-link as a finding instead — and re-read the page and recompute `--base-sha256` immediately
+the one-sided link first — `to gains a link` means do NOT run it live: run the link script named
+there instead and report what it skips as a finding — and re-read the page and recompute `--base-sha256` immediately
 before EACH verb call.
 
 ## EXECUTE the repair through the memgrep whole-page replace

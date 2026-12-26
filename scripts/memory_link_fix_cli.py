@@ -39,7 +39,7 @@ def _run(argv: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 def _why_not_writable(root: Path, page: Path) -> str:
-    """"" when this pass may write `page`, else the reason."""
+    """Empty when this pass may write `page`, else the reason."""
     # A symlink, or a path resolving outside the claimed root, would write ANOTHER scope (a USER
     # page published from PROJECT) and bypass edit_project_scope.
     if page.is_symlink() or not page.resolve().is_relative_to(root.resolve()):

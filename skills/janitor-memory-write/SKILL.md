@@ -169,9 +169,11 @@ new hub's `globs` are precise and non-overlapping (one file → one functionalit
 
 Then two proofs — a page that merely EXISTS is not yet a memory:
 
-- **`validate` + `lint` BEFORE *and* AFTER** — the BEFORE run is the baseline that makes "fix
-  YOURS, not the backlog" decidable. Links go LOCAL → PROJECT → USER and laterally; a USER
-  page linking DOWN is a defect (`WM-AUTH-02`/`02a`).
+- **Lint BEFORE *and* AFTER, read-only:** `memgrep lint <page> --no-fix` for the page, and
+  `memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix --select link-downward-cross-scope`
+  for a downward link, which the one-page run cannot see (janitor#398). The BEFORE run is the baseline
+  that makes "fix YOURS, not the backlog" decidable. Links go LOCAL → PROJECT → USER and laterally;
+  a USER page linking DOWN is a defect (`WM-AUTH-02`/`02a`).
 - **RE-RECALL it** with a future session's symptom words. No hit ⇒ indexed by the
   answer, not the question; not real yet.
 

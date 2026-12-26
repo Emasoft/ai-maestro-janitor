@@ -720,11 +720,13 @@ def test_mirror_preservation_ok_when_the_mirror_wraps_the_paragraph():
 
 def test_mirror_preservation_ok_when_the_mirror_code_spans_a_link():
     """janitor#362: the write gate accepts a link to a harness note only as `[[x]]`; dropping it still fails."""
-    buffer = [("rotator.md", "The OAuth rotator backoff is described in [[other-note]] today.")]
-    ok, missing = v.mirror_preservation_ok(buffer, "The OAuth rotator backoff is described in `[[other-note]]` today.\n")
-    assert ok and missing == []
+    bare = "The OAuth rotator backoff is described in [[other-note]] today."
+    spanned = "The OAuth rotator backoff is described in `[[other-note]]` today."
+    for note, page in ((bare, spanned), (spanned, bare)):
+        ok, missing = v.mirror_preservation_ok([("rotator.md", note)], page + "\n")
+        assert ok and missing == []
 
-    ok, _ = v.mirror_preservation_ok(buffer, "The OAuth rotator backoff is described in today.\n")
+    ok, _ = v.mirror_preservation_ok([("rotator.md", bare)], "The OAuth rotator backoff is described in today.\n")
     assert not ok
 
 

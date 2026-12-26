@@ -76,7 +76,8 @@ footer section), and `reference-mem-topic`/
 edit you actually intend, instead of hand-authoring it.
 
 Correct a WRONG fact with `update-mem-atom --lesson --supersedes` (same atom id) — never by
-overwriting it. Then: `memgrep validate <page> && memgrep lint <page>`.
+overwriting it. Then: `memgrep lint <page> --no-fix` and
+`memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix --select link-downward-cross-scope`.
 
 Editing the file directly bypasses the parser, the CAS staleness guard, and the scope lock, so
 the corpus loses the guarantees the memory system is built on. Nothing here forbids the CONTENT

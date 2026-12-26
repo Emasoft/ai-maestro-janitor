@@ -68,7 +68,19 @@ def test_tombstone_and_harness_targets_are_not_written(tmp_path):
 
     assert (root / "gone.md").read_bytes() == gone
     assert (root / "note.md").read_bytes() == note
-    assert not any(line.startswith("linked") for line in report)
+    # The reason, not only the bytes: memgrep's own gate could refuse the write and hide a lost filter.
+    assert sorted(line.rsplit("\t", 1)[1] for line in report) == ["harness-owned note", "merge tombstone"]
+
+
+def test_no_back_link_is_written_to_a_tombstone_source(tmp_path):
+    root = _root(tmp_path)
+    _page(root, "old", "Merged into [[keeper]].")
+    before = _page(root, "keeper", "Keeper page body.").read_bytes()
+
+    report = cli.fix_one_sided_links("LOCAL", root)
+
+    assert (root / "keeper.md").read_bytes() == before
+    assert len(report) == 1 and report[0].endswith("the source is a merge tombstone")
 
 
 def test_a_harness_source_that_memgrep_would_rewrite_is_left_alone(tmp_path):

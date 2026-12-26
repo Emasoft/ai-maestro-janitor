@@ -33,10 +33,16 @@ never reuse one sha for both.
      ```bash
      if [ -n "$sha" ]; then memgrep reference-mem-topic --page <this page> --to <target page> --base-sha256 "$sha"; else echo "unreadable: <this page> — report and skip its verb fixes"; fi
      ```
-   - `to gains a link` (the TARGET would also change) → do NOT run it live. Skip this
-     verb and report the one-sided link as a finding instead. Why this is the common
-     outcome, not the edge case: [rationale](repair-background.md#pre-transaction-verb-fixes--extended-rationale).
+   - `to gains a link` (the TARGET would also change) → do NOT run it live with this page as
+     `--page`. Run the link script once for the claimed scope instead — it writes the back link on a
+     curated target only, never on a harness note or a tombstone (janitor#362):
 
+     ```bash
+     uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_link_fix_cli.py" --scope "$SCOPE" --root "$SCOPE_ROOT"
+     ```
+
+     Report each `skipped` line it prints as a finding. Why a plain verb call is not used:
+     [rationale](repair-background.md#pre-transaction-verb-fixes--extended-rationale).
 2. **The atom `desc:` backfill.** Repeat the same pair — sha first, then re-read the
    page to confirm the atom still needs it — even if verb 1 just ran; its write changed
    the page's bytes, so step 1's `sha` is now stale for this call:

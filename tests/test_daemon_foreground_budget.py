@@ -384,3 +384,16 @@ def test_failing_stamp_write_still_logs_every_over_budget_run(
         for t in threads:
             t.join(5)
     assert "overrun-watch: pass failed" not in _log_text()
+
+
+def test_a_run_far_past_the_budget_logs_where_it_is_stuck_once(overrun_watch: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A 1028 s run left no trace of the call it was blocked in (TRDD-6CF3L7IJ)."""
+    monkeypatch.setattr(daemon, "_OVERRUN_STACK_S", 0.3)
+
+    def stuck_in_here() -> None:
+        _wait_for(lambda: "task 'stuck-one' stack after" in _log_text())
+        time.sleep(0.3)  # several more passes: still one stack line
+
+    daemon.Task("stuck-one", 0, stuck_in_here).run()
+    lines = [line for line in _log_text().splitlines() if "task 'stuck-one' stack after" in line]
+    assert len(lines) == 1 and "stuck_in_here" in lines[0]

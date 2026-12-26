@@ -1458,3 +1458,16 @@ def test_a_countdown_logging_fault_never_breaks_the_beat(tmp_path, monkeypatch) 
     daemon.task_session_liveness()
     assert "user typing" in _log(tmp_path)
     assert _countdown_lines(tmp_path) == []
+
+
+def test_a_pass_past_its_deadline_leaves_the_rest_for_the_next_beat(tmp_path, monkeypatch) -> None:
+    """TRDD-6CF3L7IJ: the first instance is always served, the next ones only inside the deadline."""
+    fleet = [
+        _inst("frozen", "/p/proj-a", {"tmux_pane": "%5"}),
+        _inst("frozen", "/p/proj-b", {"tmux_pane": "%6"}),
+    ]
+    _setup(monkeypatch, tmp_path, fleet, fire="0")
+    monkeypatch.setattr(daemon, "_LIVENESS_LOOP_DEADLINE_S", 0)
+    daemon.task_session_liveness()
+    assert len(list((tmp_path / "recovery").glob("*.json"))) == 1
+    assert "last on proj-a pid 1; 1 instance(s) wait for the next beat" in _log(tmp_path)
