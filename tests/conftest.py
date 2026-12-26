@@ -113,6 +113,16 @@ if str(_SCRIPTS_LIB) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_LIB))
 
 from exe_path import exe  # noqa: E402
+from secret_names import is_secret_env_name  # noqa: E402
+
+# TRDD-ROG60LFB: a failing test printed a copy of the whole environment and a live API key landed in a
+# test log. Drop every secret-named variable here, at import, so no test module or child process sees it.
+# Two names are kept on purpose: CI hands one test a token under the first (ci.yml), and it must reach the
+# xdist workers, which inherit this environment; GIT_CONFIG_KEY_<n> holds a git setting name, not a secret,
+# and dropping it while GIT_CONFIG_COUNT stays makes every git call fail.
+_KEPT_SECRET_LIKE = re.compile(r"JANITOR_TEST_GH_TOKEN|GIT_CONFIG_KEY_\d+")
+for _secret_name in [k for k in os.environ if is_secret_env_name(k) and not _KEPT_SECRET_LIKE.fullmatch(k)]:
+    del os.environ[_secret_name]
 
 # ─── S1a/S1b module state (filled by pytest_configure) ──────────────────────────────────
 
