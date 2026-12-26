@@ -1,10 +1,10 @@
 ---
 trdd-id: XSO4N6AW
 title: The CI Validate job may run the validator without its integrity check ever verifying anything
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-10-10T13:05:14+0200
-updated: 2026-12-26T20:44:30+0100
+updated: 2026-12-26T20:47:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -31,6 +31,7 @@ blocker-probe-canary: match:^(OPEN|CLOSED)$
 - 2026-10-10T13:05:14+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-18T03:31:05+0200 — column → blocked by main-agent@ai-maestro-janitor. verified; waits on upstream claude-plugins-validation issue 243 (unblock-when), re-check by 2026-11-18
 - 2026-12-26T19:35:35+0100 — column → todo by main-agent@ai-maestro-janitor. validator issue 243 is closed Cleared blocked-by (--clear-blocker override).
+- 2026-12-26T20:47:47+0100 — COMPLETE by main-agent@ai-maestro-janitor. the pinned validator refuses when it cannot check itself; no CI step is needed.
 
 ## Question
 
@@ -49,6 +50,17 @@ The card also asked the owner to accept or refuse that the integrity check is sk
 ## Read 2026-12-26: the current validator refuses by itself
 
 - Read in the source of validator v5.39.8 (scripts/_plugin_verify_hashes.py, validate_plugin.py), not run: the plugin check calls verify_self_integrity first. For an install through uvx, the way CI and publish.py use it, every file of the package is compared with the manifest of that exact release tag. No readable version, no manifest from the network or the cache, a changed, missing or added file: each one ends the run with exit 2, and no environment variable switches that off.
-- So no extra CI step is needed. The pinned v5.23.1 still passes in silence when it cannot fetch the manifest.
+- So no extra CI step is needed. (A sentence here said that the pinned v5.23.1 passes in silence. That was wrong and written without reading that version; see the correction below.)
 - Not covered by the self-check: the command ci-preflight (it does not call the check, by a comment on issue 243 of the validator, for v5.22.0). The manifest comes from the same repository as the code, so it proves that the package is what the tag holds, not that the tag is good.
-- Next: after 3.13.6, move the pin in .cpv-version, ci.yml and release.yml together (tests/test_cpv_pin_ssot.py holds them equal), run the new version on a clone first because 16 minor versions of new rules can bring new findings, and measure its run time against the limit of 900 s in both workflows.
+- (A step here planned to move the pin for this reason. It is dropped; see the correction below.)
+
+## CORRECTION 2026-12-26 20:47: the pinned version refuses too
+
+- Read whole on 2026-12-26: the self-check of v5.23.1, pinned since 2026-11-18. For an install through uvx it is the same as in v5.39.8: no version, no manifest of the exact tag, or any changed, missing or added file ends the run with exit 2, and no environment variable switches that off. The silent pass that this card reproduced on 2026-10-18 belonged to v5.16.2.
+- So the question is answered for every run since the pin moved: the Validate job cannot pass with an unchecked validator. A newer pin is not needed for this.
+- ci-preflight does not call the self-check in either version (no call in cpv_ci_preflight.py or remote_validation.py). The two workflows and the push hook do not use that command. publish.py does, in step 4b: it comes after step 3, the plugin check of the same pinned version, which does check itself and stops the release when it cannot. So what is not covered is a change of the installed package between those two steps on the releasing machine.
+
+## Acceptance
+
+- [x] it is known whether the validator that CI runs can pass without having checked itself: it cannot, by the code of the pinned version
+- [x] a CI step is added only if it can: none needed
