@@ -130,7 +130,8 @@ async function resolveBase($: EngineInterface, agentType: string): Promise<BaseA
     // WHY true: Claude Code ignores permissionMode, hooks and mcpServers in a plugin's agent file.
     return (await $.fs.exists(path)) ? baseFromFile(await $.fs.read(path), path, true) : null
   }
-  if (!PATH_PART.test(agentType)) return null
+  // WHY no PATH_PART test here: Claude Code loads agents with dots or spaces in the name, and the name is only
+  // compared with the frontmatter, never put into a path. A name skipped here would run with its file's mode.
   const dirs = projectAgentDirs(await $.session.cwd(), await $.session.root())
   dirs.push((await configDir($)) + '/agents')
   for (const dir of dirs) {
@@ -179,12 +180,19 @@ async function launchAgent($: EngineInterface, launch: Launch, config: Config, c
   let built: ReturnType<typeof buildSpec> | null = null
   // WHY (TRDD-GASOJLQG): a native type runs with its agent file's permissionMode, so under dontAsk the
   // file is read even when no field needs a type, and a looser mode forces a type without it. Also for an
-  // omitted subagent_type: a user or project file named general-purpose overrides the built-in.
-  if (needed.length > 0 ? launch.subagentType !== undefined : isClamped) base = await resolveBase($, agentType)
+  // omitted subagent_type: a user or project file named general-purpose overrides the built-in. Not for a
+  // plugin's agent (plugin:name), whose file cannot set a mode.
+  if (needed.length > 0 ? launch.subagentType !== undefined : isClamped && !agentType.includes(':')) base = await resolveBase($, agentType)
   const isFileLooser = isClamped && base !== null && dropLooserMode(base.fields)
   if (needed.length > 0 || isFileLooser) {
     if (base === null && launch.systemPrompt === undefined) {
       return fail('janitor-agent: ' + needed.join(', ') + ' need an agent type of their own, built from the agent file of ' + agentType + ', and no agent file was found for it (built-in types have none). Give system_prompt to define the agent, or leave those fields out.')
+    }
+    if (launch.subagentType !== undefined || base !== null) {
+      // WHY (TRDD-GASOJLQG): the subagent runs under a type name of its own, which a deny rule for the named
+      // agent, such as Agent(worker), does not match. So the rule is asked about the real name first.
+      const { decision, reason } = await $.tool.check({ tool: 'Agent', input: { subagent_type: agentType, description: launch.description, prompt: launch.prompt }, ...(caller !== undefined ? { agentId: caller } : {}) })
+      if (decision === 'deny') return fail('janitor-agent: the agent ' + agentType + ' is refused' + (reason !== undefined ? ': ' + reason : '.'))
     }
     launches += 1
     built = buildSpec(launchTypeName(launches, await $.clock.now()), base, launch)

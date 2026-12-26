@@ -382,6 +382,31 @@ describe('janitor-agent engine', () => {
     expect(w.calls.length).toBe(cases.length)
   })
 
+  test('under a dontAsk policy an agent file is clamped whatever characters its name has', DONTASK, async ($, on) => {
+    const w = engine(on)
+    w.dirs.set('/home/User/.claude/agents', [{ name: 'any.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
+    w.files.set('/home/User/.claude/agents/any.md', WORKER_MD.replace('name: worker', 'name: my.worker one'))
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd', subagent_type: 'my.worker one' })
+    expect(w.specs.length).toBe(1)
+    expect(w.specs[0].permissionMode).toBeUndefined()
+  })
+
+  test('an agent that the permission rules deny is not launched under another type name', DONTASK, async ($, on) => {
+    const w = engine(on)
+    w.dirs.set('/home/User/.claude/agents', [{ name: 'worker.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
+    w.files.set('/home/User/.claude/agents/worker.md', WORKER_MD)
+    w.verdict = { decision: 'deny', reason: 'Agent(worker) is denied' }
+    await start($)
+    for (const frontmatter of [{}, { tools: ['Read'] }]) {
+      const out: any = await launch($, { prompt: 'p', description: 'd', subagent_type: 'worker', frontmatter })
+      expect(out.isError).toBe(true)
+      expect(out.result).toContain('Agent(worker) is denied')
+    }
+    expect(w.specs).toEqual([])
+    expect(w.calls).toEqual([])
+  })
+
   test('under a dontAsk policy an agent file with no looser mode runs as its native type', DONTASK, async ($, on) => {
     const w = engine(on)
     w.dirs.set('/home/User/.claude/agents', [{ name: 'worker.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
