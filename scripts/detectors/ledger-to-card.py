@@ -61,7 +61,7 @@ _GROUP_BY_SRC = {
     **dict.fromkeys(
         ("memory-librarian", "reports-purge", "subagent-report", "wikimem-syntax", "daemon", "hook-timeout-scan",
          "janitor:autorecall", "jev-compaction", "orphaned-memory-maint",
-         "orphaned-resume-flag", "trashcan-purge"),
+         "orphaned-resume-flag", "trashcan-purge", "bloodwork-disk"),
         JANITOR,
     ),
     **dict.fromkeys(
@@ -70,8 +70,9 @@ _GROUP_BY_SRC = {
          "trdd-state-reconciliation"),
         PROJECT,
     ),
-    # bloodwork-disk (janitor#463): only the owner may delete to free disk space, so its rows are a human matter.
-    **dict.fromkeys(("iterm-automation-alarm", "background-worker-progress", "bloodwork-disk"), HUMAN),
+    # bloodwork-disk (janitor#463) is JANITOR above: its report lines never enter the ledger (it is not advisory), so
+    # its only rows are the dispatcher DETECTOR-FAIL and DETECTOR-RECOVERED, which are a repair matter.
+    **dict.fromkeys(("iterm-automation-alarm", "background-worker-progress"), HUMAN),
 }
 
 # A group REPEATS at this many counted entries, or at two entries this far apart (one fire is often a

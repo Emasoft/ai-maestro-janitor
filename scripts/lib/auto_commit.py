@@ -1039,7 +1039,8 @@ def status_lines(root: Path, *, now: float | None = None, directory: Path | None
         + "; excluded: " + (", ".join(settings["exclude_globs"]) or "none")
         + f"; max files {settings['max_files']}; pause default {settings['pause_default_ttl_s'] // 60} min, max {settings['pause_max_ttl_s'] // 60} min"
     )
-    others = other_autocommitters(root)
+    # janitor#460: with the opt-out file nobody here commits at turn end, so neither warning holds.
+    others = [] if (Path(root) / OPT_OUT_FILE).exists() else other_autocommitters(root)
     if others:
         lines.append(f"Warning: {', '.join(others)} is enabled too: both commit at turn end.")
     if HOOKLESS_AUTOCOMMITTER in others:

@@ -50,7 +50,10 @@ def main() -> int:
         return 0
     day = time.strftime("%Y-%m-%d")
     wanted = {}
-    for plugin in auto_commit.other_autocommitters(root):
+    # WHY (janitor#460): in an opted-out repo neither the janitor nor claude-autocommit commits, so both lines would
+    # be false. Not an early return: the old keys are still forgotten.
+    others = [] if (root / auto_commit.OPT_OUT_FILE).exists() else auto_commit.other_autocommitters(root)
+    for plugin in others:
         line = _line(plugin)
         wanted[f"{day}:{line}"] = line
     seen = state.state_dir() / f"{NAME}-seen.txt"
