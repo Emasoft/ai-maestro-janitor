@@ -72,8 +72,12 @@ def _ask(binary: str, *args: str) -> dict[str, Any] | None:
     """One `--json` answer; None when bloodwork says it cannot answer. The exit code is not read: `left --all` and
     `spare` exit 1 with a valid empty answer."""
     proc = _run(binary, *args, "--json")
+    if proc is None:
+        # A slow call (it weighs folders) drops its own part only, never the low-disk line.
+        state.log_line(NAME, f"{args[0]}: no answer within {CALL_TIMEOUT_S} s")
+        return None
     try:
-        data = json.loads(proc.stdout) if proc else None
+        data = json.loads(proc.stdout)
     except ValueError:
         data = None
     if not isinstance(data, dict):

@@ -584,6 +584,26 @@ def test_status_names_who_paused_when_why_and_warns_about_a_second_committer(rep
     assert any("skipped: paused by main-agent" in ln for ln in lines)
 
 
+def _enable(path: Path, plugin: str, on: bool) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"enabledPlugins": {plugin: on}}), encoding="utf-8")
+
+
+def test_status_says_the_hooks_do_not_run_for_the_known_hookless_plugin_only(repo: Repo) -> None:
+    user = Path(os.environ["HOME"]) / ".claude" / "settings.json"
+    _enable(user, "autocommit@elsewhere", True)
+    assert not any(ac.HOOKLESS_NOTE in ln for ln in ac.status_lines(repo.root))
+    _enable(user, "autocommit@claude-autocommit", True)
+    assert any(ac.HOOKLESS_NOTE in ln for ln in ac.status_lines(repo.root))
+
+
+def test_a_local_off_switch_beats_a_user_wide_second_committer(repo: Repo) -> None:
+    """janitor#460: user, then project, then local settings; the later one wins."""
+    _enable(Path(os.environ["HOME"]) / ".claude" / "settings.json", "autocommit@claude-autocommit", True)
+    _enable(repo.root / ".claude" / "settings.local.json", "autocommit@claude-autocommit", False)
+    assert ac.other_autocommitters(repo.root) == []
+
+
 # --------------------------------------------------------------------------- the Stop hook side
 
 

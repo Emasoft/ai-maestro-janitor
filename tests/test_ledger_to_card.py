@@ -333,6 +333,19 @@ def test_janitor_detectors_missing_from_the_measured_table_map_to_janitor() -> N
         assert mod._group_of(src) == mod.JANITOR
 
 
+@pytest.mark.parametrize("src", ["claudemd-migration-queue", "project-map-drift"])
+def test_claude_md_rewrite_rows_never_become_a_card(project: Path, src: str) -> None:
+    """janitor#374: a proposal made from these rows would dispatch a CLAUDE.md rewrite. Seeded uncut: the ledger cuts
+    the code to 24 characters."""
+    _seed(f"ADVISORY-{src.upper()}", src)
+    _run(project)
+    assert tickets.load_all() == [] and _proposals(project) == []
+
+def test_the_disk_report_is_a_human_finding() -> None:
+    """janitor#463: only the owner may delete to free disk space."""
+    assert mod._group_of("bloodwork-disk") == mod.HUMAN
+
+
 # --- codes that file nothing (janitor#422, #423, #424) -------------------------------------------------
 
 

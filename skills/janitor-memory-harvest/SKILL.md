@@ -127,6 +127,8 @@ memgrep recall "<the note's subject, in the user's words>" "$MEMDIR"
   `new-mem-topic` answers `already exists`), CREATE under ANOTHER slug: the broad topic, or
   `<name>-topic`. NEVER write over a raw note (no `replace-mem-topic`/`update-mem-topic` on it),
   even when `memgrep recall` returns it as the match: it is not a wiki page (janitor#403).
+  A link to a raw note is written as a code span, `` `[[name]]` `` (the write gate refuses the
+  bare form; the step-3 check accepts it, janitor#362).
 
   How to land the edit (memgrep is the ONLY wikimem page writer — TRDD-XI10BA5D; the
   agent's Write tool never touches a wikimem page):
@@ -150,7 +152,7 @@ memgrep recall "<the note's subject, in the user's words>" "$MEMDIR"
   QUOTED PROSE summary of the atom body (the surface memgrep lists per hit).
 
   **In BOTH branches (UPDATE and CREATE), stamp PROVENANCE on every mirrored atom**: the
-  buffer note's rel-path and the sha256-16 of its content (the step-4 watermark hash). Without it
+  buffer note's rel-path and the sha256-16 of its content (the watermark hash). Without it
   `memgrep find-claude-mem-ref <buffer.md>` finds nothing. On an existing page, create the atom with
   the flags; in whole-page content, write the props `claude_mem_ref:` and `claude_mem_hash:` in its marker:
 
@@ -163,65 +165,39 @@ memgrep recall "<the note's subject, in the user's words>" "$MEMDIR"
   **The buffer note is left exactly as it was** — you mirror its content into a curated page at the scope root, you
   do not move, edit, or delete it.
 
-### 3. Verify the mirror is complete (the gate — NOT a stub reduction)
+### 3. Gate each note and stamp the ones that are mirrored (NOT a stub reduction)
 
-Prove every un-mirrored buffer note's content now lives in the wiki, with the formal check
-`memory_edit_verify.mirror_preservation_ok` — it GATES the watermark stamp:
-
-```bash
-uv run --quiet - <<PY
-import sys; sys.path.insert(0, "$JANITOR_ROOT/scripts/lib")
-import memory_edit_verify as v, memory_scopes as msc, memory_content_precheck as mcp, pathlib
-root = pathlib.Path("$MEMDIR")
-# the buffer notes this pass set out to mirror (recompute the same candidate list)
-buffer_notes = []
-wiki_pages = []
-for p in sorted(root.glob("*.md")):
-    if not msc.is_note_file(p.name):   # MEMORY.md, memory-index.md, *-proposed.md reports
-        continue
-    t = p.read_text(encoding="utf-8")
-    if msc.is_curated_wiki_page(t):
-        wiki_pages.append(t)
-    elif not mcp.is_merge_tombstone(t):   # a tombstone holds no facts to mirror (janitor#450)
-        buffer_notes.append((p.name, t))
-# Also include any legacy pages in the wikimem/ subfolder (USER scope has 3 real
-# pages there from before new-mem-topic wrote to the scope root — janitor#349).
-wiki_subdir = msc.resolve_wiki_dir(root)
-if wiki_subdir.is_dir():
-    for p in sorted(wiki_subdir.glob("*.md")):
-        t = p.read_text(encoding="utf-8")
-        if msc.is_curated_wiki_page(t):
-            wiki_pages.append(t)
-wiki_corpus = "\n".join(wiki_pages)
-ok, missing = v.mirror_preservation_ok(buffer_notes, wiki_corpus)
-print("MIRRORED" if ok else "ABSTAIN: " + "; ".join(missing))
-sys.exit(0 if ok else 1)
-PY
-```
-
-If it prints `ABSTAIN`, a note was not fully mirrored — finish mirroring it (or, if it can't
-be mirrored this pass, leave its watermark UNSTAMPED so the next run retries) and surface
-`[janitor-memory] harvest abstained: <reasons>`. Only on `MIRRORED` proceed to stamp the
-watermark.
-
-### 4. Stamp the watermark (idempotency — only after step 3 passes for a note)
-
-For each note that is now provably mirrored, record it so the next run skips it:
+One call checks every not-yet-watermarked note on its own against the wiki and stamps the
+watermark of each one that is mirrored, so one unmirrorable note never holds back the others
+(janitor#403):
 
 ```bash
 uv run --quiet - <<PY
-import sys; sys.path.insert(0, "$JANITOR_ROOT/scripts/lib")
-import memory_settings as ms, pathlib
-scope, root = "$SCOPE", pathlib.Path("$MEMDIR")
-for name in """<the mirrored note names, one per line>""".split():
-    text = (root / name).read_text(encoding="utf-8")
-    ms.harvest_mark_mirrored(scope, str(root), name, text)
+import sys; sys.path.insert(0, "${CLAUDE_PLUGIN_ROOT}/scripts/lib")
+import memory_edit_verify as v, pathlib
+stamped, missing = v.harvest_verify_and_stamp("$SCOPE", pathlib.Path("$MEMDIR"))
+print("STAMPED: " + ", ".join(stamped))
+print("ABSTAIN: " + "; ".join(missing) if missing else "MIRRORED")
+sys.exit(1 if missing else 0)
 PY
 ```
 
-The watermark keys on the note's CONTENT HASH, so if the harness later EDITS that buffer
-note its hash changes and the next harvest re-mirrors the new content (the wiki stays in
-sync). The buffer is never modified by this step.
+A note listed under `ABSTAIN` was not fully mirrored: finish mirroring it and run the call
+again (or, if it cannot be mirrored this pass, leave it: it stays UNSTAMPED and the next run
+retries it) and surface `[janitor-memory] harvest abstained: <reasons>`. The watermark keys on
+the CONTENT HASH, so a buffer note the harness later EDITS is mirrored again. The buffer is
+never modified.
+
+### 4. Check the links before reporting them
+
+```bash
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_link_fix_cli.py" --scope "$SCOPE" --root "$MEMDIR"
+memgrep lint "$MEMDIR" --no-fix --select link-one-sided
+```
+
+The first command writes the missing back link on curated pages. Report a pair as wired on
+"both ends" only when the second command no longer lists it (janitor#362); name the pairs it
+still lists in the report.
 
 ## EXIT / idempotency / bounds
 
@@ -248,10 +224,10 @@ and NEVER modifies the harness buffer):
 - [ ] **NOTHING DUE** — no un-mirrored RAW buffer note in the scope (all curated or already
   watermarked): STOP cleanly, emit nothing.
 - [ ] **MIRRORED** — every un-mirrored buffer note copied into a `wikimem/` page AND
-  `mirror_preservation_ok` returned `MIRRORED` AND its watermark stamped; the buffer left
+  step 3 printed `MIRRORED` (each passing note is stamped by that call); the buffer left
   intact: emit `mirrored <N> buffer memory(ies) → wiki (buffer intact)`. STOP.
-- [ ] **ABSTAINED** — `mirror_preservation_ok` returned `ABSTAIN`: the un-mirrored note's
-  watermark left UNSTAMPED (retry next run), buffer untouched, `harvest abstained: <reasons>`
+- [ ] **ABSTAINED** — step 3 printed `ABSTAIN`: each listed note's
+  watermark is left UNSTAMPED (retry next run; the others are stamped), buffer untouched, `harvest abstained: <reasons>`
   surfaced. STOP.
 
 ## Close the claim (MANDATORY — a pass that returns without this leaves an orphaned claim)

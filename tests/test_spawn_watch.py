@@ -204,6 +204,7 @@ def test_a_remembered_owner_is_not_lent_to_another_command_with_the_same_identit
 
     assert beat(first) == ["plugin:one@mkt.test"]
     assert beat(first) == ["plugin:one@mkt.test"]
+    assert [len(answer) for answer in cache["owners"].values()] == [5], "the proving piece is remembered with the owner"
     assert "collect-the" not in json.dumps(cache), "the state file holds the proving piece as a hash only"
     assert beat(second) == [sw._inline(["sh", "-c", second], second).key]
 
@@ -449,12 +450,15 @@ def test_the_repository_comes_from_the_marketplace_when_the_manifest_names_none(
 
 def test_the_janitor_gets_a_high_finding_in_its_own_project_only(told: list[Any], tmp_path: Path) -> None:
     """The daemon's own project is whichever one spawned it, so the finding has to name the janitor's (TRDD-JA7BSWQK)."""
-    repo = tmp_path / "repo"
-    for sub in (".janitor", ".git", ".claude-plugin"):
-        (repo / sub).mkdir(parents=True)
-    (repo / ".claude-plugin/plugin.json").write_text(json.dumps({"name": sw.JANITOR}))
+    repo, linked = tmp_path / "repo", tmp_path / "linked"
+    for root in (repo, linked):
+        for sub in (".janitor", ".claude-plugin"):
+            (root / sub).mkdir(parents=True)
+        (root / ".claude-plugin/plugin.json").write_text(json.dumps({"name": sw.JANITOR}))
+    (repo / ".git").mkdir()
+    (linked / ".git").write_text("gitdir: elsewhere")  # a linked checkout, listed first: it must be passed over
     (tmp_path / "cfg").mkdir()
-    (tmp_path / "cfg/.claude.json").write_text(json.dumps({"projects": {str(tmp_path / "other"): {}, str(repo): {}}}))
+    (tmp_path / "cfg/.claude.json").write_text(json.dumps({"projects": {str(linked): {}, str(repo): {}}}))
     sw.tell(sw.Culprit("plugin", sw.JANITOR, sw.JANITOR, version="3.1.0"), "text")
     assert [(k, v["sev"], v["src"], v["project_dir"]) for k, v in told] == [("finding", "HIGH", "daemon", str(repo))]
 

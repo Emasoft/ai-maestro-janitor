@@ -1,8 +1,8 @@
 import type { EngineInterface, Register } from 'claude-code'
 
 import {
-  baseFromFile, buildSpec, capError, enforce, isHeld, isLaunchType, launchTypeName, MODES, parseLaunch, pendingKey,
-  pluginInstallPath, projectAgentDirs, readConfig, registerFields, sniffName,
+  baseFromFile, buildSpec, capError, dropLooserMode, enforce, isHeld, isLaunchType, isPlainAbsolute, isWithin, launchTypeName, MODES,
+  parseLaunch, pendingKey, pluginInstallPath, projectAgentDirs, readConfig, registerFields, sniffName,
   type BaseAgent, type Config, type Enforcement, type Launch, type Mode,
 } from './logic'
 
@@ -57,7 +57,7 @@ const INPUT_SCHEMA = {
       description: 'The agent to start from: an agent file in .claude/agents, ~/.claude/agents or a plugin (plugin:name). Default general-purpose. Built-in types have no file, so with them only frontmatter.model and a bypassPermissions or dontAsk permissionMode apply, unless system_prompt is given.',
     },
     name: { type: 'string', description: 'A name SendMessage can address the subagent by.' },
-    cwd: { type: 'string', description: 'The directory the subagent runs in.' },
+    cwd: { type: 'string', description: 'The directory the subagent runs in: an absolute path inside the session root, unless janitor_agent_max_permission is bypassPermissions.' },
     system_prompt: { type: 'string', description: 'The system prompt, replacing the agent file body.' },
     metadata: { type: 'object', description: 'Free data echoed back in the tool result only. It does not change the subagent.' },
     frontmatter: {
@@ -140,16 +140,39 @@ async function resolveBase($: EngineInterface, agentType: string): Promise<BaseA
   return null
 }
 
+// Whether the subagent `parent` (undefined for the main conversation) works under dontAsk: its own
+// enforcement, else the janitor-wide policy, as tool.check reads it.
+function isUnderDontAsk(parent: string | undefined, config: Config): boolean {
+  return ((parent !== undefined ? enforced.get(parent) : undefined) ?? config.policy) === 'dontAsk'
+}
+
+// WHY (TRDD-GASOJLQG): the model writes cwd and the native Agent tool has no such argument, so without
+// the raised cap it must not move a subagent out of the session root. Both paths are resolved, so a
+// symlink inside the root cannot lead out of it.
+async function cwdError($: EngineInterface, cwd: string, cap: Mode): Promise<string | null> {
+  if (cap === 'bypassPermissions') return null
+  const root = await $.session.root()
+  if (isPlainAbsolute(cwd)) {
+    const real = (await $.fs.stat(cwd, { resolve: true }).catch(() => undefined))?.realPath
+    const realRoot = (await $.fs.stat(root, { resolve: true }).catch(() => undefined))?.realPath
+    if (real !== undefined && realRoot !== undefined && isWithin(real, realRoot)) return null
+  }
+  return 'janitor-agent: cwd must be an absolute path without .. to an existing directory inside the session root (' + root + ') unless janitor_agent_max_permission is bypassPermissions.'
+}
+
 async function launchAgent($: EngineInterface, launch: Launch, config: Config, caller: string | undefined): Promise<Answer> {
-  const requested = launch.fields.permissionMode as Mode | undefined
-  const refused = capError(launch, config.maxPermission)
+  const refused = capError(launch, config.maxPermission) ?? (launch.cwd === undefined ? null : await cwdError($, launch.cwd, config.maxPermission))
   if (refused !== null) return fail(refused)
+  const isClamped = isUnderDontAsk(caller, config)
+  if (isClamped) dropLooserMode(launch.fields)
+  const requested = launch.fields.permissionMode as Mode | undefined
   let agentType = launch.subagentType ?? 'general-purpose'
   const needed = registerFields(launch)
   let base: BaseAgent | null = null
   let built: ReturnType<typeof buildSpec> | null = null
   if (needed.length > 0) {
     if (launch.subagentType !== undefined) base = await resolveBase($, launch.subagentType)
+    if (isClamped && base !== null) dropLooserMode(base.fields)
     if (base === null && launch.systemPrompt === undefined) {
       return fail('janitor-agent: ' + needed.join(', ') + ' need an agent type of their own, built from the agent file of ' + agentType + ', and no agent file was found for it (built-in types have none). Give system_prompt to define the agent, or leave those fields out.')
     }
@@ -185,8 +208,8 @@ async function launchAgent($: EngineInterface, launch: Launch, config: Config, c
     base: base?.source ?? (built === null ? 'the native ' + agentType + ' type' : 'none: the launch fields alone'),
     resolvedModel: record.resolvedModel,
     outputFile: record.outputFile,
-    permissionMode: requested ?? 'inherited',
-    permissionEnforcedBy: isHeld(requested) ? 'janitor-agent tool.check for this agent and its children' : requested !== undefined ? 'Claude Code (agent definition)' : 'Claude Code',
+    permissionMode: isClamped ? 'dontAsk' : requested ?? 'inherited',
+    permissionEnforcedBy: isClamped || isHeld(requested) ? 'janitor-agent tool.check for this agent and its children' : requested !== undefined ? 'Claude Code (agent definition)' : 'Claude Code',
     applied: [...(built?.applied ?? []), ...(launch.fields.model !== undefined && built === null ? ['model'] : []), ...(launch.cwd !== undefined ? ['cwd'] : [])],
     dropped: built?.dropped ?? [],
     ignoredFileKeys: built?.ignored ?? [],
@@ -230,7 +253,8 @@ export const register: Register = (on, options) => {
       const event = own === undefined ? e : { ...e, ...(own.model !== undefined ? { model: own.model } : {}), ...(own.cwd !== undefined ? { cwd: own.cwd } : {}) }
       const started = await next(event)
       const inherited = e.parentAgentId !== undefined ? enforced.get(e.parentAgentId) : undefined
-      const mode = own?.mode ?? inherited
+      // WHY (TRDD-GASOJLQG): a dontAsk parent is a ceiling; a launch's own mode never lifts it.
+      const mode = isUnderDontAsk(e.parentAgentId, config) ? 'dontAsk' : own?.mode ?? inherited
       if (started.agentId !== undefined && mode !== undefined) enforced.set(started.agentId, mode)
       return started
     }).catch(($, e, next) => next(e))
