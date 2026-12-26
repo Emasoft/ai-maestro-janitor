@@ -1,9 +1,9 @@
 ---
 trdd-id: E8DRTDC6
 title: trddgrep append matches the wrong STATE heading and no verb deletes a frontmatter field
-column: backburner
+column: blocked
 created: 2026-09-22T21:59:52+0200
-updated: 2026-09-22T21:59:56+0200
+updated: 2026-12-26T07:40:38+0100
 current-owner: ai-maestro-janitor main session
 created-by: ai-maestro-janitor main session
 task-type: bugfix
@@ -14,6 +14,10 @@ mandated-by: user
 approved: true
 approval-judge: ai-maestro-janitor main session
 approval-datetime: 2026-09-22T21:59:52+0200
+pre-block-column: backburner
+unblock-when: [date:>=2027-01-26]
+review-after: 2027-01-26
+status: tasked
 ---
 
 # trddgrep append matches the wrong STATE heading and no verb deletes a frontmatter field
@@ -23,3 +27,8 @@ Observed 2026-09-22 while editing L32WC0H7. trddgrep append <id> "## STATE — R
 ## Approval log
 
 - 2026-09-22T21:59:52+0200 — MANDATE issued by ai-maestro-janitor main session (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T07:40:38+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A trddgrep release that appends to a suffixed STATE heading and can unset a field. Check with `trddgrep help` and `gh issue list --repo Emasoft/3-pillars-tasks-management --search "append STATE heading"`. Look again on 2027-01-26, or earlier when the event is seen.

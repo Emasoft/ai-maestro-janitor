@@ -1,16 +1,22 @@
 ---
 trdd-id: JEEQCHFG
 title: The runaway alarm's metric was misnamed and the fleet's false-positive tally is void
-column: backburner
-review-after: 2026-09-21
+column: blocked
+review-after: 2027-01-26
 created: 2026-08-16T18:40:00+0200
-updated: 2026-08-21T02:50:00+0200
+updated: 2026-12-26T07:42:46+0100
 eht: [NLHVLGEP]
 current-owner: ai-maestro-janitor
 task-type: bugfix
 supersedes: 8QSLYMGU
 relevant-rules: []
 implementation-commits: [80ce577a, c1698d1b]
+pre-block-column: backburner
+unblock-when: [date:>=2027-01-26]
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T07:42:46+0100
+status: tasked
 ---
 
 # The runaway alarm's metric was misnamed and the fleet's false-positive tally is void
@@ -386,3 +392,11 @@ correct.
 (Attribution, since it was got wrong twice before anyone checked: pid 26449 is
 `AgentlensPro/standalone/server.js` and TRDD-MFSUMOJ9 is **AgentlensPro's** card, not
 llm-externalizer's.)
+
+## Parked 2026-12-26
+
+No work is left here; one real event is missing: A runaway alarm fires and someone classifies it by interval differencing into reports/runaway-tally. Show firings with: rg 'RAM/CPU runaway' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log .janitor/state/findings-ledger.ndjsonl Look again on 2027-01-26, or earlier when the event is seen.
+
+## Approval log
+
+- 2026-12-26T07:42:46+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
