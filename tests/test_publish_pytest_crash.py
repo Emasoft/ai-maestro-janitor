@@ -82,13 +82,22 @@ def _group_gone(pgid: int) -> bool:
     except PermissionError:
         # WHY: macOS answers "permission denied" for a group whose members are all dead but not yet
         # collected by the system, which a loaded host does late. Only `ps` can tell that from a survivor.
-        return not _has_live_member(pgid)
-    return False
+        pass
+    # WHY for a plain success too: Linux accepts the signal for a group that holds only dead, uncollected
+    # members, so "the group exists" is not "something survived" there either.
+    return not _has_live_member(pgid)
 
 
 @pytest.mark.skipif(not hasattr(os, "killpg"), reason="needs POSIX process groups")
-def test_group_check_accepts_dead_members_and_refuses_a_survivor() -> None:
+def test_group_check_accepts_dead_members_and_refuses_a_survivor(monkeypatch: pytest.MonkeyPatch) -> None:
     """A killed but uncollected leader alone counts as gone; with a live member beside it, it does not."""
+    real_killpg = os.killpg
+
+    def linux_killpg(pgid: int, sig: int) -> None:
+        """Answer the existence check as Linux does: a group of dead members still exists."""
+        if sig != 0:
+            real_killpg(pgid, sig)
+
     leader = subprocess.Popen([exe("sh"), "-c", "sleep 60 & wait"], start_new_session=True)
     try:
         deadline = time.monotonic() + 30
@@ -104,6 +113,9 @@ def test_group_check_accepts_dead_members_and_refuses_a_survivor() -> None:
             time.sleep(0.05)
         assert _group_states(leader.pid), "the dead leader must still be listed, or this proves nothing"
         assert _group_gone(leader.pid)
+        with monkeypatch.context() as patched:
+            patched.setattr(os, "killpg", linux_killpg)
+            assert _group_gone(leader.pid)
     finally:
         with contextlib.suppress(OSError):
             os.killpg(leader.pid, signal.SIGKILL)
