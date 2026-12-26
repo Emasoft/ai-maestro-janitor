@@ -37,6 +37,12 @@ set -u
 REPO_ROOT="$(git rev-parse --show-toplevel)" || exit 1
 cd "$REPO_ROOT" || exit 1
 
+# A push from a LINKED WORKTREE exports GIT_DIR to this hook, and everything the gate starts inherits it. On 2026-12-26
+# the test suite's `git init` and `git add` in temp folders then hit this repository: core.bare became true, and test
+# files were staged in the release worktree. The folder is the top level now, so git finds the repository without it.
+# shellcheck disable=SC2046 # one variable name per word
+unset $(git rev-parse --local-env-vars)
+
 ZERO=0000000000000000000000000000000000000000
 
 # Default branch name from origin/HEAD (e.g. "main"/"master"), or empty.

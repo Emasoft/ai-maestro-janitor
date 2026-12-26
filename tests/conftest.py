@@ -88,6 +88,12 @@ _dropped_host_options = sorted(k for k in os.environ if k.startswith("CLAUDE_PLU
 for _host_option in _dropped_host_options:
     del os.environ[_host_option]
 
+# git exports these to its hooks (always from a linked worktree), and they beat `cwd` and `-C`: a fixture's
+# `git init` in tmp_path would then act on the REAL repository. It happened on 2026-12-26 (the pre-push gate runs this
+# suite). Module-level for the same reason as above. `test_no_git_repository_variable_reaches_a_test` pins it.
+for _git_var in sandbox_guard.GIT_REPO_ENV:
+    os.environ.pop(_git_var, None)
+
 
 # TRDD-90LAMQ8B: the notice is written from a terminal-summary hook, not printed at import. Output
 # written while the initial conftest loads is swallowed by pytest's fd capture, so an import-time

@@ -411,7 +411,11 @@ _SUITE_REPO = str(Path(__file__).resolve().parent.parent)
 # read is still structurally required. Those are spelled with a leading underscore: it keeps the
 # uniform signature (which is what makes the table possible) while saying out loud that this
 # classifier reaches its verdict WITHOUT that input, so a reader does not go looking for the use.
-def _classify_git(argv: list[str], cwd: str, _env: dict) -> Verdict:
+#: Variables that point git at a repository, whatever the folder it runs in or `-C` says.
+GIT_REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX")
+
+
+def _classify_git(argv: list[str], cwd: str, env: dict) -> Verdict:
     """READ anywhere; MUTATE only inside a tmp repo — and NEVER the suite's own repo.
 
     `-C <dir>` retargets git independently of the cwd, so it must be honoured — otherwise
@@ -429,6 +433,11 @@ def _classify_git(argv: list[str], cwd: str, _env: dict) -> Verdict:
     verb = argv[i] if i < len(argv) else ""
     if verb in _GIT_READONLY_VERBS:
         return _ALLOW
+    for var in GIT_REPO_ENV[:-1]:  # GIT_PREFIX is a folder inside the repository, not a repository
+        # An inherited GIT_DIR turned `git init` in tmp into a write to the real repository (2026-12-26).
+        pointed = os.path.join(target, env[var]) if env.get(var) else ""
+        if pointed and (not is_tmp_path(pointed) or _under(os.path.realpath(pointed), _SUITE_REPO)):
+            return Verdict(False, f"`git {verb}` would MUTATE a real repository: {var} points at {pointed}.\nRemove {var} from the environment of this call.")
     if _under(os.path.realpath(target), _SUITE_REPO):
         pass  # the suite's own repo: fall through to the DENY below, tmp-resident or not
     elif is_tmp_path(target):
