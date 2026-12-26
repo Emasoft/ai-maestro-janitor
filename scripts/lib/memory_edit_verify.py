@@ -637,10 +637,12 @@ def _description_of(text: str) -> str:
     return block.group(1) if block else str(parse_frontmatter(text).get("description") or "")
 
 
-def _short_note_gaps(text: str, pages: list[str]) -> list[str]:
+def _short_note_gaps(text: str, pages: list[tuple[str, str]]) -> tuple[str, list[str]]:
     """The check for a note with no body line long enough for `mirror_preservation_ok`: every line of it that is no
     heading, or its headings and its description when there is none, stands on ONE curated page as whole words.
-    Returns the lines that the page holding the most of them lacks: empty when the note is mirrored.
+    `pages` are (name, text). Returns the name of the page that holds the most of them and the lines it still lacks:
+    none when the note is mirrored. The name matters, because the lines count only when they stand on the same page.
+    When no page holds any of them it is "every page", so that no unrelated page is named.
 
     One page and whole words, because a few letters are found somewhere in a whole wiki by chance ("port 80" in
     "port 8080" or "port 80.5"). Links compare as in `mirror_preservation_ok`. A note with no words has nothing to mirror."""
@@ -653,8 +655,12 @@ def _short_note_gaps(text: str, pages: list[str]) -> list[str]:
     body = _strip_frontmatter(text)
     facts = lines_of(body) or lines_of(body, headings=True) + lines_of(_description_of(text))
     wanted = {fact: re.compile(rf"(?<![\w-])(?<!\d\.){re.escape(fact)}(?![\w-]|\.\d)") for fact in facts}
-    shown = [_CODE_SPANNED_LINK_RE.sub(r"\1", _norm_page_blob(page) + " " + _norm_page_blob(_description_of(page))) for page in pages]
-    return min(([fact for fact, rx in wanted.items() if not rx.search(page)] for page in shown), key=len, default=facts)
+    found: list[tuple[str, list[str]]] = []
+    for name, page in pages:
+        shown = _CODE_SPANNED_LINK_RE.sub(r"\1", _norm_page_blob(page) + " " + _norm_page_blob(_description_of(page)))
+        found.append((name, [fact for fact, rx in wanted.items() if not rx.search(shown)]))
+    closest = min(found, key=lambda entry: len(entry[1]), default=("", list(wanted)))
+    return closest if len(closest[1]) < len(wanted) else ("every page", closest[1])
 
 
 def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
@@ -670,7 +676,7 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
     import memory_settings  # noqa: PLC0415
 
     notes: list[tuple[str, str]] = []
-    pages: list[str] = []
+    pages: list[tuple[str, str]] = []
     stamped: list[str] = []
     unmirrored: list[str] = []
     for p in sorted(root.glob("*.md")):
@@ -683,7 +689,7 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
             unmirrored.append(f"{p.name}: not verified (unreadable)")
             continue
         if memory_scopes.is_curated_wiki_page(text):
-            pages.append(text)
+            pages.append((p.name, text))
         elif not memory_content_precheck.is_merge_tombstone(text) and not (
             memory_settings.harvest_note_is_mirrored(scope, str(root), p.name, text)
         ):
@@ -695,8 +701,8 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
         except (OSError, UnicodeError):
             continue  # a page left out of the corpus only makes the check stricter
         if memory_scopes.is_curated_wiki_page(text):
-            pages.append(text)
-    corpus = "\n".join(pages)
+            pages.append((p.name, text))
+    corpus = "\n".join(page for _, page in pages)
 
     for name, text in notes:
         try:
@@ -705,8 +711,8 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
             else:
                 # With no line long enough, that gate passes vacuously, and a note that is never stamped calls the
                 # harvest agent again and again: so a short note has a check of its own (janitor#403).
-                gaps = _short_note_gaps(text, pages)
-                ok, missing = not gaps, [f"{name}: its short text must stand on one page, still missing there: {' | '.join(gaps)}"]
+                page, gaps = _short_note_gaps(text, pages)
+                ok, missing = not gaps, [f"{name}: its short text must stand on one page; {page} still lacks: {' | '.join(gaps)}"]
         except ValueError:
             unmirrored.append(f"{name}: not verified (more than one lessons heading)")
             continue
