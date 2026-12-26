@@ -626,6 +626,23 @@ def mirror_preservation_ok(buffer_notes, wiki_corpus: str, min_len: int = 24) ->
     return (not unmirrored, unmirrored[:8])
 
 
+def _is_short_note_mirrored(text: str, pages: list[str]) -> bool:
+    """The check for a note with no body line long enough for `mirror_preservation_ok`: all its text, or its
+    description when the body is empty, stands on ONE curated page.
+
+    One page, because a few words are found somewhere in a whole wiki by chance, but hardly ever all of them on the
+    same page. A note with no text at all has nothing to mirror."""
+    description = str(parse_frontmatter(text).get("description") or "")
+    facts = [f for f in _substantive_body_lines(text, 1) or _substantive_body_lines(description, 1) if re.search(r"\w", f)]
+    if not facts:
+        return not _strip_frontmatter(text).strip()
+    for page in pages:
+        shown = _norm_page_blob(page) + " " + _norm_page_blob(str(parse_frontmatter(page).get("description") or ""))
+        if all(fact in shown for fact in facts):
+            return True
+    return False
+
+
 def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
     """Check each NOT-YET-WATERMARKED raw note of one scope on its own, stamp the ones that
     are mirrored, and return ``(stamped names, unmirrored reports)``.
@@ -669,11 +686,12 @@ def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
 
     for name, text in notes:
         try:
-            # With no line to check, the gate passes vacuously: never stamp on that (janitor#403).
-            if not _substantive_body_lines(text):
-                unmirrored.append(f"{name}: not verified (no body line long enough to check)")
-                continue
-            ok, missing = mirror_preservation_ok([(name, text)], corpus)
+            if _substantive_body_lines(text):
+                ok, missing = mirror_preservation_ok([(name, text)], corpus)
+            else:
+                # With no line long enough, that gate passes vacuously, and a note that is never stamped calls the
+                # harvest agent again and again: so a short note has a check of its own (janitor#403).
+                ok, missing = _is_short_note_mirrored(text, pages), [f"{name}: its short text is not all on one page"]
         except ValueError:
             unmirrored.append(f"{name}: not verified (more than one lessons heading)")
             continue

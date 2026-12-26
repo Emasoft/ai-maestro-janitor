@@ -114,6 +114,19 @@ def test_a_failed_dry_run_reports_memgrep_error(tmp_path, monkeypatch):
     assert len(report) == 1 and report[0].endswith("memgrep refused: Error: probe refusal")
 
 
+def test_an_unreadable_source_is_skipped_and_the_report_still_comes(tmp_path):
+    root = _root(tmp_path)
+    alpha = _page(root, "alpha", "Alpha links [[beta]] here.")
+    alpha.write_bytes(alpha.read_bytes() + b"\n\xff\xfe\n")
+    beta = _page(root, "beta", "Beta page body.")
+    before = beta.read_bytes()
+
+    report = cli.fix_one_sided_links("LOCAL", root)
+
+    assert [line.rsplit("\t", 1)[1] for line in report] == ["the source is unreadable"]
+    assert beta.read_bytes() == before
+
+
 def test_a_symlinked_target_is_not_written_through(tmp_path):
     """A page published into this scope lives elsewhere: writing it would bypass edit_project_scope."""
     root = _root(tmp_path)

@@ -142,7 +142,7 @@ It re-arms on changed bytes and after 7 days; `--reason` must let the next reade
 **REQUIRED when the checklist finds a page's own one-sided link, or an atom `desc:` to
 backfill or trim:** before that page's whole-page replace, Read
 [references/pre-transaction-verb-fixes.md](references/pre-transaction-verb-fixes.md) in
-full and run it exactly. If not yet read: re-read and re-diagnose the page after the verb
+full and run it exactly. Its control flow: re-read and re-diagnose the page after the verb
 fixes; a page with only these two defects skips the replace but still prints its Output line
 and closes the claim; report a verb refusal and continue the checklist. Dry-run the
 one-sided link first, and re-read the page and recompute `--base-sha256` immediately before

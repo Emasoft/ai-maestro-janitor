@@ -1395,6 +1395,8 @@ def harvest_has_work(
             continue  # MEMORY.md, memory-index.md, every *-proposed.md detector report (janitor#378)
         try:
             text = p.read_text(encoding="utf-8")
+        except UnicodeError:
+            continue  # not UTF-8: no harvest can mirror it, so it is never work; it used to raise here (janitor#403)
         except OSError:
             return True  # FAIL-OPEN (libs audit L-11): unreadable → not provably idle
         if memory_scopes.is_curated_wiki_page(text):

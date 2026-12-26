@@ -765,15 +765,23 @@ def test_harvest_gate_does_not_recheck_a_watermarked_note(tmp_path, monkeypatch)
     assert [m.split(":")[0] for m in missing] == ["bad.md"]
 
 
-def test_harvest_gate_does_not_stamp_a_note_with_no_checkable_line(tmp_path, monkeypatch):
-    """janitor#403: with no line long enough to check, a pass would prove nothing."""
+@pytest.mark.parametrize(
+    "note",
+    ["---\nname: s\n---\n- retry twice\n- port 8080\n", "---\nname: s\ndescription: \"port 8080\"\n---\n"],
+    ids=["short lines", "description only"],
+)
+def test_harvest_gate_stamps_a_short_note_only_when_one_page_holds_it_all(tmp_path, monkeypatch, note):
+    """janitor#403: unchecked it would be stamped for nothing, never stamped it would call the agent for ever."""
     root, _ = _harvest_root(tmp_path, monkeypatch)
-    (root / "short.md").write_text("---\nname: short\n---\n- retry twice\n", encoding="utf-8")
+    (root / "short.md").write_text(note, encoding="utf-8")
+    (root / "one-topic.md").write_text(_note(name="one-topic", body="We retry twice."), encoding="utf-8")
 
     stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
-
     assert "short.md" not in stamped
-    assert "short.md: not verified (no body line long enough to check)" in missing
+    assert "short.md: its short text is not all on one page" in missing
+
+    (root / "two-topic.md").write_text(_note(name="two-topic", body="We retry twice, on port 8080."), encoding="utf-8")
+    assert v.harvest_verify_and_stamp("LOCAL", root)[0] == ["short.md"]
 
 
 def test_harvest_gate_goes_on_past_an_unreadable_note(tmp_path, monkeypatch):

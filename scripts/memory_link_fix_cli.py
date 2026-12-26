@@ -76,8 +76,13 @@ def fix_one_sided_links(scope: str, root: Path) -> list[str]:
         src, dst = Path(found["src"]), Path(found["dst"])
         pair = f"{dst}\\t{src}"
         why = _why_not_writable(root, dst)
-        if not why and memory_content_precheck.is_merge_tombstone(src.read_text(encoding="utf-8")):
-            why = "the source is a merge tombstone"
+        if not why:
+            try:
+                if memory_content_precheck.is_merge_tombstone(src.read_text(encoding="utf-8")):
+                    why = "the source is a merge tombstone"
+            except (OSError, UnicodeError):
+                # Skipped, not raised: the report must still name the pages already written.
+                why = "the source is unreadable"
         if not why:
             # --page is the page that gains the link, because --base-sha256 guards --page only.
             argv = [binary, "reference-mem-topic", "--page", str(dst), "--to", str(src),
