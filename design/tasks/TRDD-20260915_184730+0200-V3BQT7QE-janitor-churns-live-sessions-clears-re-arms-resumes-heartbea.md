@@ -92,6 +92,6 @@ Column dev is true only while a session is actively dispatching workers on this 
 
 The one remaining gate is TRDD-PA9E2GJ1 box 1: the live Esc reproduction, armed and disarmed, three runs each. NEVQOHGS, ECHOKVZC, 7ZMQSXO6, I8AAJ3PG and 0KOIJ3SK are complete and archived. The reproduction no longer needs a person: a script plays it in a throwaway session of its own; no run has taken place yet.
 
-## CORRECTION 2026-12-26 19:00 to the STATE of the same day
+## CORRECTION 2026-12-26 18:47 to the STATE of the same day
 
 That the reproduction no longer needs a person is not proven: the script is untried. It answers no question by itself, so when Claude Code asks whether it trusts the test folder, the owner has to accept that folder once.
