@@ -230,6 +230,8 @@ class Ticket:
     updated_at: int = 0
     dispatched_at: int = 0
     claimed_at: int = 0  # when an agent ran `ticket_cli start`
+    resumed_at: int = 0  # when its interrupted agent was last continued (TRDD-2880UP74)
+    progress: list[str] = field(default_factory=list)  # the agent's own notes, see add_progress
     launch_uncertain: bool = False  # the launch timed out: a stale `dispatched` then costs no attempt (TRDD-JM1U649N)
     trdd: str = ""  # the approving TRDD id (PROJECT domain only)
     reports: list[str] = field(default_factory=list)
@@ -288,7 +290,7 @@ def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Tick
         # Measured from the dispatch or the claim, NOT from updated_at: open_ticket bumps that on every re-raise, so a
         # detector that kept finding the defect kept a dead agent looking alive forever (TRDD-JM1U649N). A file written
         # before claimed_at existed falls back to its dispatch time, then to updated_at.
-        if now - (max(t.dispatched_at, t.claimed_at) or t.updated_at) < stale_s:
+        if now - (max(t.dispatched_at, t.claimed_at, t.resumed_at) or t.updated_at) < stale_s:
             continue
         # WHY two wordings: the resolution is the only record of what happened, so it must name the observed
         # state. A never-claimed dispatch and a claimed-then-silent ticket need different fixes, and one shared
@@ -558,6 +560,19 @@ def save(t: Ticket, state_dir: Path | None = None) -> None:
         (other / f"{t.id}.json").unlink()
     except OSError:
         pass
+
+
+MAX_PROGRESS = 20
+
+
+def add_progress(t: Ticket, note: str, *, now: int) -> None:
+    """Append one note of the working agent: what is done, what comes next (TRDD-2880UP74).
+
+    It is what survives when the agent's conversation does not: a compacted context, or a new agent after a crash.
+    Cleaned like every free text of a ticket, because the next agent reads it. Bounded: the newest are kept."""
+    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    t.progress = [*t.progress, f"{stamp} {_clean(note, 400)}"][-MAX_PROGRESS:]
+    t.updated_at = now
 
 
 def migrate_needs_human(state_dir: Path | None = None) -> int:

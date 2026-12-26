@@ -31,12 +31,19 @@ MAX_CONCURRENT = 1
 MAX_LAUNCHES_PER_DAY = 8
 MAX_MEMORY_LAUNCHES_PER_DAY = 4  # of those 8
 SLOT_MAX_AGE_S = 3 * 3600
+# An interrupted session is continued instead of replaced (TRDD-2880UP74, owner order 2026-12-26). It re-reads its whole
+# conversation, so this is bounded too; the gap keeps a session that fails at once from using up its resumes in one go.
+MAX_RESUMES_PER_LAUNCH = 3
+MAX_RESUMES_PER_DAY = 8
+RESUME_GAP_S = 900
+_RESUMES_KEEP_S = 7 * 86400
 SESSION_PREFIX = "janitor-"
 
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # The job ids the janitor makes: `<ticket id>-<epoch>` and `memory-<chore>-<dispatch id>-<epoch>`. The epoch is the
 # launch time; it makes each launch unique and gives the age of the session and of its scratch folder.
 JOB_RE = re.compile(r"(?:T-[0-9A-Z]{8}|memory-[a-z-]+-\d{10}-[0-9a-f]{8})-(\d{10})")
+_SESSION_ID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 LAUNCH_TIMEOUT_S = 60  # read at call time so a test can shorten it
 _AGENTS_TIMEOUT_S = 30
 _DAY_S = 86400
@@ -140,8 +147,19 @@ def _session_epoch(name: object) -> int:
     return int(m.group(1)) if m else 0
 
 
-def make_worktree(project_root: Path, job_id: str) -> Path:
-    """Create branch janitor/<job_id> and its worktree at HEAD; return the worktree path."""
+def previous_branch(project_root: Path, ticket_id: str) -> str:
+    """The newest branch of an earlier agent for this ticket that holds commits HEAD does not have, or ""."""
+    _check_job_id(ticket_id)
+    listed = _git(project_root, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", f"refs/heads/janitor/{ticket_id}-*")
+    for branch in listed.stdout.split():
+        ahead = _git(project_root, "rev-list", "--count", f"HEAD..refs/heads/{branch}")
+        if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
+            return branch
+    return ""
+
+
+def make_worktree(project_root: Path, job_id: str, base: str = "") -> Path:
+    """Create branch janitor/<job_id> and its worktree at `base` (default HEAD); return the worktree path."""
     _check_job_id(job_id)
     path = worktree_root(project_root) / job_id
     branch = f"janitor/{job_id}"
@@ -151,7 +169,7 @@ def make_worktree(project_root: Path, job_id: str) -> Path:
     if exists.returncode == 0:
         raise LaunchRefused(f"branch already exists: {branch}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    added = _git(project_root, "worktree", "add", "-b", branch, str(path), "HEAD")
+    added = _git(project_root, "worktree", "add", "-b", branch, str(path), f"refs/heads/{base}" if base else "HEAD")
     if added.returncode != 0:
         raise RuntimeError(f"git worktree add failed (exit {added.returncode}): {added.stderr.strip()}")
     return path
@@ -193,6 +211,20 @@ def live_sessions(*, holding_slot: bool = False) -> list[str]:
     hold the one slot for nothing (TRDD-JM1U649N). Raises on a failed command or unparseable JSON: returning [] on
     error would read as "no live sessions" and bypass the cap (TRDD-JM1U649N). A timeout raises LaunchBlocked: the
     listing is slow on a loaded host, so it is a reason to wait, not a fault."""
+    ours = _own_entries()
+    newest = sorted(ours, key=lambda entry: _session_epoch(entry["name"]), reverse=True)[:2]
+    bad_in_a_row = len(newest) == 2 and all(entry.get("state") in (_WAITING_STATE, "failed") for entry in newest)
+    paused = newest[0] if holding_slot and bad_in_a_row else None
+    return [
+        entry["name"]
+        for entry in ours
+        if entry is paused
+        or (entry.get("state") not in _FINISHED_STATES and not (holding_slot and entry.get("state") == _WAITING_STATE))
+    ]
+
+
+def _own_entries() -> list[dict]:
+    """The background sessions this launcher made, as `claude agents --json` lists them. Raises as live_sessions says."""
     try:
         result = subprocess.run(
             [_claude_bin(), "agents", "--json"],
@@ -207,16 +239,109 @@ def live_sessions(*, holding_slot: bool = False) -> list[str]:
     entries = json.loads(result.stdout)
     if not isinstance(entries, list):
         raise ValueError(f"claude agents --json returned {type(entries).__name__}, expected a list")
-    ours = [entry for entry in entries if entry.get("kind") == "background" and _session_epoch(entry.get("name"))]
-    newest = sorted(ours, key=lambda entry: _session_epoch(entry["name"]), reverse=True)[:2]
-    bad_in_a_row = len(newest) == 2 and all(entry.get("state") in (_WAITING_STATE, "failed") for entry in newest)
-    paused = newest[0] if holding_slot and bad_in_a_row else None
-    return [
-        entry["name"]
-        for entry in ours
-        if entry is paused
-        or (entry.get("state") not in _FINISHED_STATES and not (holding_slot and entry.get("state") == _WAITING_STATE))
+    return [entry for entry in entries if entry.get("kind") == "background" and _session_epoch(entry.get("name"))]
+
+
+def interrupted_sessions() -> list[dict]:
+    """Our sessions that stopped without finishing and have no process, newest first.
+
+    `failed` is what a crash or a shutdown leaves for 48 h, `blocked` a turn that ended waiting for a person. `stopped`
+    is left out: that is how a person ends a session. One that still has a process is not touched: resuming it would
+    start a second copy (`claude --help`, --bg)."""
+    found = [
+        entry
+        for entry in _own_entries()
+        if entry.get("state") in (_WAITING_STATE, "failed")
+        and not entry.get("pid")
+        and _SESSION_ID_RE.fullmatch(str(entry.get("sessionId")))
+        and os.path.isdir(str(entry.get("cwd") or ""))
     ]
+    return sorted(found, key=lambda entry: _session_epoch(entry["name"]), reverse=True)
+
+
+def _resumes_file() -> Path:
+    return global_state.global_state_dir() / "bg-resumes.json"
+
+
+def _resumes(now: int) -> dict[str, list[int]]:
+    """Session name -> times of its resumes in the last week. An unreadable file counts as a spent day, never as none."""
+    try:
+        raw = json.loads(_resumes_file().read_text(encoding="utf-8"))
+        return {str(k): [int(t) for t in v if now - int(t) < _RESUMES_KEEP_S] for k, v in raw.items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {"unreadable": [now] * MAX_RESUMES_PER_DAY}
+
+
+def resume_refusal(name: str, now: int) -> str:
+    """Why the session `name` may not be resumed now, or ""."""
+    book = _resumes(now)
+    mine = book.get(name, [])
+    if len(mine) >= MAX_RESUMES_PER_LAUNCH:
+        return f"resumed {len(mine)} times already"
+    if mine and now - max(mine) < RESUME_GAP_S:
+        return "resumed a moment ago"
+    if sum(1 for times in book.values() for t in times if now - t < _DAY_S) >= MAX_RESUMES_PER_DAY:
+        return f"{MAX_RESUMES_PER_DAY} resumes in the last 24 h"
+    return ""
+
+
+def resume(session: dict, agent: str, message: str) -> None:
+    """Continue an interrupted session in its own folder, under its own id, with its whole conversation.
+
+    `session` is an entry of interrupted_sessions(). Same guards and errors as launch(). The resume is recorded BEFORE it
+    is tried: a crash in between costs one of the few resumes, never an endless series of them."""
+    name = session["name"]
+    if global_state.kill_switch_present():
+        raise LaunchDeferred("kill-switch is set")
+    lock_fd = os.open(str(global_state.init_global_state() / "bg-launch.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        now = int(time.time())
+        if why := resume_refusal(name, now):
+            raise LaunchDeferred(f"{name} is not resumed: {why}")
+        # Listed again under the lock. Not live_sessions(holding_slot=True): that keeps the slot for the newest session
+        # when the last two failed, which after a crash is the very session to resume.
+        entries = _own_entries()
+        if not any(entry["name"] == name and not entry.get("pid") for entry in entries):
+            raise LaunchDeferred(f"{name} has a process again")
+        working = [e["name"] for e in entries if e.get("state") not in _FINISHED_STATES and e.get("state") != _WAITING_STATE]
+        if len(_not_stuck(working, now)) >= MAX_CONCURRENT:
+            raise LaunchBlocked(f"a janitor background session is working, cap is {MAX_CONCURRENT}")
+        book = {k: v for k, v in _resumes(now).items() if v}
+        book[name] = [*book.get(name, []), now]
+        state.atomic_write(_resumes_file(), json.dumps(book))
+        try:
+            done = subprocess.run(
+                [_claude_bin(), "--bg", "--dangerously-skip-permissions", "--agent", agent, "--resume", session["sessionId"], message],
+                cwd=session["cwd"],
+                env={**os.environ, ENV_VAR: "1"},
+                capture_output=True,
+                text=True,
+                timeout=LAUNCH_TIMEOUT_S,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise LaunchUncertain(f"resuming {name} timed out after {LAUNCH_TIMEOUT_S}s, session state unknown") from exc
+        if done.returncode != 0:
+            raise LaunchRefused(f"resuming {name} failed (exit {done.returncode}): {(done.stderr or done.stdout).strip()[:300]}")
+    finally:
+        os.close(lock_fd)
+
+
+def _not_stuck(names: list[str], now: int) -> list[str]:
+    """`names` without the sessions that are too old to be still working.
+
+    A session that old is stuck. It no longer holds the one slot, or one hang would stop every launch for good. It is
+    never killed: it may hold work, and only its owner can tell (TRDD-JM1U649N). A resume counts as a new start."""
+    book = _resumes(now)
+    out = []
+    for name in names:
+        if now - max([_session_epoch(name), *book.get(name, [])]) > SLOT_MAX_AGE_S:
+            state.log_line("daemon", f"bg-launch: session {name} is over {SLOT_MAX_AGE_S // 3600} h old, so it no longer holds the slot")
+        else:
+            out.append(name)
+    return out
 
 def _recent_launches(stamps: Path, now: int) -> list[tuple[int, str]]:
     """(time, lane) of each launch of the last 24 h, machine-wide. Call only while holding the launch flock.
@@ -254,7 +379,7 @@ def _record_launch(stamps: Path, now: int, lane: str) -> None:
 
 
 def launch(
-    project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool, lane: Literal["ticket", "memory"] = "ticket", effort: str = ""
+    project_root: Path, agent: str, job_id: str, prompt: str, *, worktree: bool, lane: Literal["ticket", "memory"] = "ticket", effort: str = "", base: str = ""
 ) -> dict[str, object]:
     """Start one `claude --bg` session for job_id; return {"name", "cwd", "returncode"}.
 
@@ -279,18 +404,11 @@ def launch(
         # Memory chores are always waiting, so without their own limit they would use up the day before a ticket came.
         if lane == "memory" and sum(1 for _ts, name in recent if name == "memory") >= MAX_MEMORY_LAUNCHES_PER_DAY:
             raise LaunchDeferred(f"memory chores used their {MAX_MEMORY_LAUNCHES_PER_DAY} of the {MAX_LAUNCHES_PER_DAY} launches of the last 24 h")
-        # A session that old is stuck, not working. It no longer holds the one slot, or one hang would stop every
-        # launch for good. It is never killed: it may hold work, and only its owner can tell (TRDD-JM1U649N).
-        live = []
-        for session in live_sessions(holding_slot=True):
-            if now - _session_epoch(session) > SLOT_MAX_AGE_S:
-                state.log_line("daemon", f"bg-launch: session {session} is over {SLOT_MAX_AGE_S // 3600} h old, so it no longer holds the slot")
-            else:
-                live.append(session)
+        live = _not_stuck(live_sessions(holding_slot=True), now)
         if len(live) >= MAX_CONCURRENT:
             raise LaunchBlocked(f"{len(live)} janitor background sessions live, cap is {MAX_CONCURRENT}")
         if worktree:
-            cwd = make_worktree(project_root, job_id)
+            cwd = make_worktree(project_root, job_id, base)
         else:
             cwd = scratch_dir(job_id)
             cwd.mkdir(parents=True, exist_ok=True)

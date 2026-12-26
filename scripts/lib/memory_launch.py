@@ -96,7 +96,7 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
     return out
 
 
-def _mark(state_dir: Path, dispatch_id: str, value: tuple[int, int]) -> None:
+def set_launched(state_dir: Path, dispatch_id: str, value: tuple[int, int]) -> None:
     """Record the launches of `dispatch_id`; (0, 0) forgets them."""
     marks = omm.read_launched(state_dir)
     marks[dispatch_id] = value
@@ -110,7 +110,7 @@ def _launch(dispatch_id: str, chore: str, root: Path, now: int) -> bool:
     state_dir = root / ".janitor" / "state"
     before = omm.read_launched(state_dir).get(dispatch_id, (0, 0))
     # Marked BEFORE the launch: a crash in between costs one retry hour, never a second agent on the same record.
-    _mark(state_dir, dispatch_id, (before[0] + 1, now))
+    set_launched(state_dir, dispatch_id, (before[0] + 1, now))
     try:
         bg_launch.launch(
             root,
@@ -124,7 +124,7 @@ def _launch(dispatch_id: str, chore: str, root: Path, now: int) -> bool:
     except bg_launch.LaunchUncertain as exc:
         _log(f"{chore} {dispatch_id}: {exc.reason}")
     except Exception:
-        _mark(state_dir, dispatch_id, before)  # nothing started
+        set_launched(state_dir, dispatch_id, before)  # nothing started
         raise
     else:
         _log(f"launched {chore} {dispatch_id} of {root}")
