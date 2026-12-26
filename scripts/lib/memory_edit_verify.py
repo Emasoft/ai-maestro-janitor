@@ -361,6 +361,9 @@ def _norm_page_blob(text: str) -> str:
     return re.sub(r"\s+", " ", _strip_frontmatter(text)).strip().lower()
 
 
+_CODE_SPANNED_LINK_RE = re.compile(r"`(\[\[[^\]`\n]+\]\])`")
+
+
 def _substantive_body_lines(text: str, min_len: int = 24) -> list[str]:
     """The substantive FACT lines of a body (normalized, lowercased, leading list
     marker stripped): non-blank, non-heading lines whose normalized length ≥ min_len.
@@ -608,15 +611,63 @@ def mirror_preservation_ok(buffer_notes, wiki_corpus: str, min_len: int = 24) ->
     The haystack is the whole-page blob (audit 2026-07-13): `wiki_corpus` is a
     CONCATENATION of every curated page, and the old body-only blob truncated it at the
     first page's mandatory `## Notes and lessons learned` heading — so the gate saw only
-    page #1 and ABSTAINed on any note mirrored into a later page, forever."""
-    haystack = _norm_page_blob(wiki_corpus)
+    page #1 and ABSTAINed on any note mirrored into a later page, forever.
+
+    A code-spanned wikilink and a bare one compare equal (janitor#362): the write gate
+    accepts a link to a harness note only inside a code span, so the mirror cannot repeat
+    the note's bare link."""
+    haystack = _CODE_SPANNED_LINK_RE.sub(r"\1", _norm_page_blob(wiki_corpus))
     unmirrored: list[str] = []
     for name, text in buffer_notes:
         for fact in _substantive_body_lines(text, min_len):
-            if fact not in haystack:
+            if _CODE_SPANNED_LINK_RE.sub(r"\1", fact) not in haystack:
                 unmirrored.append(f"{name}: {fact}")
                 break  # one missing fact is enough to flag the note; mirror the whole note
     return (not unmirrored, unmirrored[:8])
+
+
+def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
+    """Check each NOT-YET-WATERMARKED raw note of one scope on its own, stamp the ones that
+    are mirrored, and return ``(stamped names, unmirrored reports)``.
+
+    Per note, because one all-or-nothing check let a single unmirrorable note keep every
+    other note unstamped, and checking watermarked notes too let a later reworded mirror
+    block new ones (janitor#403)."""
+    # Lazy: hooks import this module on a hot path (see _memory_md_name).
+    import memory_content_precheck  # noqa: PLC0415
+    import memory_scopes  # noqa: PLC0415
+    import memory_settings  # noqa: PLC0415
+
+    notes: list[tuple[str, str]] = []
+    pages: list[str] = []
+    for p in sorted(root.glob("*.md")):
+        if not memory_scopes.is_note_file(p.name):
+            continue
+        text = p.read_text(encoding="utf-8")
+        if memory_scopes.is_curated_wiki_page(text):
+            pages.append(text)
+        elif not memory_content_precheck.is_merge_tombstone(text) and not (
+            memory_settings.harvest_note_is_mirrored(scope, str(root), p.name, text)
+        ):
+            notes.append((p.name, text))
+    # Legacy pages in wikimem/ (janitor#349).
+    for p in sorted(memory_scopes.resolve_wiki_dir(root).glob("*.md")):
+        text = p.read_text(encoding="utf-8")
+        if memory_scopes.is_curated_wiki_page(text):
+            pages.append(text)
+    corpus = "\n".join(pages)
+
+    stamped: list[str] = []
+    unmirrored: list[str] = []
+    for name, text in notes:
+        ok, missing = mirror_preservation_ok([(name, text)], corpus)
+        if ok:
+            # Stamp the text that was checked, not a re-read of the file.
+            memory_settings.harvest_mark_mirrored(scope, str(root), name, text)
+            stamped.append(name)
+        else:
+            unmirrored.extend(missing)
+    return stamped, unmirrored
 
 
 # --------------------------------------------------------------------------- #

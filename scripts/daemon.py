@@ -380,6 +380,9 @@ _FOREGROUND_FLOOR = frozenset(
 # first; this is the belt for a child wedged OUTSIDE a workload subprocess.
 _BULK_CHILD_KILL_GRACE_SEC = 120
 
+# How long the session-liveness pass works through instances before the rest waits for the next beat (TRDD-6CF3L7IJ).
+_LIVENESS_LOOP_DEADLINE_S = 300
+
 # Wall-clock cap on a single workload subprocess. Generous: a slow bulk update
 # on a flaky network can legitimately take many minutes. Beyond this we kill
 # it — a stuck workload would otherwise wedge the daemon forever.
@@ -453,6 +456,7 @@ def _on_signal(signum: int, _frame: Optional[FrameType]) -> None:
 
 
 import threading  # noqa: E402  # fastedit cannot edit the top import block; stdlib, placed beside its only users
+import traceback  # noqa: E402  # the overrun watch logs a stalled task's stack (TRDD-6CF3L7IJ)
 
 import proc_scan  # noqa: E402  # same-user process size scan (TRDD-BZ3BT0NJ); beside threading, fastedit cannot edit the top import block
 
@@ -2030,7 +2034,20 @@ def task_session_liveness(fleet: list | None = None) -> None:
         )
         return
 
-    for inst in fleet:
+    loop_started = time.monotonic()
+    for i, inst in enumerate(fleet):
+        # A bound on the per-instance work (TRDD-6CF3L7IJ: one pass ran 1028 s). Counted from the loop start, not the
+        # pass start: the fleet scan alone can take minutes on a loaded host, and a deadline that included it could
+        # leave every instance unserved on every beat. The first instance is always served.
+        if i and time.monotonic() - loop_started >= _LIVENESS_LOOP_DEADLINE_S:
+            last = fleet[i - 1]
+            state.log_line(
+                "daemon",
+                f"session-liveness: deadline of {_LIVENESS_LOOP_DEADLINE_S}s passed after "
+                f"{int(time.monotonic() - loop_started)}s, last on {os.path.basename(last.project_root or '?')} "
+                f"pid {last.pid}; {len(fleet) - i} instance(s) wait for the next beat",
+            )
+            return
         if not inst.project_root:
             continue  # no .janitor project → nothing to re-arm; can't key state
         sf = _recovery_state_path(rec_dir, inst.project_root)
@@ -4951,6 +4968,8 @@ class _ProcessSizeWatchThread(threading.Thread):
 
 
 _OVERRUN_WATCH_INTERVAL_S = 5.0
+#: A run this long is a stall and not load noise (TRDD-6CF3L7IJ counts 300 s and more), so its stack is logged.
+_OVERRUN_STACK_S = 300
 # thread id -> (task name, start epoch, start monotonic) of every `Task.run` in flight. The
 # lock guards ONLY this dict. WHY (6CF3L7IJ): every Task.run takes the lock in its `finally`
 # (main loop + rotator-tick thread), so disk I/O under it would let a stalled disk block every
@@ -5011,6 +5030,7 @@ class _OverrunWatchThread(threading.Thread):
         self._reported: set[tuple[int, float]] = set()
         self._write_failed: set[tuple[int, float]] = set()
         self._failure_logged = False
+        self._stack_logged: set[tuple[int, float]] = set()
 
     def shutdown(self, timeout: float) -> None:
         self._stop_evt.set()
@@ -5028,6 +5048,7 @@ class _OverrunWatchThread(threading.Thread):
         live = {(ident, m0) for ident, (_, _, m0) in snapshot.items()}
         self._reported.intersection_update(live)
         self._write_failed.intersection_update(live)
+        self._stack_logged.intersection_update(live)
         for ident, entry in snapshot.items():
             name, t0, m0 = entry
             if now - m0 < _FOREGROUND_BUDGET_SEC:
@@ -5053,6 +5074,18 @@ class _OverrunWatchThread(threading.Thread):
                 with contextlib.suppress(OSError):
                     stamp.unlink()
                 continue
+            # "still running" does not say WHERE: a 1028 s session-liveness run left no trace of the blocked call
+            # (TRDD-6CF3L7IJ). Once per run and only far past the budget, so ordinary load overruns stay one line.
+            if now - m0 >= _OVERRUN_STACK_S and (ident, m0) not in self._stack_logged:
+                self._stack_logged.add((ident, m0))
+                frame = sys._current_frames().get(ident)  # noqa: SLF001 -- the only way to see another thread
+                if frame is not None:
+                    # Innermost first, so a line cut short still names the blocked call.
+                    stack = " < ".join(
+                        f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
+                        for f in reversed(traceback.extract_stack(frame))
+                    )
+                    state.log_line("daemon", f"task '{name}' stack after {int(now - m0)}s: {stack}")
             if (ident, m0) in self._reported:
                 continue
             self._reported.add((ident, m0))
