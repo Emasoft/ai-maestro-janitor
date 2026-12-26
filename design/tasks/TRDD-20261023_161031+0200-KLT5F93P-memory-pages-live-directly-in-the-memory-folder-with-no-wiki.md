@@ -1,10 +1,10 @@
 ---
 trdd-id: KLT5F93P
 title: Memory pages live directly in the memory folder with no wikimem subfolder
-column: blocked
+column: todo
 status: tasked
 created: 2026-10-23T16:10:31+0200
-updated: 2026-10-23T18:10:16+0200
+updated: 2026-12-26T23:10:36+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -19,8 +19,8 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-23T16:10:31+0200
 relevant-rules: [13, 14, 15, 16, 17, 18, 19, 20, 24]
 npt: []
-blocked-by: [YG6NMKJA]
-pre-block-column: todo
+blocked-by: []
+pre-block-column: 
 blocker-probe: trddgrep --porcelain show YG6NMKJA
 blocker-holds-if: match:\t(backburner|approval|design|design_ai_review|design_human_review|todo|verify_assumptions|plan|dispatch|dev|testing|ai_review|human_review|blocked|failed|proposal|planned)\t
 blocker-probe-canary: match:YG6NMKJA
@@ -48,6 +48,7 @@ NEXT ACTION (2026-10-23 17:45): the redesign is spec design/specs/wikimem-layout
 
 - 2026-10-23T16:10:31+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-23T18:03:51+0200 — column → blocked. waits on YG6NMKJA
+- 2026-12-26T23:10:36+0100 — column → todo by main-agent@ai-maestro-janitor. TRDD-YG6NMKJA is measured: the hook refuses Claude Code's own notes (F26), which the flat folder has to deal with Cleared blocked-by (--clear-blocker override).
 
 ## Owner messages
 

@@ -1,10 +1,10 @@
 ---
 trdd-id: YG6NMKJA
 title: Measure whether the write-path hook lets Claude Code write its own notes into the flat memory folder
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-23T17:56:18+0200
-updated: 2026-10-23T18:08:06+0200
+updated: 2026-12-26T23:10:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -28,3 +28,8 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). VERIFY-9 restated: The 
 ## Approval log
 
 - 2026-10-23T17:56:18+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T23:10:02+0100 — COMPLETE by main-agent@ai-maestro-janitor. measured, recorded as F26.
+
+## Acceptance
+
+- [x] Measured on 2026-11-06, recorded as fact F26 (0e7cc1571): the hook refuses such notes. WL-20 now says that this needs a change of the hook, decided on TRDD-4Y57JK9J

@@ -1,10 +1,10 @@
 ---
 trdd-id: QNDPNJZN
 title: Measure whether the memgrep indexer recurses into subfolders
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-23T17:56:14+0200
-updated: 2026-10-23T18:08:03+0200
+updated: 2026-12-26T23:09:51+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -28,3 +28,8 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). VERIFY-5 restated: No d
 ## Approval log
 
 - 2026-10-23T17:56:14+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T23:09:51+0100 — COMPLETE by main-agent@ai-maestro-janitor. measured, recorded as F25.
+
+## Acceptance
+
+- [x] Measured by code and by a run, recorded as fact F25 (0e7cc1571): pages in subfolders are indexed at any depth, except hidden, ignored, user-mem and .maint-staging folders

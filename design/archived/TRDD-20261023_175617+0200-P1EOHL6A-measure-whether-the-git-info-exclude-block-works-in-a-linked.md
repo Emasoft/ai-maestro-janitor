@@ -1,10 +1,10 @@
 ---
 trdd-id: P1EOHL6A
 title: Measure whether the git info exclude block works in a linked worktree
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-23T17:56:17+0200
-updated: 2026-10-23T18:08:06+0200
+updated: 2026-12-26T23:09:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -28,3 +28,8 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). VERIFY-8 restated: F13 
 ## Approval log
 
 - 2026-10-23T17:56:17+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T23:09:38+0100 — COMPLETE by main-agent@ai-maestro-janitor. measured, recorded as F24.
+
+## Acceptance
+
+- [x] Measured and recorded as fact F24 in design/specs/wikimem-layout-spec.md (0e7cc1571): a line in the main repository's exclude file works in a linked worktree; WL-12 follows it

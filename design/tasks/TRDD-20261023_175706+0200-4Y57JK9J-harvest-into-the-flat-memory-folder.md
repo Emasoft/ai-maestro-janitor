@@ -4,7 +4,7 @@ title: Harvest into the flat memory folder
 column: blocked
 status: tasked
 created: 2026-10-23T17:57:06+0200
-updated: 2026-11-14T09:55:05+0100
+updated: 2026-12-26T23:10:31+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -35,6 +35,7 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). Implements WL-20. The h
 
 - 2026-10-23T17:57:06+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-23T18:03:46+0200 — column → blocked. waits on KLT5F93P
+2026-12-26, main-agent@ai-maestro-janitor: decide here how the write-path hook lets Claude Code's own notes into the memory folder (WL-20). Today it refuses them, because it looks at the path only (fact F26).
 
 ## Notes
 

@@ -1,10 +1,10 @@
 ---
 trdd-id: AAZUB0VC
 title: Decide the project-id rule for projects without 3-pillars cards
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-10-23T20:24:50+0200
-updated: 2026-10-23T20:47:30+0200
+updated: 2026-12-26T23:10:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -35,3 +35,10 @@ Spec design/specs/wikimem-layout-spec.md WL-FACT F18 (VERIFY-4, TRDD-W17F82DN) s
 - 2026-10-23T20:26:30+0200 — column → blocked by main-agent@ai-maestro-janitor. waits on VERIFY-12 (JE53ZDPS), which measures the project-id markers the rule consumes
 - 2026-10-23T20:27+0200 — ACCEPTANCE AMENDED (main session): forks and two different repos with the same name were not measured (spec F18). Their outcomes in the rule must be labelled as design choices, with that unmeasured status stated in the spec; they are not facts.
 - 2026-10-23T20:47:30+0200 — column → todo by main-agent@ai-maestro-janitor. VERIFY-12 complete (F19); its only blocker is done
+- 2026-12-26T23:10:19+0100 — COMPLETE by main-agent@ai-maestro-janitor. the rule is written.
+
+## Acceptance
+
+- [x] The rule is in the spec: WL-24 (0e7cc1571, spec version 0.3.0); WL-4, E5 and WL-17 refer to it
+- [x] Every case has an outcome: no origin, no commits, several root commits, copies and clones. Forks and repositories with the same name are marked there as design choices that were not measured
+- [x] TRDD-JI6I6JG1 is released
