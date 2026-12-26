@@ -548,6 +548,20 @@
       "default": true,
       "sensitive": false
     },
+    "second_autocommit_interval": {
+      "title": "Second Auto-Commit Plugin Check Cadence (seconds)",
+      "description": "Minimum seconds between second-autocommit passes. Default: 3600 (1 h). The detector says, once a day, that another enabled autocommit plugin commits beside the janitor, and for autocommit@claude-autocommit that the repository git hooks do not run on its commits.",
+      "type": "number",
+      "default": 3600,
+      "sensitive": false
+    },
+    "bloodwork_disk_interval": {
+      "title": "Bloodwork Disk Report Cadence (seconds)",
+      "description": "Minimum seconds between bloodwork-disk passes. Default: 86400 (1 day). macOS only: when the Bloodwork CLI is installed, the detector reports low disk space or more than 1 GiB left by this session, with sizes and paths. It only reads and never deletes.",
+      "type": "number",
+      "default": 86400,
+      "sensitive": false
+    },
     "keychain_health_interval": {
       "title": "Keychain Health Check Cadence (seconds)",
       "description": "Minimum seconds between keychain-health checks. Default: 900 (15 min). A broken security session is a FLEET-DOWN condition \u2014 every agent in it is unusable \u2014 so it must surface fast, and the probe is only two cheap read-only `security` calls. The verdict is deduped (code + evidence), so a persistent breakage nags once rather than every fire, while a NEW or changed condition always surfaces.",

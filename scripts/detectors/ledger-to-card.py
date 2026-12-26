@@ -70,7 +70,8 @@ _GROUP_BY_SRC = {
          "trdd-state-reconciliation"),
         PROJECT,
     ),
-    **dict.fromkeys(("iterm-automation-alarm", "background-worker-progress"), HUMAN),
+    # bloodwork-disk (janitor#463): only the owner may delete to free disk space, so its rows are a human matter.
+    **dict.fromkeys(("iterm-automation-alarm", "background-worker-progress", "bloodwork-disk"), HUMAN),
 }
 
 # A group REPEATS at this many counted entries, or at two entries this far apart (one fire is often a
