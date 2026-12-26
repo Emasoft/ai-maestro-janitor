@@ -1,9 +1,9 @@
 ---
 trdd-id: KE88RIKX
 title: the ESC-only nudge cancels a live turn because a stale transcript outranks the screen
-column: testing
+column: complete
 created: 2026-09-03T23:25:18+0200
-updated: 2026-10-09T23:50:55+0200
+updated: 2026-12-26T08:18:01+0100
 current-owner: janitor-main-session
 task-type: bugfix
 priority: high
@@ -18,6 +18,10 @@ min-approval-requirement: none
 implementation-commits: [fc76c0ca]
 external-refs: []
 review-after: 2026-09-23
+status: archived
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T08:18:01+0100
 ---
 
 # the ESC-only nudge cancels a live turn because a stale transcript outranks the screen
@@ -126,7 +130,7 @@ keystrokes.
 - [x] a refusal does not spend a recovery attempt
 - [x] mutation probe demonstrates the new test fails against the old condition
 - [x] ruff + mypy clean on the changed files; 128 policy-adjacent tests pass
-- [ ] LIVE: after the release, `daemon.log` shows **BOTH** (a) ≥1 refusal at a working pane —
+- [x] LIVE: after the release, `daemon.log` shows **BOTH** (a) ≥1 refusal at a working pane —
       the law observably firing on the situation it exists for — **and** (b) zero ESC-only
       rungs landing at one. Both halves, or the box does not pass. Run BOTH commands; do not
       retype the prose (the separator is an em-dash and the elisions are not literal):
@@ -338,3 +342,9 @@ nor its effect-handler (EHT), which is all `parent-trdd:` encodes.
 
 - 2026-09-16T13:05:00+0200 — stays in testing: the last box is a 7-day daemon.log observation under 3.5.5 (REFUSED-by-pane-policy lines present, zero FIRED esc_nudge pane=working lines); review-after 2026-09-23 parks it from drift until then.
 2026-10-09 STAYS in testing (board drain, wave 3). Per the assessing worker, not re-checked by the main session: fix commits are ancestors of the v3.8.11 tag and the card's test files pass. LIVE box not re-verifiable today: the 11 refusals at a working pane found on 2026-10-07 have rotated out of the daemon log, and the card's own 7-day soak ends 2026-10-11 at the earliest. DETECT (a): grep -E 'REFUSED by the pane policy .* would esc_nudge.*\(pane=working\)' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log* must be non-empty; (b) grep -E 'FIRED esc_nudge .*pane=working' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log* must stay empty. Assessment: reports/board/20261009_234031+0200-wave3-batchI.md.
+- 2026-12-26T08:18:01+0100 — COMPLETE by main-agent@ai-maestro-janitor. the law is in the released code, pinned by tests, and was seen refusing in real use; both halves of the live box held.
+
+## Closing evidence 2026-12-26
+
+Box 6, both halves, from the 2026-10-07 read quoted in STATE: 11 refusals at a working pane, 0 ESC-only rungs fired at one, in about 52 h of daemon log. The 7-day wait of the box applies only when half (a) reads 0, and it did not.
+Those log lines have rotated out since, so they were not read again. Re-run on 2026-12-26 by the main agent: the working-pane and ESC tests of tests/test_pane_policy.py and tests/test_daemon_session_liveness.py, 15 passed. scripts/lib/pane_policy.py still admits a command at a working pane only without ESC first.

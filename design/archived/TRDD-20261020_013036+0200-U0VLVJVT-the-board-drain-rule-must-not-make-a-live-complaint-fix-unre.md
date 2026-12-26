@@ -1,10 +1,10 @@
 ---
 trdd-id: U0VLVJVT
 title: The board-drain rule must not make a live-complaint fix unreachable
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-10-20T01:30:36+0200
-updated: 2026-11-15T10:07:49+0100
+updated: 2026-12-26T08:18:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -46,3 +46,14 @@ NEXT ACTION: put the proposed rule text to the owner together with the two measu
 - 2026-10-20T01:30:36+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-15T09:45:53+0100 — OWNER DECISION (AskUserQuestion, two rounds): round 1 “Release 3.9.0 now, ahead of the board drain?” answered “Release now, one-off (Recommended)” (options offered: one-off; release now and adopt the TRDD-U0VLVJVT carve-out; drain first). That question overstated readiness (it said all checks green; pytest had not yet passed on any candidate) and scope (it said the release carries the fixes for the session-clearing complaint; TRDD-8ZY3JU2H paths 4 and 6 stay open). Round 2, with both corrected, answered “Yes, release now (Recommended)”. Effect: 3.9.0 may be published once ahead of the drain; for other releases the rule “No publish until the board is drained” stays as narrowed by the 2026-11-14 owner decision “Publish each fix” (S6GX1DHN Owner decisions), which neither question mentioned and which this decision does not change; round 2 cited 16 clear/resume fixes, the real count is about 12 (ced9f0db, f3a2313d, 841c7bb1, eacea9b6 matched by keyword only), corrected to the owner afterwards; the U0VLVJVT carve-out was offered and not adopted. Per this card’s NEXT ACTION a declined carve-out closes this card as “the rule stands”; the closing move follows the release.
 - 2026-11-15T10:05:00+0100 — CORRECTION to the 09:45:53 line: when this card closes after the release it closes as “the rule stands, as narrowed on 2026-11-14 by the owner decision Publish each fix (S6GX1DHN Owner decisions)”, not as an unqualified “the rule stands”.
+- 2026-12-26T08:18:29+0100 — COMPLETE by main-agent@ai-maestro-janitor. the owner did not adopt the carve-out; the rule stands as narrowed by Publish each fix.
+
+## Closing evidence 2026-12-26
+
+Closed with the wording of the 2026-11-15T10:05 correction: the rule stands, as narrowed on 2026-11-14 by the owner decision Publish each fix (TRDD-S6GX1DHN, Owner decisions). The log does not show that the full rule text or the two measurements were put to the owner, only the carve-out as an option.
+
+## Acceptance
+
+- [x] the carve-out was offered to the owner as an option on 2026-11-15 and was not adopted
+- [x] the answer is recorded here and in TRDD-S6GX1DHN
+- [x] the release it was about went out: v3.9.0 contains f795816c

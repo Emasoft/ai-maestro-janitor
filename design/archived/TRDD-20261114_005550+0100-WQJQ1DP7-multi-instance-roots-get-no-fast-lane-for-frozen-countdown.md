@@ -1,10 +1,10 @@
 ---
 trdd-id: WQJQ1DP7
 title: Multi-instance roots get no fast lane for frozen countdown
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-14T00:55:50+0100
-updated: 2026-11-14T00:58:20+0100
+updated: 2026-12-26T08:18:14+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -35,3 +35,13 @@ First: state, from the code and its comments, whether keeping multi-instance roo
 ## Approval log
 
 - 2026-11-14T00:55:50+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T08:18:14+0100 — COMPLETE by main-agent@ai-maestro-janitor. keeping shared folders off the fast lane is deliberate and the reason is recorded.
+
+## Closing evidence 2026-12-26
+
+Deliberate, read in scripts/lib/fleet_scan.py gather_fleet, rule (b): the transcript belongs to the project folder, the pane to one instance. With two instances in a folder, a quiet session in the middle of a turn would make an idle one with an old retry banner look wedged, and it would get ESC and resume. So a shared folder is judged by the slow lane only.
+
+## Acceptance
+
+- [x] stated from the code and its comments whether keeping shared folders off the fast lane is deliberate: it is, reason above
+- [x] the test for the other answer is not needed, because the behaviour stays
