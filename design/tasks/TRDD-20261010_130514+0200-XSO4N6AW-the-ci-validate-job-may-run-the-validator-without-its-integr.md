@@ -4,7 +4,7 @@ title: The CI Validate job may run the validator without its integrity check eve
 column: todo
 status: tasked
 created: 2026-10-10T13:05:14+0200
-updated: 2026-12-26T19:43:23+0100
+updated: 2026-12-26T20:44:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -45,3 +45,10 @@ The validator issue 243 is closed. What is left: CI and publish.py still pin val
 ## CORRECTION 2026-12-26 19:43 to the decision of the same day
 
 The card also asked the owner to accept or refuse that the integrity check is skipped in silence, which the release to todo overlooked. The skip is NOT accepted by this. What is left is the stricter way that the card itself named for the day issue 243 closes: confirm that the corrected validator refuses when it cannot check itself, then pin CI and publish.py to it; if it does not refuse, add a CI step that fails. Accepting the skip stays with the owner.
+
+## Read 2026-12-26: the current validator refuses by itself
+
+- Read in the source of validator v5.39.8 (scripts/_plugin_verify_hashes.py, validate_plugin.py), not run: the plugin check calls verify_self_integrity first. For an install through uvx, the way CI and publish.py use it, every file of the package is compared with the manifest of that exact release tag. No readable version, no manifest from the network or the cache, a changed, missing or added file: each one ends the run with exit 2, and no environment variable switches that off.
+- So no extra CI step is needed. The pinned v5.23.1 still passes in silence when it cannot fetch the manifest.
+- Not covered by the self-check: the command ci-preflight (it does not call the check, by a comment on issue 243 of the validator, for v5.22.0). The manifest comes from the same repository as the code, so it proves that the package is what the tag holds, not that the tag is good.
+- Next: after 3.13.6, move the pin in .cpv-version, ci.yml and release.yml together (tests/test_cpv_pin_ssot.py holds them equal), run the new version on a clone first because 16 minor versions of new rules can bring new findings, and measure its run time against the limit of 900 s in both workflows.
