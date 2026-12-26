@@ -1,10 +1,10 @@
 ---
 trdd-id: 4A4IJ5RM
 title: A memory chore moves excess text from CLAUDE.md into the wiki
-column: todo
+column: design
 status: tasked
 created: 2026-12-26T20:00:49+0100
-updated: 2026-12-26T20:03:24+0100
+updated: 2026-12-26T20:06:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -49,8 +49,17 @@ What is left of TRDD-LFSWY0C6, which had grown to 860 lines, most of them overta
 - [ ] a write that cannot prove that every fact survived changes nothing and is reported
 - [ ] with edit_project_scope off, nothing is written
 - [ ] seen working once on a copy of a real project
+- [ ] the wiki index in CLAUDE.md is refreshed in the same run, and claudemd_slim check exits 0 afterwards
 
 ## Approval log
 
 - 2026-12-26T20:00:49+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-26T20:03:24+0100 — column → todo by main-agent@ai-maestro-janitor. ready to build; every fact it needs is on the card
+- 2026-12-26T20:06:34+0100 — column → design by main-agent@ai-maestro-janitor. waits for the owner's answer on edit_project_scope against G8.3
+
+## CORRECTION 2026-12-26 20:06
+
+- Not ready to build: one question is for the owner. edit_project_scope is off by default, so on an ordinary install this chore would never write, while PRRD G8.3 demands an automatic move. Either the chore may write project memory by default, or G8.3 holds only where the setting is on. The janitor does not widen its own write access unasked.
+- The limit is settled by golden rule G7.3: no excess at all, not 8192 bytes.
+- The cache cost is disputed, not settled. For: the measurement of 2026-08-26 above, which did not check whether an edited file is read again in the same session. Against: the owner in G7.3 (an edit invalidates the cache) and TRDD-IJ94O8YD (150,824 tokens written). Until it is settled, batch the writes and make them rare.
+- The removal of the queue is on feat/issues-next-b only, not merged yet.
