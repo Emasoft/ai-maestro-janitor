@@ -297,6 +297,8 @@ def test_a_blocked_pretooluse_says_that_nothing_was_checked(tmp_path: Path) -> N
     assert res.returncode == 2
     assert "os error 4" in res.stderr
     assert "not a decision about your call" in res.stderr
+    assert "Wait a few minutes and retry the same call" in res.stderr
+    assert ("macOS shows an open dialog" in res.stderr) == (sys.platform == "darwin"), "a cause a user can clear, on a Mac only"
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell semantics")

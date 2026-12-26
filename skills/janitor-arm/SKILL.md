@@ -38,8 +38,8 @@ sweep=no                   # yes ⇒ CronList and delete EVERY janitor heartbeat
   scope, and it guards OAuth, the machine-global daemon, and drift for the whole machine — arming
   it here would bind a machine-global guardian to one repo. Relay the printed warning verbatim.
 - **`sweep=yes`** → the prior id is unknown (first arm, or a previous arm died mid-way). Run
-  `CronList` and `CronDelete` **every** job whose prompt starts with `[janitor-heartbeat]`. This
-  costs one extra call and is how a crashed arm heals: it can never leave two heartbeats firing.
+  `CronList` and note the id of **every** job whose prompt starts with `[janitor-heartbeat]`;
+  step 3 deletes them. This costs one extra call and is how a crashed arm heals.
 - **`sweep=no`** → skip `CronList` entirely. Go straight to step 2.
 
 > **There is no maintenance line to read any more, and nothing to re-enable.** Maintenance mode
@@ -52,24 +52,10 @@ sweep=no                   # yes ⇒ CronList and delete EVERY janitor heartbeat
 > instruction is stale: report it, do not act on it. The arm also sweeps any retired
 > `maintenance-mode` / `paused` flag left on disk by an older version.
 
-## 2. Delete the old cron
+## 2. Create the new cron
 
-`CronDelete` the `prior-cron-id` (or every id the sweep found).
-
-- **`sweep=no` and the delete FAILS** (id not found) → do not just shrug and proceed. The stamped
-  id survives a restart on disk while the cron it names is session-only, so a stale id is
-  expected — but a failed delete is also exactly what you'd see if a *different*, still-live
-  heartbeat is running under an id the stamp never recorded (a `CronCreate` that succeeded after
-  `arm_record.py` failed, or an arm interrupted between the two). `sweep=no` cannot tell those two
-  cases apart, so on failure fall back to the full sweep: run `CronList` and `CronDelete` every
-  job whose prompt starts with `[janitor-heartbeat]`. This costs one extra call only on the runs
-  that actually hit it, which is the point — the common case (a clean restart, no live cron to
-  find) stays cheap, and the dangerous case (a live cron under an unrecorded id) self-heals
-  instead of silently leaking a second heartbeat (janitor#239).
-- **`sweep=no` and the delete SUCCEEDS**, or **`sweep=yes`** (full sweep already ran) → proceed to
-  step 3.
-
-## 3. Create the new cron
+The new one comes FIRST and the old one goes only after it (janitor#467): a user who declines
+`CronCreate`, or a guard that blocks it, must not lose the heartbeat that is running.
 
 Build the heartbeat prompt, then `CronCreate` with `cron` **exactly as step 1 printed it** (the
 fixed cadence — the user's config knob, or the default — resolved by `arm_prepare.resolve_cron`)
@@ -87,6 +73,23 @@ Handle this fire's stdout per the janitor-heartbeat-protocol rule (in ~/.claude/
 The marker-handling protocol lives in the installed rule `janitor-heartbeat-protocol.md`, not in
 this prompt — so protocol changes reach every session without a re-arm, riding the cached prefix
 instead of costing fresh input tokens on every fire.
+
+## 3. Delete the old cron
+
+Only once step 2 returned an id. `CronDelete` the `prior-cron-id`, or with `sweep=yes` every id
+noted in step 1. **Never the id step 2 returned:** its prompt starts with the same tag.
+
+- **`sweep=no` and the delete FAILS** (id not found) → do not just shrug and proceed. The stamped
+  id survives a restart on disk while the cron it names is session-only, so a stale id is
+  expected — but a failed delete is also exactly what you'd see if a *different*, still-live
+  heartbeat is running under an id the stamp never recorded (a `CronCreate` that succeeded after
+  `arm_record.py` failed, or an arm interrupted between the two). `sweep=no` cannot tell those two
+  cases apart, so on failure fall back to the full sweep: run `CronList` and `CronDelete` every
+  job whose prompt starts with `[janitor-heartbeat]`, except the new one. It costs an extra
+  call only on the runs that actually hit it, which is the point — the common case (a clean restart, no live cron to
+  find) stays cheap, and the dangerous case (a live cron under an unrecorded id) self-heals
+  instead of silently leaking a second heartbeat (janitor#239).
+- **The delete SUCCEEDS** → proceed to step 4.
 
 ## 4. Record
 
@@ -154,13 +157,15 @@ this skill re-runs on every SessionStart, so it would undo it constantly. Use
 - `arm_prepare.py` exits non-zero → surface its output; **do not create a cron**. A bad stub or a
   wrong install scope is worse than no arm.
 - `CronList` fails → skip the sweep; duplicates are cleaned up by the next sweep.
-- `CronCreate` fails → surface verbatim, do not retry automatically, and do not run step 4. With
-  no id stored the next arm sweeps, which is the correct recovery.
+- `CronCreate` fails, is blocked or is declined → show the error verbatim, do not retry, delete nothing,
+  skip steps 3 and 4, and say: "No new heartbeat was created. One that was already running keeps running; after a
+  restart there is none, so the heartbeat is off in this session. `/janitor-arm` turns it on,
+  `/janitor-disarm` keeps it off at the next start." With no id stored the next arm sweeps.
 - **The arm dies AFTER `CronCreate` but BEFORE step 4** (a crash, a rate limit, an interrupted
   turn) → nothing to do: this self-heals, and knowing that is what stops a later session from
   "helpfully" re-recording an id it cannot verify. A live cron now exists under an id nothing
-  stored, so the next arm's targeted `CronDelete` fails not-found and step 2 falls back to the
-  full sweep, which finds and removes it before creating the replacement. The failure mode this
+  stored, so the next arm prints `sweep=yes`, or its targeted `CronDelete` fails not-found and
+  step 3 falls back to the full sweep. Either way it is found and removed. The failure mode this
   avoids is silent and permanent: two live heartbeats, both firing forever, each costing a full
   model turn (janitor#239).
 

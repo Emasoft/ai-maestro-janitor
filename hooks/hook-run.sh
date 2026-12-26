@@ -81,7 +81,10 @@ while :; do
       exit 0
     fi
     # WHY: the bare uv error reads like a denial, so an agent stops instead of retrying the call.
-    echo "janitor: the hook could not start (uv: interrupted system call, 3 attempts). Nothing was checked; this is not a decision about your call. The disk of the working folder may not be answering: wait a few minutes and retry the same call, do not work around it." >>"$tmp/err"
+    # The dialog is named because one was open during a lockout of over an hour reported on janitor#449; not reproduced.
+    hint=""
+    [ "$(uname -s 2>/dev/null)" != Darwin ] || hint=" One possible cause: macOS shows an open dialog that asks to allow access to a disk or folder; report it, so that the user can look for one."
+    echo "janitor: the hook could not start (uv: interrupted system call, 3 attempts). Nothing was checked; this is not a decision about your call. The disk of the working folder may not be answering.$hint Wait a few minutes and retry the same call, do not work around it." >>"$tmp/err"
   fi
   break
 done

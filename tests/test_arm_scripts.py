@@ -468,8 +468,8 @@ def test_skill_falls_back_to_a_full_sweep_when_the_targeted_delete_fails(project
     lowered = text.lower()
     assert "janitor#239" in text, "the fix must be traceable to the issue it closes"
     assert "fall back to the full sweep" in lowered
-    assert "cronlist" in lowered.split("## 2. delete the old cron")[1].split("## 3.")[0], (
-        "step 2 must actually instruct a CronList fallback, not just mention the concept elsewhere"
+    assert "cronlist" in lowered.split("## 3. delete the old cron")[1].split("## 4.")[0], (
+        "step 3 must actually instruct a CronList fallback, not just mention the concept elsewhere"
     )
 
 
@@ -520,3 +520,13 @@ def test_restricted_mode_predicate_has_ONE_home_and_errs_toward_refusing() -> No
         assert state.restricted_mode() is False, f"{negative!r} must not read as restricted"
     os.environ.pop("CLAUDE_CODE_RESTRICTED", None)
     assert state.restricted_mode() is False, "unset means a normal session"
+
+
+def test_the_arm_skill_creates_the_new_heartbeat_before_it_deletes_the_old_one() -> None:
+    """janitor#467: with the old order, declining CronCreate left the session with no heartbeat at all."""
+    text = (ROOT / "skills" / "janitor-arm" / "SKILL.md").read_text(encoding="utf-8")
+    create, delete, record = (text.index(h) for h in ("## 2. Create the new cron", "## 3. Delete the old cron", "## 4. Record"))
+    assert create < delete < record
+    # Nothing before the new cron exists may tell the agent to delete one.
+    assert "`CronDelete`" not in text[text.index("## 1. Prepare"):create]
+    assert "Never the id step 2 returned" in text[delete:record]

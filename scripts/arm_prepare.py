@@ -23,7 +23,7 @@ Output is `key=value` lines for the skill to read:
 THE CRASH-SAFETY PROPERTY (the reason the id is cleared HERE and not later):
 we print the stored id and then DELETE it, before the caller deletes or creates any cron. So a
 turn that dies anywhere in the middle of an arm leaves NO stored id, and the next arm sees
-`sweep=yes` and removes every janitor heartbeat before creating one. Clearing it at the END
+`sweep=yes` and removes every older janitor heartbeat. Clearing it at the END
 would instead leave a stale id pointing at an already-deleted cron while the newly-created one
 went unrecorded — and the arm after THAT would create a second live heartbeat, silently doubling
 the fire cost of the session forever. A half-finished arm must fail toward "sweep everything",

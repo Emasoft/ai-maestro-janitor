@@ -583,7 +583,7 @@ def test_linked_worktree_with_its_own_merge_head_is_untouched_while_the_main_wor
     result = box.run()
     assert result.code == 1, result.stderr
     assert read_text(linked_file) == f"k = {TOKEN}\n"
-    assert ("wt/a.txt", "git-operation") in result.skips
+    assert ("wt/a.txt", "git-operation") in result.skips, result.stderr  # janitor#454: names the git step if it fails again
     assert TOKEN not in read_text(main / "a.txt") and box.restore(read_text(main / "a.txt")) == f"k = {TOKEN}\n"
     assert result.summary["files_redacted"] == 1 and result.summary["findings_not_redacted"] == 1
 
