@@ -1,10 +1,10 @@
 ---
 trdd-id: WFYJX2XU
 title: Board-integrity repairs from issue 320 adjudication
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-09-29T15:34:39+0200
-updated: 2026-10-06T21:31:02+0200
+updated: 2026-12-26T23:13:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -38,8 +38,15 @@ Discharges the ISSUE-320 REPAIR CARRIER line on TRDD-XI10BA5D (record-review REO
 ## Approval log
 
 - 2026-09-29T15:34:39+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T23:13:02+0100 — COMPLETE by main-agent@ai-maestro-janitor. two of the three findings are gone, the third is a true statement about open work.
 
 ## STATE
 
 2026-10-06: owned issue Emasoft/ai-maestro-janitor#320 is in the issue sweep TRDD-FQVEILVK.
 2026-10-06: the warning is keyed on the frozen parents' npt/eht, so child-side repairs cannot clear it; the children are real open work; validator change requested as Emasoft/ai-maestro#174.
+
+## Acceptance
+
+- [x] Repair 1: TRDD-I6ZZWVDN was cancelled on 2026-12-26, so its parent has no open child any more
+- [x] Repair 3: TRDD-ULEGRT01 lists no open child any more; the lint rule shows no error (2026-12-26: 0 errors, 1 warning)
+- [x] Repair 2, decided: nothing is rewritten. The last warning (TRDD-EQ792YPX is published while its follow-up TRDD-2C8XFOW9 is open) is true. Marking the follow-up as a replacement of its parent would silence it with a false record. It ends when TRDD-2C8XFOW9 is finished
