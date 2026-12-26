@@ -4,7 +4,7 @@ title: Janitor background agents resume their own job after a crash instead of h
 column: dev
 status: tasked
 created: 2026-12-26T17:35:46+0100
-updated: 2026-12-26T18:06:47+0100
+updated: 2026-12-26T18:24:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -36,6 +36,7 @@ What the shutdown did cut off, by the transcripts: 25 subagents inside normal se
 
 At the first turn after a session restart, tell its main agent exactly which of its agents were cut off, from the transcripts under <project>/<session>/subagents: for a plain agent the id to continue with SendMessage (it keeps its whole conversation, docs: sub-agents, Resume subagents); for a workflow the script path and run id for Workflow with resumeFromRunId. An agent that the user stopped is left out.
 Cut off means: the last conversation record is not a final answer (a tool call without result, or a user record), and the last write is older than the start of the running claude process. Each agent is told once per restart. The existing manifest scripts/lib/pending_agents.py knows plain agents only, not the agents of workflows.
+SUPERSEDES the line that begins with Cut off means: an agent has finished when the workflow journal holds a result line for it, when its StructuredOutput or SubagentHandback call was answered without an error, or when its last record is a final text answer. Every other agent whose last write is older than the running claude process was cut off. A workflow that was started again uses new agent ids, so the journal of its run must be checked before it is named.
 
 ## Owner request
 
@@ -72,3 +73,7 @@ Owner, 2026-12-26 (verbatim): "After the crash, lots of background subagents wor
 ## CORRECTION 2026-12-26 18:20 (supersedes the count of 25)
 
 Counted again with a rule that knows a finished workflow agent (its result in the workflow journal, or its result tool answered). Active within 10 minutes of the shutdown and unfinished: 12 agents, 10 of them in workflows, none continued, and 2 plain ones, both continued. 4 more workflow agents had been silent for longer (last record 11:03 to 11:26) and were not continued either; why they were silent is not known. 11 of the 25 had finished.
+
+## CORRECTION 2026-12-26 18:35 (supersedes the rules and counts of cut-off agents above)
+
+Claude Code records the end itself, so no transcript is guessed at: a workflow run has workflows/<run id>.json (completed, failed or killed) once it ended, a plain agent has finished or stoppedByUser in its .meta.json. Seven of the eight runs named earlier were cut off; wf_d04ae67e-256 had completed. A second group of runs was cut off on 2026-12-25 at 23:57. Built: scripts/lib/cut_off.py, called by the SessionStart hook on resume only; it leaves a notice that the next heartbeat of that session hands over with the janitor-resume marker (that last part, in heartbeat_front.py, is still to be written).
