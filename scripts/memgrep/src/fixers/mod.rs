@@ -63,6 +63,7 @@ mod tests {
     #[test]
     fn record_unfixed_appends_once_per_page_and_reason() {
         let dir = std::env::temp_dir().join(format!("memgrep-unfixed-appends-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         let ledger = dir.join("sub").join("ledger.tsv");
         assert!(record_unfixed(&ledger, "a.md", "r1").unwrap());
@@ -81,6 +82,7 @@ mod tests {
     #[test]
     fn record_unfixed_flattens_multiline_reason_and_stays_once_only() {
         let dir = std::env::temp_dir().join(format!("memgrep-unfixed-flatten-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         let ledger = dir.join("ledger.tsv");
         assert!(record_unfixed(&ledger, "p.md", "gate: A\nB\tC").unwrap());
@@ -92,6 +94,7 @@ mod tests {
     #[test]
     fn record_unfixed_handles_ledger_without_final_newline() {
         let dir = std::env::temp_dir().join(format!("memgrep-unfixed-nonl-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let ledger = dir.join("ledger.tsv");
@@ -143,6 +146,7 @@ mod tests {
     #[test]
     fn record_unfixed_fails_fast_when_ledger_path_is_a_directory() {
         let dir = std::env::temp_dir().join(format!("memgrep-unfixed-isdir-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let ledger = dir.join("ledger.tsv");

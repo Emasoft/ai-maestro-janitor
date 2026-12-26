@@ -113,6 +113,7 @@ mod gh310_fence_tests {
     #[test]
     fn directory_symlinks_are_not_followed_into_foreign_trees() {
         let dir = std::env::temp_dir().join(format!("gh310-fence-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(dir.join("mem")).unwrap();
         std::fs::create_dir_all(dir.join("foreign")).unwrap();
         std::fs::write(dir.join("foreign/real.md"), "# x\n\n^ATOM-AAAA-1111 [desc:\"foreign note here\", keywords:\"k1,k2\"] body\n").unwrap();
@@ -1260,9 +1261,11 @@ fn graph_from_notes(
                     atom = target.is_some();
                 }
             }
-            // #371: `[[link]]` in prose shows the wikilink syntax ("each leaving a [[link]] back"),
-            // it names no page. Only while nothing answers to `link`: a page of that name is real.
-            if target.is_none() && !external && l.url.trim().eq_ignore_ascii_case("link") {
+            // #371: `[[link]]` and `[[TRDD-id]]` in prose show the syntax ("leaving a [[link]] back"),
+            // they name no page. Only while nothing answers to the word: a page of that name is real.
+            // A real card reference is `TRDD-` plus 8 characters, so `trdd-id` cannot be one.
+            let placeholder = ["link", "trdd-id"].iter().any(|p| l.url.trim().eq_ignore_ascii_case(p));
+            if target.is_none() && !external && placeholder {
                 continue;
             }
             if !atom
@@ -10820,6 +10823,7 @@ mod tests {
     #[test]
     fn symlink_only_memdir_collects_the_linked_note() {
         let dir = std::env::temp_dir().join(format!("memgrep_gh310_symlink_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(dir.join("real")).expect("mkdir real");
         std::fs::create_dir_all(dir.join("user")).expect("mkdir user");
         let real = dir.join("real").join("note.md");
@@ -10847,6 +10851,7 @@ mod tests {
     fn read_page_for_write_refuses_a_symlinked_page() {
         let dir =
             std::env::temp_dir().join(format!("memgrep_gh310_writerefuse_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let real = dir.join("real.md");
         std::fs::write(&real, "---\nname: r\ndescription: d\n---\nBody.\n").expect("write");
@@ -11396,6 +11401,7 @@ mod tests {
         // happens to use. Here the keywords ("rotate credential") share NO word with the WHY text —
         // so a search over the prose alone finds nothing, and the lesson may as well not exist.
         let dir = std::env::temp_dir().join(format!("memgrep_lesson_kw_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let page = dir.join("p.md");
         std::fs::write(
@@ -11815,6 +11821,7 @@ The anchored fact.[^1]
         // (`# Notes` / `# Lessons Learned` / `# See also`) DEFINES each — body-reference order within
         // each group, only non-empty groups, body always printed.
         let dir = std::env::temp_dir().join(format!("memgrep_atomgroups_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let page = "\
@@ -11903,6 +11910,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         // the corpus? Spans pages, ignores atoms citing another card, and ignores atoms with no
         // backlink at all (the majority of the existing corpus).
         let dir = std::env::temp_dir().join(format!("memgrep_trdd_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -11945,6 +11953,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         // `claude_mem_ref` block-property references it, with the stored source-hash for the harvester's
         // change check. Output keys on (page-path, atom-id) — many atoms can share one page.
         let dir = std::env::temp_dir().join(format!("memgrep_cmref_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // One page with TWO atoms, each harvested from a different source buffer note.
@@ -12018,6 +12027,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         // hyphenated slug must resolve when linked by `[[hyphen-slug]]`. build_graph now registers
         // the `name:` slug (and a `_`→`-` normalized stem), so the link is NOT falsely BROKEN.
         let dir = std::env::temp_dir().join(format!("memgrep_i49_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // target: underscore filename, hyphenated frontmatter `name:` slug.
@@ -12055,6 +12065,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         // ALPHABETICALLY AFTER `root_a`, so the old unconditional-`insert()` bug (last note in the
         // cross-root-merged path order silently wins) would have picked the WRONG twin here.
         let base = std::env::temp_dir().join(format!("memgrep_i151_pref_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&base);
         let _ = std::fs::remove_dir_all(&base);
         let root_a = base.join("aaa_root");
         let root_b = base.join("zzz_root");
@@ -12093,6 +12104,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         // have traded a wrong-target bug for a newly-broken one.
         let base =
             std::env::temp_dir().join(format!("memgrep_i151_fallback_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&base);
         let _ = std::fs::remove_dir_all(&base);
         let root_a = base.join("root_a");
         let root_b = base.join("root_b");
@@ -12140,6 +12152,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
             "memgrep_overview_missing_{}",
             std::process::id()
         ));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("reference_y.md"), "# not an overview\n").unwrap();
@@ -14117,6 +14130,7 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         // reject that id), and a freshly generated id is BOTH absent from the corpus AND different
         // from the plant. Live-walk path (no index) — the correctness fallback the generator relies on.
         let dir = std::env::temp_dir().join(format!("memgrep_idgen_{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let page = dir.join("p.md");
@@ -16496,6 +16510,7 @@ mod prose_tests {
     #[test]
     fn prose_all_atoms_enumerates_every_atom_with_page_date_fallback() {
         let dir = std::env::temp_dir().join(format!("prose-test-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let page = dir.join("p.md");
         std::fs::write(
@@ -16561,6 +16576,7 @@ mod prose_tests {
     #[test]
     fn no_superseded_flag_removes_superseded_atoms_from_candidates() {
         let dir = std::env::temp_dir().join(format!("prose-nosup-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let page = dir.join("p.md");
         std::fs::write(
@@ -16606,6 +16622,7 @@ mod prose_tests {
             return; // gate: no key on this machine — nothing live to exercise
         }
         let dir = std::env::temp_dir().join(format!("prose-live-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         std::fs::write(
             dir.join("p.md"),
