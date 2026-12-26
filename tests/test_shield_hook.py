@@ -9,6 +9,7 @@ DATA dir. Every fake credential is generated at call time (tests/_fake_secrets.p
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import importlib.util
@@ -1115,6 +1116,47 @@ def test_the_timeout_kill_reaches_a_child_in_its_own_process_group(monkeypatch: 
             os.kill(escaped, signal.SIGKILL)
         proc.kill()
         proc.communicate()
+
+
+def test_a_git_killed_during_the_secret_scan_never_starts_ubs(box: Box) -> None:
+    """janitor#438: a commit whose git died before UBS was reached must not start UBS, and the hook refuses."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    ubs_log = _fake_ubs(box)
+    started, go, hook_log = box.base / "scan-started", box.base / "scan-go", box.base / "commit.log"
+    # A bun that holds the secret scan until git is dead, then runs the real one. Its wait is bounded, so it cannot linger for ever.
+    bun = box.base / "fake-tools" / "bun"
+    bun.write_text(
+        f'#!/bin/sh\ntouch "{started}"\nn=0\nwhile [ ! -f "{go}" ] && [ $n -lt 1800 ]; do sleep 0.1; n=$((n+1)); done\nexec "{tr.resolve_bun()}" "$@"\n',
+        encoding="utf-8",
+    )
+    bun.chmod(0o755)
+    _stage(box, "a.py", GOOD_PY)
+    before = box.commits()
+    with hook_log.open("w", encoding="utf-8") as out:
+        git = subprocess.Popen([exe("git"), "-C", str(box.repo), "commit", "-q", "-m", "c"], env=box.env(), stdout=out, stderr=out, start_new_session=True)
+    try:
+        deadline = time.monotonic() + TIMEOUT_S
+        while not started.exists():
+            assert time.monotonic() < deadline, hook_log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        git.kill()
+        git.wait()  # reaped: a zombie still answers as alive
+        go.touch()
+        deadline = time.monotonic() + TIMEOUT_S
+        # The hook was re-parented, so nothing can wait for it: it is done when it names itself, or it has already reached UBS.
+        while "refused by the hook" not in hook_log.read_text(encoding="utf-8") and not ubs_log.exists():
+            assert time.monotonic() < deadline, hook_log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        assert not ubs_log.exists(), "UBS was started for a commit whose git was already gone"
+        assert "the git that started the hook is gone" in hook_log.read_text(encoding="utf-8")
+        assert box.commits() == before
+    finally:
+        go.touch()
+        # Only the process group of the git this test started.
+        with contextlib.suppress(OSError):
+            os.killpg(git.pid, signal.SIGKILL)
+        git.wait()
 
 
 def test_a_global_hooks_folder_is_announced_and_a_refusal_names_the_hook(box: Box) -> None:

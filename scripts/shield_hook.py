@@ -15,6 +15,16 @@ refuses); it is a git config key because a plugin option never reaches a commit 
 known extension and extensionless sh/bash scripts. The plugin option precommit_ubs_mode (env CLAUDE_PLUGIN_OPTION_PRECOMMIT_UBS_MODE) is `block`
 (default: a critical finding refuses the commit) or `advisory` (a critical finding is printed, the commit goes through; a UBS
 error, a timeout or a missing ubs still refuse). In a linked worktree UBS is skipped with a printed line (shared module cache).
+UBS_MODULE_TIMEOUT, UBS's own limit per language module, is set 30 s below the hook limit unless it is exported already.
+
+Skip list (UBS only, the secret scan still reads every staged file): `.janitor-ubs-skip` at the repository top, read from the
+index, one entry per line as `<path> TAB any|blob:<oid> TAB <reason>`; blank and `#` lines are ignored. `any` takes an exact
+path or a folder ending in `/`; `blob:<oid>` takes an exact path and covers only that staged content, so a generated file needs
+a new entry at every rebuild (`git rev-parse :<path>` prints the oid). No wildcards; a malformed line refuses the commit. Each
+skipped file is printed with its reason, marked when the entry is not at HEAD.
+
+UBS is killed with its processes when the hook gets SIGINT, SIGTERM or SIGHUP, or when the git that started it is gone. That git
+is looked up when this script starts, so one killed before then (while the stub was still verifying the plugin) goes unnoticed.
 
 `ensure` exit codes: 0 `ok: <hook>` (gate already present, nothing changed) or `installed: <hook>[; chained ...]`;
 4 `missing: <tool> (<install hint>)` per absent tool (bun, ubs), nothing changed: a gate that would refuse every commit is never armed;
@@ -36,6 +46,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import json
 import os
 import re
 import shutil
@@ -43,6 +54,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
@@ -96,6 +108,18 @@ KILL_WAIT_S = 10  # how long to wait for the output pipe after the UBS processes
 UBS_TIMEOUT_KEY = "janitor.precommitUbsTimeout"
 UBS_TIMEOUT_MIN_S = 60
 UBS_TIMEOUT_MAX_S = 3600
+# How far below the hook limit UBS_MODULE_TIMEOUT is set. WHY 30 s: it must exceed the 15 s UBS gives a module between SIGTERM
+# and SIGKILL, so that UBS reports the timeout itself before the hook kills it.
+UBS_MODULE_MARGIN_S = 30
+UBS_MODULE_TIMEOUT_MARKS = ("(MODULE_TIMEOUT)", "MODULE_TIMEOUT:")  # how UBS says a module ran out of time (stderr line, text report)
+# The committed list of staged files UBS does not scan, at the repository top, read from the index (janitor#464). See _parse_skip.
+UBS_SKIP_FILE = ".janitor-ubs-skip"
+SKIP_BLOB = re.compile(r"blob:(?:[0-9a-f]{40}|[0-9a-f]{64})")
+UBS_SKIP_HINT = f"a generated or broken-on-purpose file can be left out of UBS in {UBS_SKIP_FILE} (<path> TAB any|blob:<oid> TAB <reason>, then `git add` it)."
+UBS_NO_PER_FILE = "the files are listed largest first; UBS reports no time per file, so which of them it finished cannot be known."
+# The .ubs.json fields that make UBS check less without printing anything.
+UBS_NARROWING_KEYS = ("only", "exclude_langs", "exclude", "skip", "skip_by_lang", "category")
+GIT_WATCH_S = 1.0  # how often the hook checks, during the UBS run, that the git which started it still exists
 # A first line that runs sh or bash, directly or through env: such a file is shell code even with no extension (janitor#432).
 SHELL_SHEBANG = re.compile(rb"#![ \t]*(?:\S*/)?(?:env[ \t]+(?:(?:-\S+|[A-Za-z_]\w*=\S*)[ \t]+)*(?:\S*/)?)?(?:ba)?sh(?!\S)")
 
@@ -112,7 +136,8 @@ def _git(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
     # Read-only: GIT_OPTIONAL_LOCKS=0 so this never takes .git/index.lock and collides with the commit in flight (janitor#245).
     env = dict(os.environ)
     env["GIT_OPTIONAL_LOCKS"] = "0"
-    return subprocess.run([exe("git"), "-C", str(repo), *args], capture_output=True, text=True, timeout=GIT_TIMEOUT_S, check=False, env=env)
+    # WHY surrogateescape: the skip list is read through here, and its paths must compare equal to the ones _staged decodes that way.
+    return subprocess.run([exe("git"), "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape", timeout=GIT_TIMEOUT_S, check=False, env=env)
 
 
 def hooks_dir(repo: Path) -> Path:
@@ -465,6 +490,210 @@ def _kill_tree(proc: subprocess.Popen[str]) -> None:
             os.kill(pid, signal.SIGKILL)
 
 
+def _by_size(repo: Path, files: list[str]) -> str:
+    """`big.py (900 lines), a.py (2 lines)`: the files of a timed-out scan, largest first (janitor#438, #441)."""
+
+    def lines(name: str) -> int:
+        try:
+            return (repo / name).read_bytes().count(b"\n")
+        except OSError:
+            return 0  # the list only informs; the commit is refused either way
+
+    sized = sorted(((lines(name), name) for name in files), key=lambda row: (-row[0], row[1]))
+    return ", ".join(f"{name} ({count} lines)" for count, name in sized)
+
+
+# -- the UBS skip list (janitor#464, #438, #405, #409) --------------------------
+
+
+def _parse_skip(text: str) -> list[tuple[str, str, str]]:
+    """The (path, spec, reason) entries of a skip list; any other line refuses, naming its number.
+
+    One entry per line, TAB separated: path, `any` or `blob:<git blob oid>`, reason. Blank and `#` lines are skipped.
+    WHY no wildcard: one `*` would switch UBS off for the whole repository, so `any` takes an exact path or a folder ending
+    in `/`, and `blob:` takes an exact path. Matching is literal, so `[` in a file name is just a character.
+    """
+    entries: list[tuple[str, str, str]] = []
+    for number, line in enumerate(text.split("\n"), 1):
+        line = line.rstrip("\r")
+        if not line.strip() or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        path, spec, reason = parts if len(parts) == 3 else ("", "", "")
+        named = path.removesuffix("/") if spec == "any" else path
+        if (
+            (spec != "any" and SKIP_BLOB.fullmatch(spec) is None)
+            or "*" in path
+            or "?" in path
+            # WHY every part named: `/`, `./` or `a/../` would reach further than what the line appears to say.
+            or any(part in ("", ".", "..") for part in named.split("/"))
+            # WHY printable: the reason is echoed to the terminal, where a control sequence could hide other lines.
+            or not reason.strip()
+            or not reason.isprintable()
+        ):
+            raise HookError(
+                f"commit REFUSED, {UBS_SKIP_FILE} line {number} is malformed.\n"
+                "  each line is: <path> TAB any|blob:<full blob oid> TAB <reason>; `any` takes an exact path or a folder ending in `/`,\n"
+                "  `blob:` an exact path, and neither takes wildcards.\n"
+                "  then proceed: fix the line, `git add` the file and run the same `git commit` again."
+            )
+        entries.append((path, spec, reason))
+    return entries
+
+
+def _skip_entries(repo: Path, tree_ish: str | None) -> list[tuple[str, str, str]]:
+    """The skip list as staged in the INDEX, or as committed in `tree_ish`; empty when there is none.
+
+    WHY never the working tree: an uncommitted list must skip nothing. In the index a list that cannot be read or parsed
+    refuses; at `tree_ish` it counts as empty, which can only mark more entries as new.
+    """
+    try:
+        if tree_ish is None:
+            listing, field = _git(repo, "ls-files", "--stage", "--", UBS_SKIP_FILE), 1
+        else:
+            listing, field = _git(repo, "ls-tree", tree_ish, "--", UBS_SKIP_FILE), 2
+        if listing.returncode != 0:
+            raise HookError(f"commit REFUSED, git could not look up {UBS_SKIP_FILE}: {listing.stderr.strip()}")
+        words = listing.stdout.split()
+        if not words:
+            return []
+        blob = _git(repo, "cat-file", "blob", words[field])
+        if blob.returncode != 0:
+            raise HookError(f"commit REFUSED, git could not read {UBS_SKIP_FILE}: {blob.stderr.strip()}")
+        return _parse_skip(blob.stdout)
+    except HookError:
+        if tree_ish is None:
+            raise
+        return []
+
+
+def _skips(entry: tuple[str, str, str], blob: str, path: str) -> bool:
+    """True when the skip entry covers the staged file at `path` with the index blob `blob`."""
+    pattern, spec, _ = entry
+    if spec == "any":
+        return path.startswith(pattern) if pattern.endswith("/") else path == pattern
+    return path == pattern and spec == f"blob:{blob}"
+
+
+def _drop_skipped(repo: Path, items: list[tuple[str, str]]) -> list[str]:
+    """The paths of `items` UBS still has to scan; each skipped one is named with its reason. The secret scan reads them all."""
+    entries = _skip_entries(repo, None)
+    at_head = {entry[:2] for entry in _skip_entries(repo, "HEAD")}
+    kept: list[str] = []
+    for blob, path in items:
+        matches = [entry for entry in entries if _skips(entry, blob, path)]
+        if not matches:
+            kept.append(path)
+            continue
+        old = [entry for entry in matches if entry[:2] in at_head]
+        mark = "" if old else " [entry new since HEAD]"
+        sys.stderr.write(f"janitor shield pre-commit: UBS skips {path}{mark}: {(old or matches)[0][2]} ({UBS_SKIP_FILE}); the secret scan still reads it.\n")
+    return kept
+
+
+def _disclose_ubs_config(repo: Path) -> None:
+    """Say when the working-tree .ubs.json narrows the scan. WHY: UBS reads it there, committed or not, and prints nothing about it."""
+    config = repo / ".ubs.json"
+    try:
+        # WHY is_file first: opening a FIFO would hang the hook.
+        data = json.loads(config.read_bytes().decode("utf-8")) if config.is_file() else None
+    except (OSError, ValueError, RecursionError):
+        return  # UBS refuses an unreadable or malformed policy itself (exit 2)
+    keys = [key for key in UBS_NARROWING_KEYS if data.get(key)] if isinstance(data, dict) else []
+    if isinstance(data, dict) and data.get("profile") == "loose":
+        keys.append("profile loose")  # the strict profile checks more, so only this one is named
+    if keys:
+        sys.stderr.write(f"janitor shield pre-commit: note: .ubs.json in the working tree sets {', '.join(keys)}, so UBS checks less than it does by default.\n")
+
+
+# -- stopping UBS when the commit is stopped (janitor#438) ----------------------
+
+
+class _Interrupted(BaseException):
+    """The hook was told to stop, or the git that started it is gone. Not an Exception: no `except Exception` may swallow it."""
+
+
+def _kill_tree_detached(proc: subprocess.Popen[str]) -> None:
+    """_kill_tree in a forked child, which finishes even when this process is SIGKILLed while it runs.
+
+    WHY: a stub installed by an earlier version SIGKILLs this script 0.25 s after a Ctrl-C, listing the processes can take
+    longer than that on a loaded host, and the stub copy in the DATA dir is only replaced when the hook is installed again.
+    """
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setsid()  # out of the terminal's group: a second Ctrl-C must not reach the killer
+            _kill_tree(proc)
+        finally:
+            os._exit(0)
+    os.waitpid(child, 0)
+
+
+def _git_ancestor() -> int | None:
+    """The pid of the nearest ancestor process named git (the commit that runs this hook), or None."""
+    try:
+        table = subprocess.run([exe("ps"), "-A", "-o", "pid=,ppid=,comm="], capture_output=True, text=True, errors="replace", timeout=GIT_TIMEOUT_S, check=True).stdout
+        rows = {int(f[0]): (int(f[1]), f[2]) for f in (line.split(None, 2) for line in table.splitlines()) if len(f) == 3}
+    except Exception:  # noqa: BLE001 - WHY: without the watch the scan is still bounded by its timeout; a failed listing must not refuse a commit
+        return None
+    pid, seen = os.getppid(), set()
+    while pid in rows and pid not in seen:
+        seen.add(pid)
+        parent, command = rows[pid]
+        if os.path.basename(command) == "git":
+            return pid
+        pid = parent
+    return None
+
+
+def _gone(pid: int) -> bool:
+    """True when no process has this pid any more; one owned by somebody else still counts as there."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass  # the process exists
+    return False
+
+
+@contextlib.contextmanager
+def _stop_on_signals(git_pid: int | None) -> Iterator[None]:
+    """Raise _Interrupted on SIGINT, SIGTERM or SIGHUP, or once git_pid is gone, so that the UBS processes get killed.
+
+    WHY: UBS runs in a session of its own, so a Ctrl-C at the terminal never reaches it, and git passes nothing on to a hook
+    when git itself is killed. WHY a handler for SIGINT too and not KeyboardInterrupt: Popen.communicate waits before it
+    re-raises that one, long enough for an earlier installed stub to SIGKILL this script first. An ignored signal (nohup)
+    stays ignored. WHY a timer and not short waits on the child: the wait on UBS stays one call with the configured limit.
+    """
+    handled = [sig for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP) if signal.getsignal(sig) != signal.SIG_IGN]
+
+    def stop(_signum: int, _frame: object) -> None:
+        # WHY ignore the rest from here: a second Ctrl-C must not cut the kill short.
+        for sig in handled:
+            signal.signal(sig, signal.SIG_IGN)
+        if git_pid is not None:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        raise _Interrupted
+
+    def watch(signum: int, frame: object) -> None:
+        assert git_pid is not None  # the timer is armed only then
+        if _gone(git_pid):
+            stop(signum, frame)
+
+    previous = {sig: signal.signal(sig, stop) for sig in handled}
+    if git_pid is not None:
+        previous[signal.SIGALRM] = signal.signal(signal.SIGALRM, watch)
+        signal.setitimer(signal.ITIMER_REAL, GIT_WATCH_S, GIT_WATCH_S)
+    try:
+        yield
+    finally:
+        if git_pid is not None:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+        for sig, handler in previous.items():
+            signal.signal(sig, signal.SIG_DFL if handler is None else handler)
+
+
 def _name_the_hook(repo: Path) -> None:
     """On a refusal, say which hook file refused and in which repository.
 
@@ -501,8 +730,11 @@ def _hook_notes(repo: Path) -> None:
         # WHY swallowed: the install already succeeded; a failed advisory question must not turn it into a failure.
         sys.stderr.write("note: the hooks folder could not be checked for where it lies; the install itself succeeded.\n")
 
-def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
-    """Run UBS on the staged code files; 0 pass, 1 blocked (critical finding, UBS error, timeout, or ubs missing)."""
+def _ubs_scan(repo: Path, items: list[tuple[str, str]], git_pid: int | None = None) -> int:
+    """Run UBS on the staged code files; 0 pass, 1 blocked (critical finding, UBS error, timeout, interruption, or ubs missing).
+
+    git_pid is the git that started the hook (_git_ancestor), or None when none was found: then nothing watches for it.
+    """
     # WHY the WORKING-TREE copy of each staged path: UBS must run from the real checkout (its module cache is shared per machine,
     # see the ultimate-bug-scanner skill), never from an export in a temp folder. The staged and working copies differ only when
     # the committer staged part of a file; the secret scan above is the one that reads the exact staged bytes.
@@ -512,9 +744,11 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
         raise HookError(f"commit REFUSED, {UBS_MODE_ENV}={mode!r} is not one of {UBS_MODES}.\n  then proceed: set the plugin option precommit_ubs_mode to block or advisory and run the same `git commit` again.")
     # WHY read here, before the file list: a bad value must refuse whatever is staged, like a bad mode above.
     timeout_s = _ubs_timeout_s(repo)
-    files = sorted(path for _, path in items if _is_ubs_code(repo / path))
+    # WHY the skip list is applied before the two early returns below (janitor#464): a skip is an exception somebody committed, so
+    # every commit that uses it says so, from a linked worktree too, and also when it leaves UBS nothing to scan.
+    files = _drop_skipped(repo, sorted((item for item in items if _is_ubs_code(repo / item[1])), key=lambda item: item[1]))
     if not files:
-        return 0
+        return 0  # also keeps UBS from ever being run with an empty --files list
     if _is_linked_worktree(repo):
         # WHY skip: a scan from a linked worktree rewrites the shared module cache (poisons it when another UBS version ran there).
         sys.stderr.write("janitor shield pre-commit: UBS skipped in a linked worktree (shared module cache); the secret scan ran, run UBS from the main checkout.\n")
@@ -527,57 +761,100 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
         # ubs --files takes a comma list, so such a name cannot be passed; skipping it silently would be a hole in the gate.
         raise HookError("commit REFUSED, a staged code file name contains a comma, which `ubs --files` cannot take.\n  then proceed: rename the file and run the same `git commit` again.")
     # WHY these env settings: no auto-update (a hook must not fetch code), and no alternate download bases (a poisoned env must not redirect the module fetch).
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in UBS_UNSET_ENV}
+    # WHY UBS_ALLOW_PARTIAL is dropped: exported by the committer it turns an unfinished scan into a pass, which this gate never allows.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in UBS_UNSET_ENV and k != "UBS_ALLOW_PARTIAL"}
     env.update({"PATH": tool_path, "UBS_NO_AUTO_UPDATE": "1", "NO_COLOR": "1"})
+    # WHY (janitor#405, #438, #441): UBS bounds each language module by its own estimate (300 s at least), which the git config limit
+    # did not raise. One setting now governs both; a value the committer exported wins.
+    if not env.get("UBS_MODULE_TIMEOUT"):
+        env["UBS_MODULE_TIMEOUT"] = str(timeout_s - UBS_MODULE_MARGIN_S)
+    _disclose_ubs_config(repo)
     # WHY a second run after exit 2 (janitor#447): on a loaded host UBS could not start one of its helpers ("Operation not permitted"),
     # ended with a partial scan, and a clean commit was refused. Exit 1 (a finding) is never run again, and a second exit 2 refuses.
+    # WHY not after a module timeout (janitor#438): the same scan under the same limit only doubles the wait.
     output = ""
-    for attempt in (1, 2):
-        # start_new_session: UBS runs module children; on a timeout the whole group of THIS child is killed, nothing else.
-        proc = subprocess.Popen(
-            [ubs, "--files", ",".join(files), "--format=text"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True
-        )
-        try:
-            output, _ = proc.communicate(timeout=timeout_s)
-        except subprocess.TimeoutExpired:
-            _kill_tree(proc)
-            try:
-                # WHY bounded: a process that escaped the kill (its parent had already exited) may still hold the pipe open.
-                proc.communicate(timeout=KILL_WAIT_S)
-            except subprocess.TimeoutExpired:
-                sys.stderr.write("janitor shield pre-commit: a UBS child process survived the kill and may still be running.\n")
-            sys.stderr.write(
-                f"janitor shield pre-commit: commit REFUSED, UBS did not finish in {timeout_s}s on: {', '.join(files)}; a gate that cannot scan blocks.\n"
-                f"  then proceed: run the same `git commit` again, or set the limit: git config {UBS_TIMEOUT_KEY} <seconds> "
-                f"(now {timeout_s}, from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}).\n"
-            )
-            return 1
-        if proc.returncode != 2 or attempt == 2:
-            break
-        sys.stderr.write("janitor shield pre-commit: UBS did not complete its scan (exit 2); running it once more.\n")
+    code = 2  # UBS's "scan not complete" until a run says otherwise: a way out of the loop with no run must refuse
+    module_timed_out = False
+    try:
+        with _stop_on_signals(git_pid):
+            for attempt in (1, 2):
+                # WHY asked here and not left to the timer (janitor#438): a git killed during the secret scan is already gone, and UBS
+                # must not be started at all for its commit.
+                if git_pid is not None and _gone(git_pid):
+                    raise _Interrupted
+                # start_new_session: UBS runs module children; on a timeout the whole group of THIS child is killed, nothing else.
+                proc = subprocess.Popen(
+                    [ubs, "--files", ",".join(files), "--format=text"], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env, start_new_session=True
+                )
+                try:
+                    try:
+                        output, _ = proc.communicate(timeout=timeout_s)
+                    except subprocess.TimeoutExpired:
+                        _kill_tree(proc)
+                        try:
+                            # WHY bounded: a process that escaped the kill (its parent had already exited) may still hold the pipe open.
+                            proc.communicate(timeout=KILL_WAIT_S)
+                        except subprocess.TimeoutExpired:
+                            sys.stderr.write("janitor shield pre-commit: a UBS child process survived the kill and may still be running.\n")
+                        sys.stderr.write(
+                            f"janitor shield pre-commit: commit REFUSED, UBS did not finish in {timeout_s}s on: {_by_size(repo, files)}; a gate that cannot scan blocks.\n"
+                            f"  {UBS_NO_PER_FILE}\n"
+                            f"  then proceed: run the same `git commit` again, or set the limit: git config {UBS_TIMEOUT_KEY} <seconds> "
+                            f"(now {timeout_s}, from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}).\n"
+                            f"  {UBS_SKIP_HINT}\n"
+                        )
+                        return 1
+                except BaseException:
+                    # WHY every exit (janitor#438): UBS is in a session of its own, so it outlives whatever ends this script.
+                    _kill_tree_detached(proc)
+                    raise
+                code = proc.returncode
+                module_timed_out = code == 2 and any(mark in output for mark in UBS_MODULE_TIMEOUT_MARKS)
+                if code != 2 or module_timed_out or attempt == 2:
+                    break
+                sys.stderr.write("janitor shield pre-commit: UBS did not complete its scan (exit 2); running it once more.\n")
+    except _Interrupted:
+        sys.stderr.write("janitor shield pre-commit: commit REFUSED, the UBS scan was interrupted (a signal, or the git that started the hook is gone).\n")
+        return 1
     # exit 0 pass; 3 = nothing analysable (not a pass of any file, but nothing to refuse either); 1 critical; 2 error or partial run.
-    if proc.returncode == 1 and mode == "advisory":
+    if code == 1 and mode == "advisory":
         # WHY only exit 1 is softened: it is a finding the owner may judge. Exit 2 (error, refused scan, partial run), a timeout and a
         # missing ubs mean the scan did not happen, and an advisory gate that passes an unscanned commit is no gate.
         listed = ", ".join(files)
         sys.stderr.write(f"janitor shield pre-commit: UBS reported critical findings on: {listed} (advisory mode, {UBS_MODE_ENV}=advisory: the commit goes through)\n")
         sys.stderr.write(output)
         return 0
-    if proc.returncode in (0, 3):
+    if code in (0, 3):
         return 0
-    if proc.returncode == 1:
+    listed = ", ".join(files)
+    hint = ""
+    if code == 1:
         reason, remedy = "UBS reported critical findings", "fix the finding, or mark an intended one with `ubs:ignore` in a comment on that line"
+        # WHY these words (janitor#464): the list must not read as a way past a real finding.
+        hint = f"  {UBS_SKIP_FILE} is for generated or broken-on-purpose files only.\n"
     else:
         reason, remedy = "UBS could not complete its scan", "read the UBS error above and repair its cause; this is not a finding in your code"
-    sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, {reason} (exit {proc.returncode}) on: {', '.join(files)}\n")
+        if code == 2:
+            hint = f"  {UBS_SKIP_HINT}\n"
+        if module_timed_out:
+            listed = _by_size(repo, files)
+            remedy = (
+                f"a UBS module ran out of time, this is not a finding in your code: raise the limit with git config {UBS_TIMEOUT_KEY} <seconds> "
+                f"(now {timeout_s}; it also sets UBS_MODULE_TIMEOUT unless that is exported already)"
+            )
+            hint = f"  {UBS_NO_PER_FILE}\n{hint}"
+    sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, {reason} (exit {code}) on: {listed}\n")
     sys.stderr.write(output)
-    sys.stderr.write(f"  {remedy}, then run `git commit` again.\n")
+    sys.stderr.write(f"  {remedy}, then run `git commit` again.\n{hint}")
     return 1
 
 
 def cmd_scan_staged(plugin_root: Path) -> int:
     """Scan the staged content: the secret engine first, then UBS; 0 clean, nonzero blocked (a finding, or a scan that could not complete)."""
     repo = Path.cwd()
+    # WHY looked up first and not beside UBS (janitor#438): once git is killed the hook's shell is re-parented and no git is found any more.
+    # Looked up after the secret scan, a git killed during that scan was missed, and UBS ran unwatched for a commit that no longer existed.
+    git_pid = _git_ancestor()
     # WHY no inert test (no kill-switch, no DATA-dir check): owner order, the installed gate keeps working whatever the state of the
     # janitor. staged_secret_scan.main() goes inert with exit 0 on either, which is why this calls the engine's scan function instead.
     # WHY before looking at what is staged: a host without bun, or a plugin folder without the scanner, must learn it on the first commit, not on the first commit that has content.
@@ -587,7 +864,7 @@ def cmd_scan_staged(plugin_root: Path) -> int:
         items = _staged(repo)
         code = _secret_scan(repo) if items else 0
         if code == 0 and items:
-            code = _ubs_scan(repo, items)
+            code = _ubs_scan(repo, items, git_pid)
         refused = code != 0
         return code
     finally:
