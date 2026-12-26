@@ -5,7 +5,7 @@ column: todo
 pre-block-column: 
 blocked-by: []
 created: 2026-07-17T02:21:39+0200
-updated: 2026-12-26T19:43:24+0100
+updated: 2026-12-26T19:51:01+0100
 current-owner: claude-ai-maestro-janitor
 task-type: feature
 scope: project
@@ -199,3 +199,7 @@ would add a second settings-writing path, and that is the shape it must not grow
 ## Decision 2026-12-26 (board check)
 
 ai-maestro issue 75 concerns only agents that the ai-maestro server runs, and the server owns their settings. The part for ordinary sessions needs nothing from it, so the card is no longer blocked. No permission setting may be changed by it.
+
+## Why the open issue no longer holds this card
+
+ai-maestro issue 75 is still open. It asks for a sanctioned way to edit the settings of agents that the ai-maestro server runs. Ordinary sessions, the part left here, do not depend on it; the agents of the server stay out of scope until it closes.
