@@ -5,14 +5,14 @@ column: todo
 pre-block-column: 
 blocked-by: []
 created: 2026-07-17T02:21:39+0200
-updated: 2026-12-26T19:35:29+0100
+updated: 2026-12-26T19:43:24+0100
 current-owner: claude-ai-maestro-janitor
 task-type: feature
 scope: project
 release-via: publish
 relevant-rules: [7]
 implementation-commits: []
-unblock-when: [issue:Emasoft/ai-maestro#75 closed]
+unblock-when: []
 blocker-probe: [gh, issue, view, 75, --repo, Emasoft/ai-maestro, --json, state]
 blocker-holds-if: not-match:OPEN
 approved: true

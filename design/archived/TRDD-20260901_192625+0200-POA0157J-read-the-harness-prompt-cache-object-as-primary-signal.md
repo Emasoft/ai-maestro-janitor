@@ -1,10 +1,10 @@
 ---
 trdd-id: POA0157J
 title: Read the harness's own prompt_cache status object as the primary cache-state signal
-column: todo
+column: superseded
 pre-block-column: 
 created: 2026-09-01T19:26:25+0200
-updated: 2026-12-26T19:36:14+0100
+updated: 2026-12-26T19:43:19+0100
 current-owner: janitor-main-session
 task-type: feature
 scope: project
@@ -23,7 +23,8 @@ blocker-probe-canary: match:POA0157J
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-26T19:36:14+0100
-status: tasked
+status: archived
+superseded-by: [5AFVXQKS]
 ---
 
 # The harness now publishes warm/cold directly — prefer it over inference
@@ -96,3 +97,8 @@ AgentlensPro issue 19, which this card waited for, was closed on 2026-09-25. Whe
 ## Approval log
 
 - 2026-12-26T19:36:14+0100 — column → todo by main-agent@ai-maestro-janitor. AgentlensPro issue 19 is closed Cleared blocked-by (--clear-blocker override).
+- 2026-12-26T19:43:19+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the code it would improve was removed under TRDD-5AFVXQKS.
+
+## CORRECTION 2026-12-26 19:43 to the decision of the same day
+
+The card also waited for an owner decision on the AgentlensPro integration, which the release to todo overlooked. That question is moot: cache_certainly_expired and its module external_clear.py were deleted in a5bca9843 under the owner order of 2026-11-27 (TRDD-5AFVXQKS), so there is nothing left to improve with this signal.

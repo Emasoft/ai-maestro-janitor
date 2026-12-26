@@ -3,7 +3,7 @@ trdd-id: LFSWY0C6
 title: CLAUDE.md excess narrative is migrated out automatically by a scheduled chore
 column: todo
 created: 2026-08-04T18:18:52+0200
-updated: 2026-12-26T19:35:32+0100
+updated: 2026-12-26T19:43:21+0100
 implementation-commits: [d82dc15a, 20f226ba, 7b7b37ea, 64b82836, 65d70d7e, c88776c8]
 current-owner: ai-maestro-janitor
 task-type: feature
@@ -14,7 +14,7 @@ eht: []
 blocked-by: []
 status: tasked
 pre-block-column: 
-unblock-when: [decision:owner-ratifies-editorial-layer-split-into-new-trdd]
+unblock-when: []
 blocker-probe: [trddgrep, show, LFSWY0C6]
 blocker-holds-if: match:DECIDED
 blocker-probe-canary: match:LFSWY0C6
@@ -838,3 +838,7 @@ this card exists to remove. The scheduler detects and queues; only an already-pa
 ## Decision 2026-12-26 (board check)
 
 The recorded blocker names this card itself, so nothing holds it. What is left is the editorial half that PRRD G8.3 asks for: write the wiki page, then take the text out of CLAUDE.md. Issue 374 is being built on feat/issues-next-b and touches the same code: look there first.
+
+## CORRECTION 2026-12-26 19:43 to the decision of the same day
+
+The card also waited for a decision whether to split the editorial half into a card of its own, which the release to todo overlooked. Decided by the main agent under the owner standing order to decide itself: no split. The engine half is done and ticked, so this card is the editorial half from now on. The owner can reverse this.

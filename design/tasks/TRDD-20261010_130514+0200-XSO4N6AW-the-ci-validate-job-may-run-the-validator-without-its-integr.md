@@ -4,7 +4,7 @@ title: The CI Validate job may run the validator without its integrity check eve
 column: todo
 status: tasked
 created: 2026-10-10T13:05:14+0200
-updated: 2026-12-26T19:35:35+0100
+updated: 2026-12-26T19:43:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -15,7 +15,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-10T13:05:14+0200
-unblock-when: [issue:Emasoft/claude-plugins-validation#243, decision:owner accepts or refuses the silent integrity skip]
+unblock-when: []
 blocked-by: []
 review-after: 2026-11-18
 pre-block-column: 
@@ -41,3 +41,7 @@ PROPOSED, FOR THE OWNER (a supply-chain security call, which the drain mandate k
 ## Decision 2026-12-26 (board check)
 
 The validator issue 243 is closed. What is left: CI and publish.py still pin validator 5.23.1; the corrected package install came later (5.33.1 by my notes, to be checked before the pin moves).
+
+## CORRECTION 2026-12-26 19:43 to the decision of the same day
+
+The card also asked the owner to accept or refuse that the integrity check is skipped in silence, which the release to todo overlooked. The skip is NOT accepted by this. What is left is the stricter way that the card itself named for the day issue 243 closes: confirm that the corrected validator refuses when it cannot check itself, then pin CI and publish.py to it; if it does not refuse, add a CI step that fails. Accepting the skip stays with the owner.
