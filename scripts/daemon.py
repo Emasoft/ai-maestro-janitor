@@ -383,7 +383,8 @@ _BULK_CHILD_KILL_GRACE_SEC = 120
 # How long the session-liveness pass works through instances before the rest waits for the next beat (TRDD-6CF3L7IJ).
 _LIVENESS_LOOP_DEADLINE_S = 300
 # (pid, project_root) of the first instance a cut pass did not reach: the next pass starts there, so slow leading
-# instances cannot keep the ones behind them unserved on every beat (TRDD-6CF3L7IJ).
+# instances cannot keep the ones behind them unserved on every beat (TRDD-6CF3L7IJ). Held in memory only: the backup
+# path, peer-freeze-recovery, runs the pass in a process of its own each time and always starts at the first instance.
 _liveness_resume_at: Optional[tuple[int, Optional[str]]] = None
 
 # Wall-clock cap on a single workload subprocess. Generous: a slow bulk update

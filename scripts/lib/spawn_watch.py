@@ -728,13 +728,15 @@ def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[
     """Give an unnamed inline command over the limit its plugin's name, when exactly one plugin holds it.
 
     `cache` is kept between beats: `owners` holds the answer of each finished search (an owner by command digest,
-    "nobody" by digest and searched pieces), `tried` the time of each cut one. All searches of a beat share one time
-    budget. Commands never tried go first, then those tried longest ago, so a slow command cannot starve the others.
+    "nobody" by digest and searched pieces), `tried` the time of each cut one, `nobody` the time of each finished one
+    that named nobody. All searches of a beat share one time budget. Commands never searched go first, then those
+    searched longest ago, so neither a slow command nor one whose numbers change at every beat, and which is
+    therefore searched again every time, can starve the others.
     """
     cache = {} if cache is None else cache
     out = {k: t for k, t in tallies.items() if t.culprit.kind != "inline"}
     inline = [(k, t) for k, t in tallies.items() if t.culprit.kind == "inline"]
-    inline.sort(key=lambda item: cache.get("tried", {}).get(item[1].culprit.name, 0.0))
+    inline.sort(key=lambda item: max(cache.get(store, {}).get(item[1].culprit.name, 0.0) for store in ("tried", "nobody")))
     deadline = time.monotonic() + SEARCH_BUDGET_S
     roots: Optional[list[Path]] = None
     searched = False
@@ -746,7 +748,7 @@ def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[
                 listed = hashlib.sha256("\n".join(sorted(map(str, roots))).encode("utf-8", "replace")).hexdigest()
                 if cache.get("roots") != listed:  # a plugin came, went or changed version
                     cache.clear()
-                    cache.update(roots=listed, owners={}, tried={})
+                    cache.update(roots=listed, owners={}, tried={}, nobody={})
             digest, owners, tried = entry.culprit.name, cache["owners"], cache["tried"]
             hit = owners.get(digest)
             # WHY (TRDD-JA7BSWQK): the digest blanks quoted strings, paths and digits, so another command can share it.
@@ -762,6 +764,8 @@ def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[
                     tried.pop(digest, None)
                     answer = [owner.name, owner.label, owner.version, owner.kind, *map(_mark, owner.text)] if owner else None
                     _remember(owners, digest if owner else unowned, answer)
+                    if owner is None:
+                        _remember(cache.setdefault("nobody", {}), digest, time.time())
                 elif not searched or time.monotonic() < deadline:
                     # Cut with the whole budget, or by its own limit: it goes to the back. One that only got
                     # what another left keeps its place, so that it gets a whole budget next.

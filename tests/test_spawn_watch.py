@@ -234,6 +234,22 @@ def test_a_command_that_got_only_the_rest_of_the_budget_goes_first_next(monkeypa
     assert searches.texts == ["first", "second", "second", "first"]
 
 
+def test_a_command_that_changes_at_every_beat_does_not_starve_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its new numbers make a "nobody" answer useless, so it is searched at every beat, each time with the whole budget."""
+    searches = slow(monkeypatch)
+
+    def search(text: tuple[str, ...], _roots: object, **_kw: object) -> tuple[None, bool]:
+        searches.texts.append(text[0].split()[0])
+        searches.clock += 15.0
+        return None, True
+
+    monkeypatch.setattr(sw, "_search_inline_owner", search)
+    for beat in range(2):
+        texts = {"changing": f"changing report number {beat} of the nightly run", "second": "second"}
+        sw.name_inline({n: sw.Tally(sw.Culprit("inline", n, "x", text=(t,)), 200) for n, t in texts.items()}, 20.0, searches.cache)
+    assert searches.texts == ["changing", "second"]
+
+
 def test_a_finished_search_is_no_longer_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
     searches = slow(monkeypatch, first=15.0)
     searches.beat()
