@@ -7341,84 +7341,144 @@ fn move_mem_atom_refusals_and_dry_run_write_nothing() {
     assert!(help.contains("--base-sha256") && help.contains("EXAMPLES"), "{help}");
 }
 
-/// #436, the issue's reproducer, plus the verbs: a USER page and a PROJECT page that a symlink in
-/// the USER root publishes can be linked, split and merged; an unpublished one stays refused.
+/// #436 fixture: `shared` is a PROJECT page that a symlink in the USER root publishes, `inner` a
+/// PROJECT page nothing publishes, `reader` a USER page. A page holds the atoms `ID` and `IDX`.
 #[cfg(unix)]
-#[test]
-fn a_symlink_published_page_can_be_referenced_split_and_merged_from_user_scope() {
-    let d = TempDir::new("published-436");
-    let (user, project) = (d.join("user"), d.join("project"));
-    let page = |name: &str, atom: &str| {
-        format!(
-            "---\nname: {name}\ndescription: \"one / two / three / four\"\nocd: 2026-01-01\n\
-             lmd: 2026-01-01\npublish-globally: {}\n---\n\
-             ^{atom} [desc: \"a fact\", keywords: k, ocd: 2026-01-01, lmd: 2026-01-01]\na fact\n\n\
-             ^{atom}X [desc: \"a fact\", keywords: k, ocd: 2026-01-01, lmd: 2026-01-01]\nmore\n\n\
-             ## Notes and lessons learned\n",
-            name == "shared-page"
-        )
-    };
-    for dir in [&user, &project] {
-        std::fs::create_dir_all(dir).unwrap();
+struct PublishedPair {
+    _d: TempDir,
+    user: std::path::PathBuf,
+    project: std::path::PathBuf,
+    reader: String,
+    shared: String,
+    inner: String,
+}
+
+#[cfg(unix)]
+impl PublishedPair {
+    fn new(tag: &str) -> Self {
+        let d = TempDir::new(tag);
+        let (user, project) = (d.join("user"), d.join("project"));
+        let page = |name: &str, atom: &str| {
+            format!(
+                "---\nname: {name}\ndescription: \"one / two / three / four\"\nocd: 2026-01-01\n\
+                 lmd: 2026-01-01\npublish-globally: {}\n---\n\
+                 ^{atom} [desc: \"a fact\", keywords: k, ocd: 2026-01-01, lmd: 2026-01-01]\na fact\n\n\
+                 ^{atom}X [desc: \"a fact\", keywords: k, ocd: 2026-01-01, lmd: 2026-01-01]\nmore\n\n\
+                 ## Notes and lessons learned\n",
+                name == "shared-page"
+            )
+        };
+        for dir in [&user, &project] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(project.join("shared-page.md"), page("shared-page", "ATOM-SHRD-0436")).unwrap();
+        std::fs::write(project.join("inner.md"), page("inner", "ATOM-INNR-0436")).unwrap();
+        std::fs::write(user.join("reader.md"), page("reader", "ATOM-READ-0436")).unwrap();
+        std::os::unix::fs::symlink(project.join("shared-page.md"), user.join("shared-page.md")).unwrap();
+        let s = |p: std::path::PathBuf| p.to_str().expect("utf-8 path").to_string();
+        let (reader, shared, inner) =
+            (s(user.join("reader.md")), s(project.join("shared-page.md")), s(project.join("inner.md")));
+        PublishedPair { _d: d, user, project, reader, shared, inner }
     }
-    std::fs::write(project.join("shared-page.md"), page("shared-page", "ATOM-SHRD-0436")).unwrap();
-    std::fs::write(project.join("inner.md"), page("inner", "ATOM-INNR-0436")).unwrap();
-    std::fs::write(user.join("reader.md"), page("reader", "ATOM-READ-0436")).unwrap();
-    std::os::unix::fs::symlink(project.join("shared-page.md"), user.join("shared-page.md")).unwrap();
-    let mg = |args: &[&str]| {
+
+    fn mg(&self, args: &[&str]) -> (String, bool) {
         let out = memgrep_cmd(env!("CARGO_BIN_EXE_memgrep"))
             .args(args)
-            .env("WIKIMEM_USER_SCOPE_PATH", &user)
-            .env("MEMGREP_USER_MEM_ROOT", &user)
-            .env("WIKIMEM_PROJECT_SCOPE_PATH", &project)
+            .env("WIKIMEM_USER_SCOPE_PATH", &self.user)
+            .env("MEMGREP_USER_MEM_ROOT", &self.user)
+            .env("WIKIMEM_PROJECT_SCOPE_PATH", &self.project)
             .output()
             .expect("failed to run memgrep");
-        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
-        (text(&out.stdout) + &text(&out.stderr), out.status.success())
-    };
-    let s = |p: std::path::PathBuf| p.to_str().unwrap().to_string();
-    let (reader, shared, inner) =
-        (s(user.join("reader.md")), s(project.join("shared-page.md")), s(project.join("inner.md")));
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        (text, out.status.success())
+    }
 
-    for (from, to) in [(&reader, &inner), (&inner, &reader)] {
-        let (out, ok) = mg(&["reference-mem-topic", "--page", from, "--to", to]);
+    /// The pair guard must refuse `args` and leave `reader` and `shared` byte-identical.
+    fn assert_refused(&self, args: &[&str]) {
+        let read = || [&self.reader, &self.shared].map(|p| std::fs::read(p).unwrap());
+        let before = read();
+        let (out, ok) = self.mg(args);
+        assert!(
+            !ok && out.contains("link DOWN") && out.contains("PORTABILITY"),
+            "{args:?} must be refused by the pair guard: {out}"
+        );
+        assert!(read() == before, "a refused {args:?} must change neither page");
+    }
+}
+
+/// #436, the issue's reproducer, plus the verbs that only write links: a USER page and a published
+/// PROJECT page can be linked; an unpublished pair stays refused.
+#[cfg(unix)]
+#[test]
+fn a_symlink_published_page_can_be_referenced_from_user_scope() {
+    let p = PublishedPair::new("published-436");
+    let (reader, shared, inner) = (p.reader.as_str(), p.shared.as_str(), p.inner.as_str());
+
+    for (from, to) in [(reader, inner), (inner, reader)] {
+        let (out, ok) = p.mg(&["reference-mem-topic", "--page", from, "--to", to]);
         assert!(!ok && out.contains("PORTABILITY"), "an unpublished pair stays refused: {out}");
     }
-    let (out, ok) = mg(&["reference-mem-topic", "--page", &reader, "--to", &shared]);
+    let (out, ok) = p.mg(&["reference-mem-topic", "--page", reader, "--to", shared]);
     assert!(ok, "{out}");
     let (out, ok) =
-        mg(&["reference-mem-atom", "--page", &shared, "--atom", "ATOM-SHRD-0436", "--to", &reader]);
+        p.mg(&["reference-mem-atom", "--page", shared, "--atom", "ATOM-SHRD-0436", "--to", reader]);
     assert!(ok, "{out}");
-    let (out, ok) = mg(&[
-        "lint", s(user.clone()).as_str(), s(project.clone()).as_str(), "--no-fix", "--select",
-        "link-downward-cross-scope",
-    ]);
+    let (user, project) = (p.user.to_str().unwrap(), p.project.to_str().unwrap());
+    let (out, ok) =
+        p.mg(&["lint", user, project, "--no-fix", "--select", "link-downward-cross-scope"]);
     assert!(ok, "the reproducer of the issue: {out}");
+}
 
-    // Split: a part of the published page goes to a new USER page; the other way makes a new
-    // PROJECT page, which nothing publishes yet.
-    let split = |page: &str, atom: &str, into: &str, name: &str| {
-        mg(&[
-            "split-mem-topic", "--page", page, "--atoms", atom, "--into", into, "--name", name,
-            "--description", FIXTURE_PAGE_DESC,
-        ])
-    };
-    let (out, ok) = split(&shared, "ATOM-SHRD-0436X", &s(user.join("part.md")), "part");
-    assert!(ok, "{out}");
-    let (out, ok) = split(&reader, "ATOM-READ-0436X", &s(project.join("new.md")), "new");
-    assert!(!ok && out.contains("PORTABILITY"), "{out}");
+// The verbs that MOVE text never get the published-page exemption: the published page is tracked
+// and pushed, so private USER text must not enter it and it must not be tombstoned from USER.
 
-    // `migrate-mem-atom --leave-link` has its own copy of the pair check.
-    for (to, allowed) in [(&inner, false), (&shared, true)] {
-        let (out, ok) = mg(&[
-            "migrate-mem-atom", "ATOM-READ-0436X", "--from", &reader, "--to", to, "--leave-link",
+#[cfg(unix)]
+#[test]
+fn merge_into_a_symlink_published_page_is_refused() {
+    let p = PublishedPair::new("merge-into-436");
+    p.assert_refused(&["merge-mem-topic", "--from", &p.reader, "--into", &p.shared]);
+}
+
+#[cfg(unix)]
+#[test]
+fn merge_out_of_a_symlink_published_page_is_refused() {
+    let p = PublishedPair::new("merge-out-436");
+    p.assert_refused(&["merge-mem-topic", "--from", &p.shared, "--into", &p.reader]);
+}
+
+#[cfg(unix)]
+#[test]
+fn split_across_a_symlink_published_pair_is_refused() {
+    let p = PublishedPair::new("split-436");
+    // A new `--into` page cannot be published yet, so only this direction has a published side.
+    let (part, new) = (p.user.join("part.md"), p.project.join("new.md"));
+    for (page, atom, into) in [(&p.shared, "ATOM-SHRD-0436X", &part), (&p.reader, "ATOM-READ-0436X", &new)] {
+        p.assert_refused(&[
+            "split-mem-topic", "--page", page, "--atoms", atom, "--into", into.to_str().unwrap(),
+            "--name", "part", "--description", FIXTURE_PAGE_DESC,
         ]);
-        assert_eq!(ok, allowed, "{out}");
+        assert!(!into.exists(), "a refused split must not create {into:?}");
     }
+}
 
-    let (out, ok) = mg(&["merge-mem-topic", "--from", &reader, "--into", &shared]);
-    assert!(ok, "{out}");
-    assert!(std::fs::read_to_string(&shared).unwrap().contains("^ATOM-READ-0436 "));
+#[cfg(unix)]
+#[test]
+fn migrate_leave_link_into_a_symlink_published_page_is_refused() {
+    let p = PublishedPair::new("migrate-into-436");
+    for to in [&p.shared, &p.inner] {
+        p.assert_refused(&[
+            "migrate-mem-atom", "ATOM-READ-0436X", "--from", &p.reader, "--to", to, "--leave-link",
+        ]);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn migrate_leave_link_out_of_a_symlink_published_page_is_refused() {
+    let p = PublishedPair::new("migrate-out-436");
+    p.assert_refused(&[
+        "migrate-mem-atom", "ATOM-SHRD-0436X", "--from", &p.shared, "--to", &p.reader, "--leave-link",
+    ]);
 }
 
 /// #371: `[[link]]` in prose shows the syntax; every other missing target is still broken.

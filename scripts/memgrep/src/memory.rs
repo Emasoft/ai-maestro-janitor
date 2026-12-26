@@ -5190,28 +5190,13 @@ pub fn cmd_migrate_cli(args: &[String]) -> Result<()> {
         anyhow::bail!("--from and --to are the same page — nothing to migrate");
     }
 
-    // `--leave-link` refusal check FIRST, before any lock or read, so a refusal costs nothing —
-    // `link-downward-cross-scope` would flag the exact edge the moment it landed anyway. Fail-open
-    // when either side's scope is unrecognised (a test fixture, a relocated root): an unmapped
-    // path is not proof of a violation.
+    // `--leave-link` refusal check FIRST, before any lock or read, so a refusal costs nothing.
+    // The STRICT guard, in both orders: migrate MOVES text, so the published-page exemption of a
+    // plain link does not apply.
     if a.leave_link
-        && let (Some(from_s), Some(to_s)) = (
-            a.from.canonicalize().ok().and_then(|p| scope_layer(&p)),
-            a.to.canonicalize().ok().and_then(|p| scope_layer(&p)),
-        )
-        && to_s.rank < from_s.rank
-        && !published_to_user_exemption(from_s, to_s, &canonical_link_path(&a.to), &user_published_pages())
+        && let Err(e) = guard_downward_cross_scope(&a.from, &a.to)
     {
-        anyhow::bail!(
-            "--leave-link would link DOWN from {} page `{}` to {} page `{}` — {}. Migrate \
-             without --leave-link and record the pointer on the {} page some other way.",
-            from_s.name,
-            rel(&a.from),
-            to_s.name,
-            rel(&a.to),
-            downward_reason(to_s),
-            from_s.name
-        );
+        anyhow::bail!("--leave-link {e} Or migrate without --leave-link.");
     }
 
     // Lock BOTH scopes (a migration mutates two pages, possibly in different scopes) in a FIXED
@@ -7002,20 +6987,22 @@ pub(crate) fn downward_reason(to: ScopeLayer) -> &'static str {
     }
 }
 
-/// THE cross-scope pair guard (TRDD-7KAL6PNB / #330, shared by reference/split/merge;
-/// after TRDD-DAL802TI): THE LINK LAW is a WITHIN-LAYER law — across layers references go
-/// strictly UPWARD (LOCAL 0 < PROJECT 1 < USER 2), and a downward edge is what `lint` reports
-/// as `link-downward-cross-scope` ERROR (privacy for USER→LOCAL, portability for USER→PROJECT).
-/// Every verb that wires BOTH ends of a link pair in one edit (reference verbs, merge/split
-/// tombstone+survivor pairs) lands exactly one downward edge on ANY rank-mismatched pair,
-/// whichever invocation order the caller picks — so the pair is refused whole, before any lock
-/// or read. POLICY NOTE (TRDD-DAL802TI): refusing the pair retires whole-page cross-scope
-/// merge/split in both directions (including promote-up with a tombstone — the normal
-/// knowledge-flow direction). That is a deliberate capability narrowing, chosen for consistency
-/// with the reference verbs and to avoid direction-dependent tombstone text-shaping; bulk
-/// cross-scope moves still go through `migrate-mem-atom`, one atom at a time. NOT a gate
-/// constraint: the pre-write gate's link arm deliberately skips cross-scope edges, and a
-/// plain-words tombstone would be gate-clean — refusing is the stricter policy the verbs choose.
+/// THE STRICT cross-scope pair guard (TRDD-7KAL6PNB / #330; after TRDD-DAL802TI), for every verb
+/// that MOVES CONTENT between two pages (merge-mem-topic, split-mem-topic, `migrate-mem-atom
+/// --leave-link`): THE LINK LAW is a WITHIN-LAYER law — across layers references go strictly
+/// UPWARD (LOCAL 0 < PROJECT 1 < USER 2), and a downward edge is what `lint` reports as
+/// `link-downward-cross-scope` ERROR (privacy for USER→LOCAL, portability for USER→PROJECT).
+/// Every verb that wires BOTH ends of a link pair in one edit lands exactly one downward edge on
+/// ANY rank-mismatched pair, whichever invocation order the caller picks — so the pair is refused
+/// whole, before any lock or read. It has NO published-page exemption: the reference verbs, which
+/// write links only, come through `guard_link_only_cross_scope`. POLICY NOTE (TRDD-DAL802TI):
+/// refusing the pair retires whole-page cross-scope merge/split in both directions (including
+/// promote-up with a tombstone — the normal knowledge-flow direction). That is a deliberate
+/// capability narrowing, chosen for consistency with the reference verbs and to avoid
+/// direction-dependent tombstone text-shaping; bulk cross-scope moves still go through
+/// `migrate-mem-atom`, one atom at a time. NOT a gate constraint: the pre-write gate's link arm
+/// deliberately skips cross-scope edges, and a plain-words tombstone would be gate-clean —
+/// refusing is the stricter policy the verbs choose.
 /// Classifies each path CANONICALLY when it exists — byte-for-byte the closure the lint's
 /// link graph uses for edge endpoints (memory.rs `canon`, check-4 block), so a `..` segment
 /// or a symlink alias classifies like the edge lint will see — falling
@@ -7023,8 +7010,6 @@ pub(crate) fn downward_reason(to: ScopeLayer) -> &'static str {
 /// substrings still match on the raw string. (`scope_layer` matches override roots on canonical
 /// forms and hardcoded roots on the raw string — the raw spelling alone would MISS an aliased or
 /// relative path, which is exactly the fail-open hole this canonicalize-with-fallback closes.)
-/// One rank-mismatched pair is legal (issue 436): a USER page and a PROJECT page published to USER
-/// by symlink — the same `published_to_user_exemption` lint and the write gate apply.
 /// Known ceiling: a NOT-YET-EXISTING path reached through a symlink alias is unclassifiable
 /// (raw spelling has no substrings, canonicalize fails) — fails open. Fail-open on `None`
 /// generally: an unmapped path is not proof of a violation — a test fixture or relocated root
@@ -7039,15 +7024,6 @@ pub(crate) fn guard_downward_cross_scope(page: &Path, to: &Path) -> Result<()> {
     let (Some(from_s), Some(to_s)) = (classify(page), classify(to)) else {
         return Ok(());
     };
-    // Issue 436: the pair wires one downward edge, and that edge is legal when lint and the write
-    // gate say so. One shared predicate, asked in both orders.
-    let published = user_published_pages();
-    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
-    if published_to_user_exemption(from_s, to_s, &canon(to), &published)
-        || published_to_user_exemption(to_s, from_s, &canon(page), &published)
-    {
-        return Ok(());
-    }
     if to_s.rank < from_s.rank {
         anyhow::bail!(
             "would link DOWN from {} page `{}` to {} page `{}` — {}. Cross-scope references go strictly upward; record the pointer on the {} page some other way.",
@@ -7074,6 +7050,25 @@ pub(crate) fn guard_downward_cross_scope(page: &Path, to: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+/// The pair guard for verbs that write LINKS ONLY (`reference-mem-*`). One rank-mismatched pair is
+/// legal for them (issue 436): a USER page and a PROJECT page published to USER by symlink — the
+/// same `published_to_user_exemption` lint and the write gate apply, asked in both orders.
+/// WHY a second guard: a link moves no text, merge/split/migrate do. A published PROJECT page is
+/// tracked and pushed, so moving text would push private USER text, or tombstone a pushed page.
+pub(crate) fn guard_link_only_cross_scope(page: &Path, to: &Path) -> Result<()> {
+    let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let (page_c, to_c) = (canon(page), canon(to));
+    if let (Some(from_s), Some(to_s)) = (scope_layer(&page_c), scope_layer(&to_c)) {
+        let published = user_published_pages();
+        if published_to_user_exemption(from_s, to_s, &to_c, &published)
+            || published_to_user_exemption(to_s, from_s, &page_c, &published)
+        {
+            return Ok(());
+        }
+    }
+    guard_downward_cross_scope(page, to)
 }
 
 
@@ -15087,9 +15082,10 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
     }
 
 
-    /// Issue 436: the pair guard of reference, split and merge follows the lint: a USER page may be
-    /// paired with a symlink-published PROJECT page, in both orders. A page that nothing publishes,
-    /// and a LOCAL page behind a USER symlink, stay refused.
+    /// Issue 436: the link-only guard (reference verbs) follows the lint: a USER page may be paired
+    /// with a symlink-published PROJECT page, in both orders. The strict guard (merge, split,
+    /// `migrate --leave-link`) refuses that pair too. A page that nothing publishes, and a LOCAL
+    /// page behind a USER symlink, stay refused by both.
     #[cfg(unix)]
     #[test]
     fn pair_guard_allows_only_a_published_project_page_beside_a_user_page() {
@@ -15101,12 +15097,16 @@ The fact.[^1] It evolved.[^2] Compare.[^3]
         }
         std::os::unix::fs::symlink(&shared, user.join("shared.md")).unwrap();
         std::os::unix::fs::symlink(&secret, user.join("secret.md")).unwrap();
-        let both = |a: &Path, b: &Path| {
+        let pairs = [(&reader, &shared), (&reader, &plain), (&reader, &secret), (&shared, &secret)];
+        let link = pairs.map(|(a, b)| {
+            [guard_link_only_cross_scope(a, b).is_ok(), guard_link_only_cross_scope(b, a).is_ok()]
+        });
+        let moving = pairs.map(|(a, b)| {
             [guard_downward_cross_scope(a, b).is_ok(), guard_downward_cross_scope(b, a).is_ok()]
-        };
-        let got = [both(&reader, &shared), both(&reader, &plain), both(&reader, &secret), both(&shared, &secret)];
+        });
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(got, [[true, true], [false, false], [false, false], [false, false]]);
+        assert_eq!(link, [[true, true], [false, false], [false, false], [false, false]]);
+        assert_eq!(moving, [[false, false]; 4]);
     }
 
     /// Two distinct USER stores (`MEMGREP_USER_MEM_ROOT` and `WIKIMEM_USER_SCOPE_PATH` differ): a

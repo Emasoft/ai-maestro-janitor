@@ -174,7 +174,7 @@ pub fn cmd_reference_topic_cli(args: &[String]) -> Result<()> {
     if a.page == a.to {
         anyhow::bail!("--page and --to are the same page — nothing to link");
     }
-    crate::memory::guard_downward_cross_scope(&a.page, &a.to)?;
+    crate::memory::guard_link_only_cross_scope(&a.page, &a.to)?;
 
     // Deadlock-free two-scope lock, shared with migrate/merge/split — see `write_gate::acquire_two`.
     let (_g1, _g2) = write_gate::acquire_two(&a.page, &a.to)?;
@@ -290,7 +290,7 @@ pub fn cmd_reference_atom_cli(args: &[String]) -> Result<()> {
     if a.page == a.to {
         anyhow::bail!("--page and --to are the same page — nothing to link");
     }
-    crate::memory::guard_downward_cross_scope(&a.page, &a.to)?;
+    crate::memory::guard_link_only_cross_scope(&a.page, &a.to)?;
 
     // Deadlock-free two-scope lock, shared with migrate/merge/split — see `write_gate::acquire_two`.
     let (_g1, _g2) = write_gate::acquire_two(&a.page, &a.to)?;
