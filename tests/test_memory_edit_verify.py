@@ -766,20 +766,21 @@ def test_harvest_gate_does_not_recheck_a_watermarked_note(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize(
-    "note",
+    ("note", "gap"),
     [
-        "---\nname: s\n---\n- retry twice\n- port 80\n",
-        "---\nname: s\ndescription: \"port 80\"\n---\n",
-        "---\nname: s\n---\nsee [[ports]]\n",
-        "---\nname: s\n---\n## Notes and lessons learned\n\nport 80\n",
-        "---\nname: s\n---\n# Port 80\n",
-        "---\nname: s\n---\n#42 on port 80\n",
-        "---\nname: s\ndescription: >-\n  retry twice\n  port 80\n---\n",
-        "---\nname: s\n---\n1. port 80\n",
+        ("---\nname: s\n---\n- retry twice\n- port 80\n", "port 80"),
+        ("---\nname: s\ndescription: \"port 80\"\n---\n", "port 80"),
+        ("---\nname: s\n---\nsee [[ports]]\n", "see [[ports]]"),
+        ("---\nname: s\n---\n## Notes and lessons learned\n\nport 80\n", "port 80"),
+        ("---\nname: s\n---\n# Port 80\n", "port 80"),
+        ("---\nname: s\ndescription: \"retry twice\"\n---\n# Port 80\n", "port 80"),
+        ("---\nname: s\n---\n#42 on port 80\n", "#42 on port 80"),
+        ("---\nname: s\ndescription: >-\n  retry twice\n  port 80\n---\n", "port 80"),
+        ("---\nname: s\n---\n1. port 80\n", "port 80"),
     ],
-    ids=["short lines", "description only", "a link", "under the lessons heading", "heading only", "a number sign", "block description", "numbered"],
+    ids=["short lines", "description only", "a link", "under the lessons heading", "heading only", "title and description", "a number sign", "block description", "numbered"],
 )
-def test_harvest_gate_stamps_a_short_note_only_when_one_page_holds_it_all(tmp_path, monkeypatch, note):
+def test_harvest_gate_stamps_a_short_note_only_when_one_page_holds_it_all(tmp_path, monkeypatch, note, gap):
     """janitor#403: unchecked it would be stamped for nothing, never stamped it would call the agent for ever."""
     root, _ = _harvest_root(tmp_path, monkeypatch)
     (root / "short.md").write_text(note, encoding="utf-8")
@@ -787,7 +788,7 @@ def test_harvest_gate_stamps_a_short_note_only_when_one_page_holds_it_all(tmp_pa
 
     stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
     assert "short.md" not in stamped
-    assert "short.md: its short text is not all on one page" in missing
+    assert f"short.md: its short text must stand on one page, still missing there: {gap}" in missing
 
     (root / "two-topic.md").write_text(_note(name="two-topic", body="We retry twice (#42 on port 80), see `[[ports]]`."), encoding="utf-8")
     assert v.harvest_verify_and_stamp("LOCAL", root)[0] == ["short.md"]
