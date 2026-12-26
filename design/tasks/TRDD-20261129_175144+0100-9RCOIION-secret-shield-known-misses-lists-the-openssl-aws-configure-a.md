@@ -4,7 +4,7 @@ title: Secret shield KNOWN-MISSES lists the openssl, aws configure and unlabeled
 column: todo
 status: tasked
 created: 2026-11-29T17:51:44+0100
-updated: 2026-11-29T17:51:44+0100
+updated: 2026-12-26T21:56:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -26,3 +26,4 @@ Source: janitor#383 (core issue: Emasoft/secrets-shield-core#7). Seven probed sh
 ## Approval log
 
 - 2026-11-29T17:51:44+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-26, main-agent@ai-maestro-janitor: the catalog of TRDD-Q6LPJTPO now lists the seven shapes and the names, with the decisions of the issue (section Backlog). The entries in KNOWN-MISSES.md and their tests are in v3.13.4 (a80359d0a). Left: three entries and their test titles still name this card and must name TRDD-Q6LPJTPO; that is a code change and waits until the branch for the release after 3.13.6 has been tested. Then this card can close.

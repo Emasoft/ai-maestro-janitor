@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-24T01:18:09+0100
+updated: 2026-12-26T21:56:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -142,6 +142,7 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 ## Open obligation: library issue 7 consumer question
 
 2026-12-19: the library session asked whether any of its eight tool-context shapes (URL query token, netrc password, config set of a secret name, sshpass -p, docker login -p, curl -u/--user, openssl -k/-K/-pass, glued mysql -p) must stay visible for janitor consumers, and which output change would break the janitor. Not checked. It plans one design card and no code until the owner approves. Also open: the per-label J1 to J7 answers for issue 16; the fixtures are probably in the 410 stash, whose read the guard refused twice (both without a stated reason; narrower read forms not yet tried). Nothing here is owner approval.
+2026-12-26: when a library release that hides shapes of its issue 7 is adopted, the changelog names those shapes (asked for in janitor#383), and TRDD-BP80UFAD is checked against it.
 
 ## Release candidates of v0.5.0
 
