@@ -532,6 +532,7 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
     # WHY a second run after exit 2 (janitor#447): on a loaded host UBS could not start one of its helpers ("Operation not permitted"),
     # ended with a partial scan, and a clean commit was refused. Exit 1 (a finding) is never run again, and a second exit 2 refuses.
     output = ""
+    returncode = 2  # "scan not completed" until a run says otherwise, so a path that sets nothing refuses
     for attempt in (1, 2):
         # start_new_session: UBS runs module children; on a timeout the whole group of THIS child is killed, nothing else.
         proc = subprocess.Popen(
@@ -552,24 +553,25 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]]) -> int:
                 f"(now {timeout_s}, from {UBS_TIMEOUT_MIN_S} to {UBS_TIMEOUT_MAX_S}).\n"
             )
             return 1
-        if proc.returncode != 2 or attempt == 2:
+        returncode = proc.returncode
+        if returncode != 2 or attempt == 2:
             break
         sys.stderr.write("janitor shield pre-commit: UBS did not complete its scan (exit 2); running it once more.\n")
     # exit 0 pass; 3 = nothing analysable (not a pass of any file, but nothing to refuse either); 1 critical; 2 error or partial run.
-    if proc.returncode == 1 and mode == "advisory":
+    if returncode == 1 and mode == "advisory":
         # WHY only exit 1 is softened: it is a finding the owner may judge. Exit 2 (error, refused scan, partial run), a timeout and a
         # missing ubs mean the scan did not happen, and an advisory gate that passes an unscanned commit is no gate.
         listed = ", ".join(files)
         sys.stderr.write(f"janitor shield pre-commit: UBS reported critical findings on: {listed} (advisory mode, {UBS_MODE_ENV}=advisory: the commit goes through)\n")
         sys.stderr.write(output)
         return 0
-    if proc.returncode in (0, 3):
+    if returncode in (0, 3):
         return 0
-    if proc.returncode == 1:
+    if returncode == 1:
         reason, remedy = "UBS reported critical findings", "fix the finding, or mark an intended one with `ubs:ignore` in a comment on that line"
     else:
         reason, remedy = "UBS could not complete its scan", "read the UBS error above and repair its cause; this is not a finding in your code"
-    sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, {reason} (exit {proc.returncode}) on: {', '.join(files)}\n")
+    sys.stderr.write(f"janitor shield pre-commit: commit REFUSED, {reason} (exit {returncode}) on: {', '.join(files)}\n")
     sys.stderr.write(output)
     sys.stderr.write(f"  {remedy}, then run `git commit` again.\n")
     return 1
