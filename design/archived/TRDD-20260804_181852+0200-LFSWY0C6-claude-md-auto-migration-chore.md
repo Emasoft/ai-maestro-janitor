@@ -1,9 +1,9 @@
 ---
 trdd-id: LFSWY0C6
 title: CLAUDE.md excess narrative is migrated out automatically by a scheduled chore
-column: todo
+column: superseded
 created: 2026-08-04T18:18:52+0200
-updated: 2026-12-26T19:43:21+0100
+updated: 2026-12-26T20:00:54+0100
 implementation-commits: [d82dc15a, 20f226ba, 7b7b37ea, 64b82836, 65d70d7e, c88776c8]
 current-owner: ai-maestro-janitor
 task-type: feature
@@ -12,7 +12,7 @@ parent-trdd: H12K9JYX
 npt: []
 eht: []
 blocked-by: []
-status: tasked
+status: archived
 pre-block-column: 
 unblock-when: []
 blocker-probe: [trddgrep, show, LFSWY0C6]
@@ -21,6 +21,7 @@ blocker-probe-canary: match:LFSWY0C6
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-26T19:35:32+0100
+superseded-by: [4A4IJ5RM]
 ---
 
 # CLAUDE.md excess narrative is migrated out automatically by a scheduled chore
@@ -834,6 +835,7 @@ this card exists to remove. The scheduler detects and queues; only an already-pa
 2026-10-08 — open-box audit: engine boxes ticked/superseded above with evidence; boxes 641/745/750 + narrative half of 743 are the deliberately-unbuilt editorial layer — real undone work, not obsolete. Card's own one-atomic-task rule points to splitting it into a new TRDD. LEFT OPEN for the code-owner decision; not archived with dishonest boxes. Box 749 failing at HEAD, cleared by the next drain.
 - 2026-10-08T18:57:15+0200 — column → blocked by main-agent@ai-maestro-janitor. open-box audit 2026-10-08: engine proven and ticked; editorial layer (641/745/750 + narrative 743) is real undone work needing a code-owner split decision; box 749 failing at HEAD pending next drain
 - 2026-12-26T19:35:32+0100 — column → todo by main-agent@ai-maestro-janitor. the blocker named the card itself Cleared blocked-by (--clear-blocker override).
+- 2026-12-26T20:00:54+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the engine half is done; the open half is TRDD-4A4IJ5RM.
 
 ## Decision 2026-12-26 (board check)
 
@@ -842,3 +844,7 @@ The recorded blocker names this card itself, so nothing holds it. What is left i
 ## CORRECTION 2026-12-26 19:43 to the decision of the same day
 
 The card also waited for a decision whether to split the editorial half into a card of its own, which the release to todo overlooked. Decided by the main agent under the owner standing order to decide itself: no split. The engine half is done and ticked, so this card is the editorial half from now on. The owner can reverse this.
+
+## Second correction 2026-12-26, after reading the whole card
+
+The decision against a split is withdrawn: it was made on a part of the card. What is left goes to TRDD-4A4IJ5RM, as the open-box audit of 2026-10-08 advised. The boxes still open here belong to that card.
