@@ -1,10 +1,10 @@
 ---
 trdd-id: SPD2I3RV
 title: memgrep help states the page description phrase minimum
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:45+0100
-updated: 2026-11-29T17:51:45+0100
+updated: 2026-12-26T21:31:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: docs
@@ -26,3 +26,5 @@ Source: janitor#388. The --description doc of memgrep new-mem-topic (scripts/mem
 ## Approval log
 
 - 2026-11-29T17:51:45+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-26, main-agent@ai-maestro-janitor: both --description flags state the minimum since v3.13.4. The help footer line is written on feat/issues-next-b (the release after 3.13.6); not compiled yet.
+- 2026-12-26T21:31:04+0100 — column → testing by main-agent@ai-maestro-janitor. written, waits for the build

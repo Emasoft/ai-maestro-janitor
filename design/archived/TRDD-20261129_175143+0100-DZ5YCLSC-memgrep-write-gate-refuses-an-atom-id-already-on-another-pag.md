@@ -1,10 +1,10 @@
 ---
 trdd-id: DZ5YCLSC
 title: memgrep write gate refuses an atom id already on another page of the scope
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-29T17:51:43+0100
-updated: 2026-11-29T17:51:43+0100
+updated: 2026-12-26T21:31:00+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,11 @@ Source: janitor#380. Defect: scripts/memgrep/src/pre_write.rs refuse_cross_page_
 ## Approval log
 
 - 2026-11-29T17:51:43+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-26T21:31:00+0100 — COMPLETE by main-agent@ai-maestro-janitor. released in v3.13.4; the note on XI10BA5D was the last step.
+
+## Acceptance
+
+- [x] The gate looks at the other pages of the scope and names the id and the page: refuse_reused_corpus_ids in pre_write.rs, commit 9eac2966d, in v3.13.4
+- [x] A duplicate that already exists stays editable: only newly made ids are checked
+- [x] Unit test: gate_refuses_an_id_that_already_lives_on_another_page
+- [x] The boundary note on TRDD-XI10BA5D is updated (2026-12-26)
