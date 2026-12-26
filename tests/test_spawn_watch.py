@@ -183,7 +183,8 @@ def test_a_remembered_answer_is_not_searched_again(monkeypatch: pytest.MonkeyPat
     assert searches.beat() == first == {"plugin:p@m": (200, "2"), "inline:nobody": (200, "")}
     assert searches.texts == ["found", "nobody"]
     proof = [len("found"), hashlib.sha256(b"found").hexdigest()]
-    assert searches.cache["owners"] == {"found": ["p@m", "plugin p", "2", "plugin", proof], "nobody": None}
+    nobody = f"nobody {hashlib.sha256(b'').hexdigest()}"  # too short a command to hold a searched piece
+    assert searches.cache["owners"] == {"found": ["p@m", "plugin p", "2", "plugin", proof], nobody: None}
 
 
 def test_a_remembered_owner_is_not_lent_to_another_command_with_the_same_identity(
@@ -207,6 +208,10 @@ def test_a_remembered_owner_is_not_lent_to_another_command_with_the_same_identit
     assert [len(answer) for answer in cache["owners"].values()] == [5], "the proving piece is remembered with the owner"
     assert "collect-the" not in json.dumps(cache), "the state file holds the proving piece as a hash only"
     assert beat(second) == [sw._inline(["sh", "-c", second], second).key]
+    assert beat(first) == ["plugin:one@mkt.test"], "a nobody answer for another command never replaces the owner"
+    cache.clear()
+    assert beat(second) == [sw._inline(["sh", "-c", second], second).key]
+    assert beat(first) == ["plugin:one@mkt.test"], "a nobody answer counts only for its own command"
 
 
 def test_all_commands_of_one_beat_share_one_budget(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -250,7 +255,8 @@ def test_the_memory_keeps_at_most_200_owners(monkeypatch: pytest.MonkeyPatch) ->
     searches = Searches(monkeypatch, *(f"c{i}" for i in range(201)))
     searches.beat()
     assert len(searches.cache["owners"]) == 200
-    assert "c0" not in searches.cache["owners"] and "c200" in searches.cache["owners"]
+    kept = {key.split()[0] for key in searches.cache["owners"]}  # a "nobody" key also names the searched pieces
+    assert "c0" not in kept and "c200" in kept
 
 
 def test_the_memory_keeps_at_most_200_waiting_searches(monkeypatch: pytest.MonkeyPatch) -> None:
