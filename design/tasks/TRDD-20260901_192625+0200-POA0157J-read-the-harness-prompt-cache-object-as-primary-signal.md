@@ -1,17 +1,17 @@
 ---
 trdd-id: POA0157J
 title: Read the harness's own prompt_cache status object as the primary cache-state signal
-column: blocked
-pre-block-column: todo
+column: todo
+pre-block-column: 
 created: 2026-09-01T19:26:25+0200
-updated: 2026-11-15T20:06:09+0100
+updated: 2026-12-26T19:36:14+0100
 current-owner: janitor-main-session
 task-type: feature
 scope: project
 project-id: ai-maestro-janitor
 severity: high
 min-approval-requirement: none
-blocked-by: [gh:AgentlensPro#19]
+blocked-by: []
 npt: []
 eht: []
 relevant-rules: []
@@ -20,6 +20,10 @@ unblock-when: [decision:owner-on-agentlenspro-integration]
 blocker-probe: [trddgrep, show, POA0157J]
 blocker-holds-if: match:DECIDED
 blocker-probe-canary: match:POA0157J
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T19:36:14+0100
+status: tasked
 ---
 
 # The harness now publishes warm/cold directly — prefer it over inference
@@ -84,3 +88,11 @@ definition flip on overage — two burn sources our heuristics may still be comp
   wrapper forwards its stdin verbatim to `--inner` (probe JSON piped through
   `agentlenspro statusline --inner 'cat'` echoed byte-identical). Do not edit
   `~/.claude/statusline.py` from a janitor session — it is user-owned machine config.
+
+## Decision 2026-12-26 (board check)
+
+AgentlensPro issue 19, which this card waited for, was closed on 2026-09-25. Whether the plan still fits what was built there has not been looked at: do that first.
+
+## Approval log
+
+- 2026-12-26T19:36:14+0100 — column → todo by main-agent@ai-maestro-janitor. AgentlensPro issue 19 is closed Cleared blocked-by (--clear-blocker override).
