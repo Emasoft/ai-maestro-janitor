@@ -243,9 +243,11 @@ export function capError(launch: Launch, cap: Mode): string | null {
 
 // WHY (TRDD-GASOJLQG): under a dontAsk parent neither the launch nor the agent file may register a type
 // looser than the parent. default and plan stay: with dontAsk enforced they let nothing more through.
-export function dropLooserMode(fields: SpecValues): void {
+export function dropLooserMode(fields: SpecValues): boolean {
   const mode = fields.permissionMode as Mode | undefined
-  if (mode !== undefined && RANK[mode] > RANK.default) delete fields.permissionMode
+  if (mode === undefined || RANK[mode] <= RANK.default) return false
+  delete fields.permissionMode
+  return true
 }
 
 // WHY (TRDD-GASOJLQG): the spelling a cwd must have before it is resolved. Relative paths and .. are

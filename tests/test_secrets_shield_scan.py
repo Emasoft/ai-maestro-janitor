@@ -187,9 +187,23 @@ def test_an_empty_root_is_refused_and_the_current_folder_is_not_rewritten(box: B
     """An unset shell variable gives "": it used to mean the current folder, which --redact rewrites."""
     note = box.put(box.root / "note.txt", _line())
     before = note.read_bytes()
-    for args in (["--redact", "--min-age-minutes", "0", ""], ["--out", "", str(box.root)]):
+    # The case without --redact keeps this test on the empty-string check itself: --redact now also refuses "" as a relative root.
+    for args in (["--redact", "--min-age-minutes", "0", ""], ["--out", "", str(box.root)], ["--out", str(box.base / "empty.jsonl"), ""]):
         done = subprocess.run([tr.resolve_bun(), str(SCAN), *args], cwd=box.root, capture_output=True, text=True, timeout=TIMEOUT_S, env=box.env(), check=False)
         assert done.returncode == 2, done.stderr
+    assert note.read_bytes() == before
+
+
+def test_redact_refuses_a_missing_or_relative_root_and_rewrites_nothing(box: Box) -> None:
+    """With --redact a missing or relative root is a usage error (TRDD-51IDZ4DB): under `bun --cwd` it would name the plugin folder."""
+    note = box.put(box.root / "note.txt", _line())
+    before = note.read_bytes()
+    # The vault folder is the test own, so a lost refusal never writes the real vault.
+    env = box.env({"SECRETS_SHIELD_VAULT_DIR": str(box.base / "vault")})
+    for root in ([], ["."]):
+        cmd = [tr.resolve_bun(), str(SCAN), "--redact", "--min-age-minutes", "0", *root]
+        done = subprocess.run(cmd, cwd=box.root, capture_output=True, text=True, timeout=TIMEOUT_S, env=env, check=False)
+        assert done.returncode == 2 and "absolute path" in done.stderr, done.stderr
     assert note.read_bytes() == before
 
 
@@ -586,6 +600,7 @@ def test_a_token_inside_marker_shaped_text_is_not_found_known_limit(box: Box) ->
     box.repo(box.root, "shaped.txt")
     result = box.scan()
     assert result.code == 0 and result.findings == []
+
 
 def test_workers_do_not_run_a_bunfig_preload_of_the_folder_the_scan_starts_in(box: Box) -> None:
     """A bare `bun scan.ts` typed in a folder with a preload bunfig runs it in the driver (not closable from inside scan.ts) but in no worker (TRDD-51IDZ4DB)."""

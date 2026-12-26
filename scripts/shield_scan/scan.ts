@@ -1,5 +1,5 @@
 // secrets-shield scan, increment 1a (TRDD-BAQB9SYO; redact mode, increment 3 step 3a-2): scans a project folder for secrets with the shield core and writes one JSON line per finding; with --redact it also replaces each secret in the files with a marker and keeps the value in the vault (vault.ts).
-// Run: bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/scan.ts" [options] <absolute root>   (never without --cwd, TRDD-51IDZ4DB: bun runs the bunfig.toml preload of its working folder; with --cwd a relative path resolves against the plugin folder, so the root and --out are absolute, and with no root the plugin folder is scanned)
+// Run: bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/scan.ts" [options] <absolute root>   (never without --cwd, TRDD-51IDZ4DB: bun runs the bunfig.toml preload of its working folder; with --cwd a relative path resolves against the plugin folder, so the root and --out are absolute, and with no root the plugin folder is scanned; with --redact a missing or relative root is a usage error, exit 2, and nothing is changed)
 // Options: --all (gitignored and hidden files too, plus each repo .git/config) · --passes secrets,cards (default; email and home are opt-in; with --redact the home pass rewrites paths to ~ and is not restorable) · --jobs N · --out PATH · --max-file-mb N (64) · --max-large-mb N (1024, at least --max-file-mb; with --redact only) · --file-timeout-base S (30) · --file-timeout-per-mb S (5) · --redact · --min-age-minutes N (10; with --redact a file modified within N minutes is not written).
 // Records (never a matched value or any text of a scanned file): {"type":"finding","path","kind","line"|null,"count"} · {"type":"skip","path","reason"} · with --redact {"type":"residual","path","kind","count"} (what the passes still find between the markers of a file that was written) · {"type":"summary",...} last.
 // Exit: 0 complete with no findings (with --redact: complete and every finding redacted, no residual) · 1 complete with findings (with --redact: findings_not_redacted or residual above 0) · 3 incomplete (a timeout, read-error, crash, git-error or unreadable-dir skip) · 2 usage or fatal error (with --redact also a vault failure).
@@ -12,7 +12,7 @@ import { spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { cpus, homedir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import { isPass, PASS_ORDER, type Pass } from '../../hooks/secret-shield/pipeline.ts'
@@ -122,6 +122,8 @@ function parseArgs(argv: string[]): Options {
   }
   // WHY the large limit is checked here: a limit below the ordinary one would make the large lane smaller than the ordinary lane. It matters only with --redact, the only run that has a large lane.
   if (opts.redact && opts.maxLargeMb < opts.maxFileMb) return fatal('--max-large-mb must be at least --max-file-mb')
+  // WHY: under `bun --cwd` (TRDD-51IDZ4DB) a missing or relative root names the plugin folder, whose files --redact would rewrite.
+  if (opts.redact && (rootArg === null || !isAbsolute(rootArg))) return fatal('--redact needs the root as an absolute path')
   try {
     opts.root = realpathSync(resolve(rootArg ?? process.cwd()))
     if (!statSync(opts.root).isDirectory()) return fatal('the root is not a directory')

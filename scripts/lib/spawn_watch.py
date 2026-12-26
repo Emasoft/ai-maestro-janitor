@@ -727,9 +727,9 @@ def _remember(store: dict[str, Any], digest: str, value: Any) -> None:
 def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[str, Any]] = None) -> dict[str, Tally]:
     """Give an unnamed inline command over the limit its plugin's name, when exactly one plugin holds it.
 
-    `cache` is kept between beats: `owners` holds the answer of each finished search by command digest, `tried`
-    the time of each cut one. All searches of a beat share one time budget. Commands never tried go first, then
-    those tried longest ago, so a slow command cannot starve the others.
+    `cache` is kept between beats: `owners` holds the answer of each finished search (an owner by command digest,
+    "nobody" by digest and searched pieces), `tried` the time of each cut one. All searches of a beat share one time
+    budget. Commands never tried go first, then those tried longest ago, so a slow command cannot starve the others.
     """
     cache = {} if cache is None else cache
     out = {k: t for k, t in tallies.items() if t.culprit.kind != "inline"}
@@ -750,15 +750,18 @@ def name_inline(tallies: dict[str, Tally], seconds: float, cache: Optional[dict[
             digest, owners, tried = entry.culprit.name, cache["owners"], cache["tried"]
             hit = owners.get(digest)
             # WHY (TRDD-JA7BSWQK): the digest blanks quoted strings, paths and digits, so another command can share it.
-            # A remembered owner counts only when the piece of source that proved it is in THIS command too.
-            if digest in owners and (hit is None or (len(hit) > 4 and _holds(entry.culprit.text, hit[4]))):
-                owner = Culprit(hit[3], hit[0], hit[1], version=hit[2]) if hit else None
-            elif time.monotonic() < deadline:
+            # A remembered owner counts only when the piece of source that proved it is in THIS command too. A
+            # "nobody" counts only for the same searched pieces, and has its own key so it never replaces an owner.
+            pieces = hashlib.sha256(b"\n".join(_needles(entry.culprit.text))).hexdigest()
+            unowned = f"{digest} {pieces}"
+            if hit and len(hit) > 4 and _holds(entry.culprit.text, hit[4]):
+                owner = Culprit(hit[3], hit[0], hit[1], version=hit[2])
+            elif unowned not in owners and time.monotonic() < deadline:
                 owner, finished = _search_inline_owner(entry.culprit.text, roots, deadline=deadline)
                 if finished:
                     tried.pop(digest, None)
                     answer = [owner.name, owner.label, owner.version, owner.kind, *map(_mark, owner.text)] if owner else None
-                    _remember(owners, digest, answer)
+                    _remember(owners, digest if owner else unowned, answer)
                 elif not searched or time.monotonic() < deadline:
                     # Cut with the whole budget, or by its own limit: it goes to the back. One that only got
                     # what another left keeps its place, so that it gets a whole budget next.

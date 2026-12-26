@@ -63,7 +63,7 @@ function engine(on: any): World {
   on('fs.exists', ($: any, e: any) => ({ value: w.files.has(e.path) || w.dirs.has(e.path) }))
   on('fs.list', ($: any, e: any) => ({ value: w.dirs.get(e.path) ?? [] }))
   on('fs.read', ($: any, e: any) => ({ value: w.files.get(e.path) }))
-  on('fs.stat', ($: any, e: any) => ({ value: { kind: 'dir', size: 0, mtimeMs: 0, isLink: w.links.has(e.path), realPath: w.links.get(e.path) ?? e.path } }))
+  on('fs.stat', ($: any, e: any) => ({ value: { kind: w.files.has(e.path) ? 'file' : 'dir', size: 0, mtimeMs: 0, isLink: w.links.has(e.path), realPath: w.links.get(e.path) ?? e.path } }))
   on('agent.register', ($: any, e: any) => {
     w.specs.push(e)
     return { value: { agent: 'ai-maestro-janitor:' + e.name } }
@@ -325,6 +325,24 @@ describe('janitor-agent engine', () => {
     expect(w.spawns[0].cwd).toBe('/work/sub')
   })
 
+  test('a cwd that names a file is refused', ON, async ($, on) => {
+    const w = engine(on)
+    w.files.set('/work/notes.txt', '')
+    await start($)
+    const out: any = await launch($, { prompt: 'p', description: 'd', cwd: '/work/notes.txt' })
+    expect(out.isError).toBe(true)
+    expect(out.result).toContain('cwd must be')
+    expect(w.calls).toEqual([])
+  })
+
+  test('a symlinked cwd inside the session root reaches agent.spawn resolved', ON, async ($, on) => {
+    const w = engine(on)
+    w.links.set('/work/alias', '/work/sub')
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd', cwd: '/work/alias' })
+    expect(w.spawns[0].cwd).toBe('/work/sub')
+  })
+
   test('the bypassPermissions cap lets a cwd outside the session root through', BYPASS_CAP, async ($, on) => {
     const w = engine(on)
     await start($)
@@ -342,6 +360,47 @@ describe('janitor-agent engine', () => {
     expect(JSON.parse(out.result).permissionMode).toBe('dontAsk')
     await launchFor($, w, { prompt: 'q', description: 'e', subagent_type: 'worker', frontmatter: { tools: ['Read'] } })
     expect(w.specs[1].permissionMode).toBeUndefined()
+  })
+
+  test('under a dontAsk policy a looser agent file gets a type without its mode, whatever the launch sets', DONTASK, async ($, on) => {
+    const w = engine(on)
+    const file = '/home/User/.claude/agents/worker.md'
+    w.dirs.set('/home/User/.claude/agents', [{ name: 'worker.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
+    w.files.set(file, WORKER_MD)
+    await start($)
+    const cases = [{}, { model: 'sonnet' }, { permissionMode: 'acceptEdits' }]
+    for (const [i, frontmatter] of cases.entries()) {
+      await launchFor($, w, { prompt: 'p' + i, description: 'd', subagent_type: 'worker', frontmatter })
+      expect(w.specs[i].permissionMode).toBeUndefined()
+      expect(w.specs[i].prompt).toBe('You are a worker. Do the task.\n')
+      expect(w.calls[i].input.subagent_type).toBe('ai-maestro-janitor:' + w.specs[i].name)
+    }
+    // No body means no type can be built from it, so the launch is refused rather than run natively.
+    w.files.set(file, '---\nname: worker\npermissionMode: auto\n---\n')
+    const out: any = await launch($, { prompt: 'p', description: 'd', subagent_type: 'worker' })
+    expect(out.isError).toBe(true)
+    expect(w.calls.length).toBe(cases.length)
+  })
+
+  test('under a dontAsk policy an agent file with no looser mode runs as its native type', DONTASK, async ($, on) => {
+    const w = engine(on)
+    w.dirs.set('/home/User/.claude/agents', [{ name: 'worker.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
+    w.files.set('/home/User/.claude/agents/worker.md', WORKER_MD.replace('permissionMode: auto', 'permissionMode: plan'))
+    await start($)
+    const out: any = await launchFor($, w, { prompt: 'p', description: 'd', subagent_type: 'worker' })
+    expect(w.specs).toEqual([])
+    expect(w.calls[0].input.subagent_type).toBe('worker')
+    expect(JSON.parse(out.result).base).toBe('the native worker type')
+  })
+
+  test('under a dontAsk policy a file that overrides general-purpose is clamped when subagent_type is omitted', DONTASK, async ($, on) => {
+    const w = engine(on)
+    w.dirs.set('/home/User/.claude/agents', [{ name: 'general-purpose.md', kind: 'file', size: 1, mtimeMs: 1, isLink: false }])
+    w.files.set('/home/User/.claude/agents/general-purpose.md', WORKER_MD.replace('name: worker', 'name: general-purpose'))
+    await start($)
+    await launchFor($, w, { prompt: 'p', description: 'd' })
+    expect(w.specs.length).toBe(1)
+    expect(w.specs[0].permissionMode).toBeUndefined()
   })
 
   test('under a dontAsk policy a launch asking for default still has its asks refused', DONTASK, async ($, on) => {

@@ -50,6 +50,7 @@ def test_exit_codes_section_names_every_exit_code() -> None:
     named = set(re.findall(r"^- (\d):", body, flags=re.MULTILINE))
     assert named == {"0", "1", "2", "3"}, f"exit codes named in the skill: {sorted(named)}"
 
+
 def test_every_documented_shield_command_pins_the_folder_of_bun() -> None:
     """Every documented scan, restore and vault command starts with `bun --cwd` (TRDD-51IDZ4DB): without it bun runs the bunfig.toml preload of the folder it is typed in."""
     files = [_SKILL, *sorted((_SKILL.parent / "references").glob("*.md")), *(_SCAN.parent / name for name in ("scan.ts", "restore.ts", "vault.ts"))]
