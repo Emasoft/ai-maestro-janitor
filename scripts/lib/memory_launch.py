@@ -12,6 +12,7 @@ settings it reads are machine-wide: `memory_txn.editor_enabled()` (the kill swit
 from __future__ import annotations
 
 import json
+import math
 import re
 import shlex
 import sys
@@ -67,6 +68,10 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     # Only these names: the chore reaches a prompt, and the record is a file in the project.
     for chore in memory_settings.INTERVENTIONS:
+        # A rate of 0 switches the chore off (#442). The detector then writes no new record, but one written before
+        # the user switched it off stays pending and would still cost a whole background session.
+        if memory_settings.interval_s_for(chore) == math.inf:
+            continue
         path = claim.peek_one(state_dir, chore, now)
         if path is None:
             continue

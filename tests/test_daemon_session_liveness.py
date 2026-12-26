@@ -839,6 +839,11 @@ def test_awaiting_dismiss_record_is_human_only_and_does_not_claim_a_verified_dis
     (row,) = [e for e in entries if e["code"] == "FLEET-AWAITING-DISMISS"]
     assert row["actor"] == "human"
     assert "observed unverified" in row["msg"] and "ESC-dismissed" not in row["msg"]
+    # janitor#404: the figure is how long keyboard and mouse were idle, not how long the prompt waited, and the
+    # ledger cuts msg at 120 characters, so the remedy at the end must still be there.
+    assert "keyboard and mouse idle 5000s" in row["msg"] and row["msg"].endswith("review what was asked")
+    assert "unattended" not in row["msg"]
+    assert "ESC-SENT stale prompt" in _log(tmp_path)
 
 
 # --- TRDD-WKTD5JTC: the retry-wedge ESC rung, exercised through the REAL daemon path ---

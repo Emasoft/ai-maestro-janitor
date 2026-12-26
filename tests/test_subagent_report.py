@@ -64,7 +64,7 @@ def _run(project: Path) -> str:
 
 class TestSubagentReportScratch(unittest.TestCase):
     def test_gitignored_scratch_summarized_not_per_file(self):
-        """docs_dev/ (gitignored) recent reports → ONE summary, zero per-file nags (#32)."""
+        """docs_dev/ (gitignored) recent reports → ONE summary in the LOG, nothing printed (#32, janitor#370)."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_repo(root)
@@ -75,14 +75,15 @@ class TestSubagentReportScratch(unittest.TestCase):
 
             out = _run(root)
 
-            # No per-file line names any of the scratch files.
-            for i in range(3):
-                self.assertNotIn(f"report-{i}.md", out)
-            # Exactly one summary line, naming the gitignored-scratch bucket.
-            summary_lines = [ln for ln in out.splitlines() if "[subagent-report]" in ln]
+            # The summary asks for no action, so nothing is printed: a printed line becomes a ledger
+            # advisory, and two of those open a repair ticket for it (janitor#370).
+            self.assertEqual(out, "")
+            log = (root / ".janitor" / "logs" / "subagent-report.log").read_text()
+            summary_lines = [ln for ln in log.splitlines() if "gitignored scratch" in ln]
             self.assertEqual(len(summary_lines), 1, f"expected one summary, got: {summary_lines}")
-            self.assertIn("gitignored scratch", summary_lines[0])
             self.assertIn("3 recent report file(s)", summary_lines[0])
+            for i in range(3):
+                self.assertNotIn(f"report-{i}.md", log)
 
     def test_tracked_report_dir_still_per_file_nagged(self):
         """tests/scenarios/reports/ (tracked, committable) keeps its per-file nag."""
@@ -116,12 +117,14 @@ class TestSubagentReportScratch(unittest.TestCase):
             self.assertNotIn("done.md", out)
 
     def test_no_scratch_no_summary(self):
-        """No gitignored-scratch reports → no summary line at all."""
+        """No gitignored-scratch reports → no summary at all, printed or logged."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             _init_repo(root)
             out = _run(root)
+            log = root / ".janitor" / "logs" / "subagent-report.log"
             self.assertNotIn("gitignored scratch", out)
+            self.assertNotIn("gitignored scratch", log.read_text() if log.is_file() else "")
 
     def test_hostile_file_name_cannot_forge_the_intake_nudge_prefix(self):
         """TRDD-V57FEWSK: a tracked report whose NAME holds a newline plus the exempt prefix must not

@@ -331,3 +331,63 @@ def test_janitor_detectors_missing_from_the_measured_table_map_to_janitor() -> N
     """orphaned-resume-flag and trashcan-purge are janitor machinery: they must map to JANITOR, not the PROJECT default."""
     for src in ("orphaned-resume-flag", "trashcan-purge"):
         assert mod._group_of(src) == mod.JANITOR
+
+
+# --- codes that file nothing (janitor#422, #423, #424) -------------------------------------------------
+
+
+@pytest.mark.parametrize("src", ["memory-librarian", "wikimem-syntax"])
+def test_advisory_rows_file_no_ticket_but_a_failing_detector_still_does(project: Path, src: str) -> None:
+    """The advisory summary files nothing; DETECTOR-FAIL of the same detector must still be carded, so the skip
+    is keyed on the ledger code, not on the src. The code is seeded uncut: the ledger itself cuts it to 24."""
+    _seed(f"ADVISORY-{src.upper()}", src, n=2, span=3600)
+    _seed("DETECTOR-FAIL", src, sev="HIGH")
+    _run(project)
+    assert [t.dedupe_key for t in tickets.load_all()] == [f"LEDGER:DETECTOR-FAIL:{src}"]
+
+
+def test_a_ticket_opened_before_its_code_was_exempted_is_parked(project: Path) -> None:
+    """The open one is parked even with no ledger row left; one an agent is working is not taken from it."""
+    ids: dict[str, str] = {}
+    for code, src in (("ADVISORY-MEMORY-LIBRARIA", "memory-librarian"), ("ADVISORY-GITHUB-ISSUES-W", "github-issues-watch"), ("ADVISORY-WIKIMEM-SYNTAX", "wikimem-syntax")):
+        t, why = tickets.open_ticket(kind="ledger-finding-harness", title=code, dedupe_key=f"LEDGER:{code}:{src}")
+        assert t is not None, why
+        ids[code] = t.id
+    working = tickets.load(ids["ADVISORY-WIKIMEM-SYNTAX"])
+    assert working is not None
+    working.status = tickets.IN_PROGRESS
+    tickets.save(working)
+    _run(project)
+    status = {code: getattr(tickets.load(tid), "status", "") for code, tid in ids.items()}
+    assert status == {"ADVISORY-MEMORY-LIBRARIA": tickets.PARKED, "ADVISORY-GITHUB-ISSUES-W": tickets.PARKED, "ADVISORY-WIKIMEM-SYNTAX": tickets.IN_PROGRESS}
+
+
+def test_issue_watch_rows_write_no_proposal_but_a_failing_watch_still_does(project: Path) -> None:
+    """janitor#423: project issues are the main agent work, so no card sends a repair agent at them. A repeated reply row
+    keeps its card: quiet mode drops every line of that watch, so nothing else would tell anybody about the reply."""
+    for src in ("github-issues-watch", "gh-reply-watch"):
+        _seed(f"ADVISORY-{src.upper()}", src)
+    _seed("DETECTOR-FAIL", "github-issues-watch", sev="HIGH")
+    _run(project)
+    cards = [p.read_text(encoding="utf-8") for p in _proposals(project)]
+    assert len(cards) == 2
+    assert [sum(code in card for card in cards) for code in ("DETECTOR-FAIL", "ADVISORY-GH-REPLY-WATCH", "ADVISORY-GITHUB-ISSUES-W")] == [1, 1, 0]
+
+
+def test_open_issue_watch_proposals_are_retracted(project: Path) -> None:
+    """Two cards under the issue watch key (retract takes one per call) both end refused; the reply watch keeps its card."""
+    keys = ["LEDGER:ADVISORY-GITHUB-ISSUES-W:github-issues-watch", "LEDGER:ADVISORY-GH-REPLY-WATCH:gh-reply-watch"]
+    for key in keys:
+        assert ticket_proposal.propose(kind="ledger-finding-project", title=key, detail="x", evidence=[key], severity="low", dedupe_key=key, scope="local")
+    (first,) = [p for p in _proposals(project) if keys[0] in p.read_text(encoding="utf-8")]
+    first.with_name(first.name.replace(".md", "-twin.md")).write_text(first.read_text(encoding="utf-8"), encoding="utf-8")
+    _run(project)
+    assert [c.column for key in keys for c in ticket_proposal.cards_for_key(key)] == ["refused", "refused", "proposal"]
+
+
+def test_a_harness_format_memory_page_stays_a_repair_candidate() -> None:
+    """janitor#422 guard: with the advisory row exempt, the memory repair chore is what still picks up such a page."""
+    import memory_content_precheck
+
+    page = "---\nname: n\ndescription: \"d\"\nmetadata:\n  node_type: memory\n  type: project\n---\nbody\n"
+    assert memory_content_precheck.repair_defect(page) == "missing-key:ocd"

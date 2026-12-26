@@ -282,6 +282,20 @@ why = "Size is the corpus's compounding debt: an over-2x atom is several facts f
 fix_text = "Run /janitor-memory-atomize: decompose the oversized atom into 2 atoms (one fact each), preserving the superseded body per the never-delete rule."
 
 [[issue]]
+code = "MEMCORP-003"
+name = "the-memory-librarian-reports-findings"
+family = "MEMCORP"
+severity = "MEDIUM"
+fix = "none"
+gate_floor = false
+emitter = "janitor:memory-librarian"
+kind = "memory-corpus"
+summary = "the memory librarian reports findings in {scope}: {detail}"
+what = "The memory librarian found broken or one-sided links, orphan pages, index mismatches, page-shape defects, or pages that may duplicate or contradict each other. It reports them and never edits a page."
+why = "A link that does not resolve, or a page nothing links to, cannot be reached by navigating the wiki, and two pages on one subject drift apart."
+fix_text = "Read the librarian proposal in the LOCAL memory root and repair each named page through the memgrep write verbs. The ticket closes when a librarian pass finds none."
+
+[[issue]]
 code = "WFSEC-001"
 name = "a-workflow-lets-attacker-controlled-input-reach-an-executable-position-in"
 family = "WFSEC"

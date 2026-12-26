@@ -51,6 +51,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -58,9 +59,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 
 import dedupe  # noqa: E402
+import issue_catalog  # noqa: E402
 import memory_scopes  # noqa: E402
 import memory_split_lineage  # noqa: E402
 import state  # noqa: E402
+import tickets  # noqa: E402
 
 # The librarian's own output file — written into the memory dir but it is NOT a
 # memory note. Never scanned, never clustered, never mutated-as-a-note. (The
@@ -68,6 +71,13 @@ import state  # noqa: E402
 # detector-output family, and the PRIVATE user-mem store — lives in the shared
 # SSOT `memory_scopes.is_note_file`, which every scan/parse site calls directly.)
 PROPOSAL_NAME = "memory-reorg-proposed.md"
+
+# The record-only ticket of the link and page-shape findings (janitor#424). Its row is generated from the design
+# specs, so it is filed only once the catalog holds the code.
+CORPUS_TICKET_CODE = "MEMCORP-003"
+# The memgrep calls of the current pass that failed. WHY: a failed `links` call reads as "no findings", and a
+# ticket must not be closed on that.
+_memgrep_failures: list[str] = []
 
 # Bounds so a huge corpus can never blow up the heartbeat. We cap the number of
 # notes parsed, the clusters reported, and the conflict pairs reported.
@@ -520,8 +530,10 @@ def _run_memgrep(binary: str, args: list[str], memdir: Path) -> str | None:
             timeout=30 * state.timeout_scale(),
         )
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        _memgrep_failures.append(args[0])
         return None
     if proc.returncode != 0:
+        _memgrep_failures.append(args[0])
         state.log_line("memory-librarian", f"memgrep {' '.join(args)} exited {proc.returncode}")
         return None
     return proc.stdout
@@ -672,7 +684,9 @@ def _parse_links_directed(stdout: str, memdir: Path) -> set[tuple[str, str]]:
             continue
         a = _rel_token(m.group("from"), memdir)
         b = _rel_token(m.group("to"), memdir)
-        if a == b or not _owned_note(a, memdir) or not memory_scopes.is_note_file(b):
+        # WHY both ends by ownership (janitor#424): the links OUT of a page another scope owns are dropped, so a link
+        # INTO it kept here would never find its back-link and would read as one-sided even when reciprocated.
+        if a == b or not _owned_note(a, memdir) or not _owned_note(b, memdir):
             continue
         pairs.add((a, b))
     return pairs
@@ -1762,6 +1776,49 @@ def _render_scope_section(report: ScopeReport) -> list[str]:
     return lines
 
 
+def _sync_corpus_tickets(per_scope: list[ScopeReport]) -> None:
+    """One record-only MEMCORP ticket per scope that has findings; close it when none are left.
+
+    WHY (janitor#424, PRRD G34.1): the advisory line of this detector files no repair ticket, so this is the
+    record that keeps the findings tracked. The kind is `memory-corpus`, which no agent is dispatched for."""
+    if CORPUS_TICKET_CODE not in issue_catalog.ISSUE_CATALOG:
+        return
+    live: set[str] = set()
+    for r in per_scope:
+        counts = (
+            ("broken link", r.broken), ("orphan page", r.orphans), ("index mismatch", r.index_sync),
+            ("one-sided link", r.one_sided), ("page-shape", r.shape),
+            ("possible duplicate group", r.clusters), ("possible conflict", r.conflicts),
+        )
+        detail = ", ".join(f"{len(found)} {label}" for label, found in counts if found)
+        if not detail:
+            continue
+        key = f"{CORPUS_TICKET_CODE}:{r.scope}"
+        live.add(tickets.normalize_dedupe_key(key))
+        raised = issue_catalog.raise_issue(
+            CORPUS_TICKET_CODE,
+            where=r.scope,
+            dedupe_key=key,
+            origin="memory-librarian",
+            scope=r.scope,
+            detail=detail,
+            found=f"{detail}; see {PROPOSAL_NAME} in the LOCAL memory root",
+        )
+        if not raised.ok:
+            state.log_line("memory-librarian", f"corpus ticket for {r.scope} not filed: {raised.why}")
+    if _memgrep_failures:
+        return  # a missing finding may be a failed call, not a repaired page
+    for t in tickets.load_all():
+        if (
+            t.kind == "memory-corpus"
+            and t.origin == "memory-librarian"
+            and t.dedupe_key.startswith(f"{CORPUS_TICKET_CODE}:")
+            and t.status == tickets.OPEN
+            and t.dedupe_key not in live
+        ):
+            tickets.save(tickets.mark_invalid(t, now=int(time.time()), why="finding no longer reproduces in a librarian pass"))
+
+
 def _render_link_section(report: ScopeReport) -> list[str]:
     """Render the rank-4 link/orphan/MEMORY.md-sync findings for one scope.
 
@@ -1903,6 +1960,7 @@ def _run() -> int:
     # inside one root, and the per-scope answer was being reported as a
     # corpus-wide claim (issue #115).
     corpus = _index_corpus(scopes)
+    _memgrep_failures.clear()
     for scope, memdir in scopes:
         report = _analyze_scope(binary, memdir, scope, corpus)
         report.scope = scope
@@ -1915,6 +1973,12 @@ def _run() -> int:
                 len(report.broken) + len(report.orphans)
                 + len(report.index_sync) + len(report.one_sided)
             )
+
+    # Before both early returns: an unchanged finding set must keep its ticket, and an empty one must close it.
+    try:
+        _sync_corpus_tickets(per_scope)
+    except Exception as exc:  # noqa: BLE001 -- the ticket store must never cost the reader the proposal below
+        state.log_line("memory-librarian", f"corpus ticket sync failed: {exc}")
 
     if not per_scope:
         # Nothing to surface in any scope → silent no-op.

@@ -1017,6 +1017,11 @@ def _quiet_filter(detector: str, text: str) -> str:
             # WHY: the intake count nudge must outlive quiet mode (see _INTAKE_NUDGE_PREFIX, TRDD-V57FEWSK).
             detector == _INTAKE_NUDGE_DETECTOR and stripped.startswith(_INTAKE_NUDGE_PREFIX)
         ) or (
+            # WHY (janitor#423): the numbers-only issue line is all that tells the main agent about tracker activity,
+            # since ledger-to-card files nothing for the watch. The prefix is duplicated from `_NUDGE_PREFIX` in
+            # detectors/github-issues-watch.py; its ASCII brackets cannot come from a title, which is defanged.
+            _is_issues_nudge(detector, stripped)
+        ) or (
             may_claim_urgent
             and _URGENT_LINE_RE.search(stripped)
             and not _NEGATED_SEVERITY_RE.search(stripped)
@@ -1121,6 +1126,11 @@ def _drift_dedupe_key(line: str) -> str:
 _DRIFT_SEEN_FILE_NAME = "drift-lines-seen.txt"
 
 
+def _is_issues_nudge(detector: str, stripped: str) -> bool:
+    """The numbers-only line of github-issues-watch, the one line of it that quiet mode and the daily dedupe must keep."""
+    return detector == "github-issues-watch" and stripped.startswith("[github-issues-nudge] ")
+
+
 def _dedupe_drift_line(name: str, line: str) -> str | None:
     """Return `line` the first time its normalized form is seen TODAY, else None (suppressed).
 
@@ -1144,6 +1154,10 @@ def _dedupe_drift_line(name: str, line: str) -> str | None:
     if _RESERVED_MARKER_RE.fullmatch(stripped):
         return line
     if name in _SELF_DEDUPING_DETECTORS or name in _REPEAT_EVERY_FIRE_DETECTORS:
+        return line
+    if _is_issues_nudge(name, stripped):
+        # WHY (janitor#423): the watch prints it once per change, so a second comment on the same issue on the same day
+        # gives the same text for a NEW event. Dropped here, nobody would hear of it again.
         return line
     seen_file = state.state_dir() / _DRIFT_SEEN_FILE_NAME
     key = f"{name}:{_local_day()}:{_drift_dedupe_key(stripped)}"
@@ -2316,6 +2330,64 @@ def _plugin_cache_is_settled(now: float | None = None) -> bool:
     return True
 
 
+# How long a reload may wait for running agents before the user is told (#461).
+_RELOAD_DEFER_NOTICE_AFTER_S = 3600
+
+
+def _agents_a_reload_could_stop(now: int) -> int:
+    """How many background agents `/reload-plugins` could stop right now (#461). Fail-open 0: like the cache
+    guard above, a check that cannot see must not silently stop reloads.
+
+    NOT `_worker_is_stalled`: its 25-minute tool-call ceiling calls a 30-minute test run dead. A just-spawned agent
+    counts too, because it has no transcript to prove anything with yet. Reads `pending()`, not `load_pending()`:
+    that one leaves out a working agent whose nudge budget is spent."""
+    try:
+        import pending_agents  # noqa: PLC0415 - lazy: fail-open when lib is absent
+
+        return sum(
+            1
+            for e in pending_agents.pending(now)
+            if not pending_agents.agent_is_finished(e)
+            and (now - e["ts"] < pending_agents.ACTIVE_WINDOW_S or pending_agents.agent_may_be_running(e, now))
+        )
+    except Exception as exc:  # noqa: BLE001 - a manifest bug must never break the heartbeat
+        state.log_line("dispatch", f"[reload-guard] running-agent check failed, falling open: {exc}")
+        return 0
+
+
+def _note_reload_deferred(gen: int, running: int, now: int) -> None:
+    """Log a reload held for running agents and, after an hour, say so once a day. WHY the line: a session that
+    always has agents would otherwise never load an update (a fixed guard hook included) without anyone knowing."""
+    since_path = state.state_dir() / "reload-deferred-since.ts"
+    since = state.read_int_state(since_path, 0)
+    if since <= 0:
+        since = now
+        state.atomic_write(since_path, str(now))
+    state.log_line(
+        "dispatch",
+        f"[reload-guard] generation {gen}: {running} background agent(s) running — [janitor-reload] deferred",
+    )
+    if now - since < _RELOAD_DEFER_NOTICE_AFTER_S:
+        return
+    today = datetime.now().astimezone().strftime("%Y%m%d")
+    line = dedupe.emit_once(
+        state.state_dir() / "reload-deferred-seen.txt",
+        f"reload-deferred@{today}",
+        "[reload-deferred] A plugin update is not loaded yet: the reload has waited over an hour for running "
+        "background agents, which it could stop. It is asked for when they finish.",
+    )
+    if line is not None:
+        print(line)
+
+
+def _forget_reload_deferral() -> None:
+    """The next deferral starts its own hour, not the one of an earlier, finished wait."""
+    try:
+        (state.state_dir() / "reload-deferred-since.ts").unlink(missing_ok=True)
+    except OSError as exc:  # a stale stamp only brings the notice early; it must not stop the reload
+        state.log_line("dispatch", f"[reload-guard] could not clear the deferral stamp: {exc}")
+
+
 def _phase_plugin_reload() -> None:
     """Emit a bare `[janitor-reload]` marker once-per-session when the daemon's
     reload GENERATION advances past what THIS project's heartbeat has acked.
@@ -2353,6 +2425,7 @@ def _phase_plugin_reload() -> None:
     # session (it would never emit, so never write the stamp, so never reload).
     acked = state.read_int_state(acked_path, 0)
     if acked >= gen:
+        _forget_reload_deferral()
         try:
             import plugin_versions  # noqa: PLC0415 -- lazy, as below
 
@@ -2381,6 +2454,7 @@ def _phase_plugin_reload() -> None:
                 snapshot, Path.home() / ".claude" / "settings.json"
             )
             if not changed:
+                _forget_reload_deferral()
                 state.atomic_write(acked_path, str(gen))
                 state.log_line(
                     "dispatch",
@@ -2403,6 +2477,15 @@ def _phase_plugin_reload() -> None:
             "(janitor#271: reloading now returns fewer plugins than before)",
         )
         return
+
+    # #461: a reload can end running agents and their work. Return BEFORE the ack and the snapshot are written,
+    # so a later fire asks again once they are done.
+    now = int(time.time())
+    running = _agents_a_reload_could_stop(now)
+    if running:
+        _note_reload_deferred(gen, running, now)
+        return
+    _forget_reload_deferral()
 
     state.atomic_write(acked_path, str(gen))
     # Re-snapshot to the CURRENT versions now, not just the ack. Without this, the emitted

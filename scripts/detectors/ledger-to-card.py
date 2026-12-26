@@ -99,6 +99,14 @@ REPEAT_WINDOW_SECS = 7 * 86400
 # now also sets actor="human"; the code entry covers rows already in the ledger without an actor.
 _HUMAN_ONLY_CODES = frozenset({"FLEET-DECLINE-STALL", "FLEET-AWAITING-DISMISS", "ITERM-AUTOMATION-TCC", "REPO-OUTSIDE-PUBLISH", "REPO-RELEASE-GAP"})
 
+# WHY (janitor#423): an open issue or a new comment on the project tracker is the main agent work, so no card or
+# ticket may send a repair agent at it; github-issues-watch prints its own numbers-only line instead. Code to src,
+# because the retraction below needs both to rebuild a card key. Codes as the ledger stores them (cut to 24).
+# Keyed on the code, not the src, so a DETECTOR-FAIL row of the watch is still carded.
+# WHY gh-reply-watch is NOT here: the quiet filter drops all it prints, so its card is the only thing that tells
+# anybody about a reply. Add it only together with a line of its own that quiet mode keeps.
+_MAIN_AGENT_CODES = {"ADVISORY-GITHUB-ISSUES-W": "github-issues-watch"}
+
 # WHY (janitor#415): each row of these codes is about one dropped dispatch: an expired claim, or an orphaned record,
 # deduped by its id (the legacy one-record slot is re-armed only once a later record is healthy). Two such rows far apart
 # are two separate items, not one lasting condition, so the two-fires-an-hour-apart rule does not apply to them: only
@@ -188,6 +196,8 @@ def _candidates() -> list[Candidate]:
             continue
         if code in tickets.UNFIXABLE_LEDGER_CODES:
             continue  # no agent can fix it, so a ticket would only cost a launch; it stays in the ledger (TRDD-JM1U649N)
+        if code in _MAIN_AGENT_CODES:
+            continue  # the main agent work, not a repair agent (janitor#423)
         if _written_by_raise_issue(e, known_uids):
             continue
         groups.setdefault((code, src), []).append(e)
@@ -273,11 +283,39 @@ def _raise(c: Candidate, now: int) -> issue_catalog.Raised:
     )
 
 
+def _retire_exempt_cards(now: int) -> None:
+    """Close what was filed for a code before it stopped filing anything.
+
+    WHY a pass of its own: `_candidates` drops these rows first, so nothing in its loop would ever see the card
+    that is already open, and it would stay on the queue (or be approved by the daemon) for good."""
+    exempt = tickets.UNFIXABLE_LEDGER_CODES | frozenset(_MAIN_AGENT_CODES)
+    prefixes = tuple(f"LEDGER:{code}:" for code in exempt)
+    for t in tickets.load_all():
+        # OPEN only: closing a ticket an agent is working would pull it from under that agent. If that attempt
+        # fails the ticket reopens and a later fire parks it.
+        if t.status == tickets.OPEN and t.dedupe_key.startswith(prefixes):
+            t.status, t.updated_at = tickets.PARKED, now
+            t.resolution = "parked: this ledger code files no ticket any more"
+            tickets.save(t)
+    for code, src in _MAIN_AGENT_CODES.items():
+        # retract takes one card per call. The reason is passed because without one the card would say the
+        # finding is gone, which is not known here.
+        # Stops on a repeated id: retract returns the id even when a malformed card left it nothing to rewrite, and
+        # that card would then be found again for ever.
+        done: set[str] = set()
+        while (uid := ticket_proposal.retract(f"LEDGER:{code}:{src}", now=now, reason="project issues are the main agent work, no repair agent takes them (janitor#423)")) and uid not in done:
+            done.add(uid)
+
+
 def main() -> int:
     if not tickets.config("TICKETS_ENABLED"):
         return 0
     state.init_state()
     now = int(time.time())
+    try:
+        _retire_exempt_cards(now)
+    except OSError as exc:  # a card or ticket that cannot be rewritten must not stop the carding below
+        state.log_line(NAME, f"could not retire exempt cards: {exc}")
     cands = _candidates()
     if not cands:
         return 0

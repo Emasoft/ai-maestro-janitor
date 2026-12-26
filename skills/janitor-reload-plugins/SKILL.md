@@ -22,6 +22,12 @@ old cached version.
 
 Reloading plugins does NOT discard the conversation — it swaps plugin code in place.
 
+**It may stop background agents that are running** (#461). One report: a workflow
+agent ended seconds after a reload and lost its test run (read from the times, not
+reproduced). One observation the other way: an ordinary background agent survived a
+reload. Until that is settled, treat a running agent as at risk. The heartbeat holds
+`[janitor-reload]` back while it sees agents running.
+
 **But something else IS lost: agents from plugins the reload did not rescan.**
 MEASURED 2026-08-29 (TRDD-HREGVXYP): a reload fired for ONE updated plugin reported
 `1 plugin · 1 skill · 43 agents` and the harness then dropped **36 agent types across
@@ -52,6 +58,9 @@ session's registry is thin.
 - You changed plugin source on disk this session and need it live.
 - The user asks you to reload plugins.
 
+Not while background agents of your own are still running: wait for them to finish.
+If the user asks anyway, tell them the reload may stop those agents and let them decide.
+
 ## Instructions
 
 1. **Call the tool `mcp__ai-maestro-janitor__run`** with `command` set to
@@ -71,12 +80,13 @@ session's registry is thin.
 2. **Only when that tool is not in your tool list, run the backing script** (fires
    the detached /reload-plugins at this pane after a short delay). The default is
    SOFT (TRDD-0GPQROC1): the command is typed without ESC, so it enqueues and runs
-   after the current turn ends — no in-flight work is interrupted. Add `--hard` only
-   when the reload must happen NOW at the cost of the in-flight turn:
+   after the current turn ends — the turn is not cut short. That protects the turn
+   only, not background agents (see Overview). Add `--hard` only when the reload
+   must happen NOW at the cost of the in-flight turn:
 
    ```bash
    # SOFT (default): enqueue /reload-plugins --force (no ESC — runs after the
-   # current turn ends, so no in-flight work is cut short)
+   # current turn ends; background agents still running then may be stopped)
    uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/reload_trigger.py"
 
    # HARD (opt-in): ESC → /reload-plugins --force (interrupts the current turn;

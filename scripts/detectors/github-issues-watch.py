@@ -43,6 +43,11 @@ import state  # noqa: E402
 
 _SEEN = "issues-watch-seen.json"
 _LIMIT = 50
+# WHY (janitor#423): ledger-to-card files no card for watch rows, so this line is what reaches the main agent on a
+# quiet heartbeat. Numbers only: titles are written by strangers. `dispatch._quiet_filter` keeps this exact prefix,
+# and no title can forge it because `sanitize_for_drift_line` replaces ASCII brackets.
+_NUDGE_PREFIX = "[github-issues-nudge] "
+_NUDGE_CAP = 8
 
 
 def _read_seen(path: Path) -> dict[str, str]:
@@ -120,9 +125,15 @@ def main() -> int:
 
     seen = _read_seen(seen_path)
 
-    for issue, reason in issues_watch.diff_issues(seen, current):
+    changed = issues_watch.diff_issues(seen, current)
+    for issue, reason in changed:
         print(issue_line := issues_watch.format_drift(issue, reason, state.sanitize_for_drift_line))
         state.log_line("github-issues-watch", issue_line)
+    # Only where cards are kept: elsewhere there is nothing to open one in.
+    if changed and (project_root / "design" / "tasks").is_dir():
+        numbers = " ".join(f"#{int(issue['number'])}" for issue, _reason in changed[:_NUDGE_CAP])
+        more = f" (+{len(changed) - _NUDGE_CAP} more)" if len(changed) > _NUDGE_CAP else ""
+        print(f"{_NUDGE_PREFIX}new activity on issues {numbers}{more}")
 
     # Rewrite the map AFTER reporting, from the current open set. Closed issues drop out;
     # a reopened one legitimately reads as "new" next time.

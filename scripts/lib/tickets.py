@@ -94,9 +94,14 @@ KIND_REGISTRY: dict[str, Kind] = {
     "ledger-finding-project": Kind(PROJECT, "janitor-repair-agent", "medium", "a recurring ledger finding about the project's repo or board"),
 }
 
-# Ledger codes NO agent can fix (a macOS permission only the owner can grant): they file no ticket and stay in
-# the findings ledger, so they cost nothing (TRDD-JM1U649N).
-UNFIXABLE_LEDGER_CODES = frozenset({"ITERM-AUTOMATION-TCC"})
+# Ledger codes that file no ticket and stay in the findings ledger, so they cost nothing (TRDD-JM1U649N): no repair
+# agent can fix them. ITERM-AUTOMATION-TCC is a macOS permission only the owner can grant.
+# WHY the two ADVISORY codes: the librarian advisory only counts findings about wiki pages, whose repair
+# belongs to the memory-maintenance pipeline, and a repair ticket for that summary could not be executed
+# (janitor#424); wikimem-syntax already files one MEMCORP record per finding, so a LEDGER ticket on top was a
+# second ticket for the same thing (janitor#422). findings_ledger cuts a code to 24 characters, hence
+# MEMORY-LIBRARIA. Only the ADVISORY codes are exempt: a detector that keeps failing is still carded.
+UNFIXABLE_LEDGER_CODES = frozenset({"ITERM-AUTOMATION-TCC", "ADVISORY-MEMORY-LIBRARIA", "ADVISORY-WIKIMEM-SYNTAX"})
 
 SEVERITY_RANK = {"critical": 3, "high": 2, "medium": 1, "low": 0}
 

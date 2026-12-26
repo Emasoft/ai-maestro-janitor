@@ -2316,8 +2316,8 @@ def task_session_liveness(fleet: list | None = None) -> None:
                     if not fire:
                         state.log_line(
                             "daemon",
-                            f"session-liveness:DRY would ESC-dismiss stale prompt "
-                            f"({hid_awaiting:.0f}s unattended) → {esc_plan['channel']} "
+                            f"session-liveness:DRY would send ESC to a stale prompt "
+                            f"(keyboard and mouse idle {hid_awaiting:.0f}s) → {esc_plan['channel']} "
                             f"for {tag}",
                         )
                     else:
@@ -2336,8 +2336,8 @@ def task_session_liveness(fleet: list | None = None) -> None:
                         state.log_line(
                             "daemon",
                             f"session-liveness: "
-                            f"{'ESC-DISMISSED' if esc_ok else 'ESC-FAILED'} stale "
-                            f"prompt ({hid_awaiting:.0f}s unattended) for {tag}",
+                            f"{'ESC-SENT' if esc_ok else 'ESC-FAILED'} stale "
+                            f"prompt (keyboard and mouse idle {hid_awaiting:.0f}s) for {tag}",
                         )
                         _audit(
                             inst,
@@ -2370,9 +2370,9 @@ def task_session_liveness(fleet: list | None = None) -> None:
                                     # STALE_PROMPT step is Expect.ANY, which pane_policy logs "observed unverified"
                                     # (pane_policy.py ~520-530). The dismissal is never read back, so the record
                                     # must not claim "ESC-dismissed".
-                                    f"pending prompt ESC sent (observed unverified) after "
-                                    f"{hid_awaiting:.0f}s unattended — nothing was "
-                                    "answered; review what was asked"
+                                    f"pending prompt ESC sent (observed unverified); "
+                                    f"keyboard and mouse idle {hid_awaiting:.0f}s; "
+                                    "nothing answered; review what was asked"
                                 ),
                                 project_dir=inst.project_root,
                             )

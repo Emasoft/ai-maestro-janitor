@@ -20,7 +20,7 @@ unattended access to your repository.
 
 ## HARNESS — the janitor repairs itself (automatic)
 
-22 code(s).
+23 code(s).
 
 | Code | Scanner | Severity | Issue |
 |---|---|---|---|
@@ -30,6 +30,7 @@ unattended access to your repository.
 | `LEDGER-003` | ledger-to-card | medium | {where} keeps recurring in the findings ledger and its remedy may be a human action |
 | `MEMCORP-001` | memory-librarian | medium | a wikimem page in {scope} fails an ERROR-level lint rule: {detail} |
 | `MEMCORP-002` | wikimem-syntax | medium | an atom is over 2x the size budget: {where} |
+| `MEMCORP-003` | memory-librarian | medium | the memory librarian reports findings in {scope}: {detail} |
 | `MEMGREP-001` | memgrep-validate | high | the FTS index in {scope} does not match its content table |
 | `MEMGREP-002` | memgrep-validate | critical | the memgrep database in {scope} fails SQLite's own integrity check |
 | `MEMGREP-003` | memgrep-validate | critical | an FTS table in {scope} has the wrong column set: {table} |
@@ -88,6 +89,13 @@ unattended access to your repository.
 - **What it is:** One atom's body is more than twice the `MEMGREP_ATOM_MAX_CHARS` budget (the 1x INFO advisory fired long ago and was ignored until the atom doubled again). An atom holds ONE fact; one holding several cannot be found, cited, or decomposed safely.
 - **Why it matters:** Size is the corpus's compounding debt: an over-2x atom is several facts fused into one recall result, and every week it grows the split gets harder. The owner ruled the remedy is a scheduled lazy refactor, not a write-time refusal.
 - **Fix attempted:** Run /janitor-memory-atomize: decompose the oversized atom into 2 atoms (one fact each), preserving the superseded body per the never-delete rule.
+
+### `MEMCORP-003` — the memory librarian reports findings in {scope}: {detail}
+
+- **Scanner:** `memory-librarian` · **Severity:** `medium` · **Kind:** `memory-corpus`
+- **What it is:** The memory librarian found broken or one-sided links, orphan pages, index mismatches, page-shape defects, or pages that may duplicate or contradict each other. It reports them and never edits a page.
+- **Why it matters:** A link that does not resolve, or a page nothing links to, cannot be reached by navigating the wiki, and two pages on one subject drift apart.
+- **Fix attempted:** Read the librarian proposal in the LOCAL memory root and repair each named page through the memgrep write verbs. The ticket closes when a librarian pass finds none.
 
 ### `MEMGREP-001` — the FTS index in {scope} does not match its content table
 
@@ -372,7 +380,7 @@ unattended access to your repository.
 
 ## All codes by family
 
-101 code(s) across every emitter.
+102 code(s) across every emitter.
 
 ### AICTX
 
@@ -459,6 +467,7 @@ unattended access to your repository.
 |---|---|---|---|---|
 | `MEMCORP-001` | MEDIUM | none | janitor:memory-librarian | a wikimem page in {scope} fails an ERROR-level lint rule: {detail} |
 | `MEMCORP-002` | MEDIUM | none | janitor:wikimem-syntax | an atom is over 2x the size budget: {where} |
+| `MEMCORP-003` | MEDIUM | none | janitor:memory-librarian | the memory librarian reports findings in {scope}: {detail} |
 
 ### MEMGREP
 
