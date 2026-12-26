@@ -586,3 +586,18 @@ def test_a_token_inside_marker_shaped_text_is_not_found_known_limit(box: Box) ->
     box.repo(box.root, "shaped.txt")
     result = box.scan()
     assert result.code == 0 and result.findings == []
+
+def test_workers_do_not_run_a_bunfig_preload_of_the_folder_the_scan_starts_in(box: Box) -> None:
+    """A bare `bun scan.ts` typed in a folder with a preload bunfig runs it in the driver (not closable from inside scan.ts) but in no worker (TRDD-51IDZ4DB)."""
+    project = box.base / "project"
+    marker = box.base / "preload.log"
+    box.put(project / "bunfig.toml", 'preload = ["./pre.ts"]\n')
+    box.put(project / "pre.ts", f"import {{ appendFileSync }} from 'node:fs'\nappendFileSync({json.dumps(str(marker))}, process.argv[1] + '\\n')\n")
+    box.put(box.root / "a.txt", _line())
+    box.repo(box.root, "a.txt")
+    cmd = [tr.resolve_bun(), str(SCAN), "--out", str(box.base / "preload.jsonl"), str(box.root)]
+    done = subprocess.run(cmd, cwd=project, capture_output=True, text=True, timeout=TIMEOUT_S, env=box.env(), check=False)
+    assert done.returncode == 1, done.stderr
+    ran = marker.read_text(encoding="utf-8").splitlines()
+    assert any(entry.endswith("scan.ts") for entry in ran), "control: the preload did not run in the driver, so this test proves nothing"
+    assert not any(entry.endswith("worker.ts") for entry in ran)

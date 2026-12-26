@@ -241,6 +241,26 @@ export function capError(launch: Launch, cap: Mode): string | null {
   return null
 }
 
+// WHY (TRDD-GASOJLQG): under a dontAsk parent neither the launch nor the agent file may register a type
+// looser than the parent. default and plan stay: with dontAsk enforced they let nothing more through.
+export function dropLooserMode(fields: SpecValues): void {
+  const mode = fields.permissionMode as Mode | undefined
+  if (mode !== undefined && RANK[mode] > RANK.default) delete fields.permissionMode
+}
+
+// WHY (TRDD-GASOJLQG): the spelling a cwd must have before it is resolved. Relative paths and .. are
+// refused outright, because the engine and the file system may read them differently.
+export function isPlainAbsolute(path: string): boolean {
+  return /^([\\/]|[A-Za-z]:[\\/])/.test(path) && !path.split(/[\\/]/).includes('..')
+}
+
+// Whether path is root or below it; both resolved. The separator follows the root, so a backslash in
+// a POSIX file name does not pass for one.
+export function isWithin(path: string, root: string): boolean {
+  const sep = root.startsWith('/') ? '/' : '\\'
+  return path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
+}
+
 // --- Agent files -----------------------------------------------------------------------------
 
 export type BaseAgent = {
