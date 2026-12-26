@@ -89,14 +89,14 @@ def test_probe_kept_names_are_present_inside_a_test() -> None:
     """The nested half: the two names conftest keeps on purpose are still there."""
     if os.environ.get(_PROBE_ENV) != "1":
         return  # a plain suite run: nothing to probe
-    missing = [name for name in _KEPT_NAMES if name not in set(os.environ)]
+    missing = [name for name in _KEPT_NAMES if name not in os.environ]
     assert not missing, f"conftest dropped a name it must keep: {missing}"
 
 
 def _run_probe(probe: str, host_names: tuple[str, ...]) -> None:
     """Run one probe in a nested pytest that starts with `host_names` set, as a real host would."""
-    env = dict(os.environ)
-    env.update(dict.fromkeys(host_names, "made-up"))
+    # A value the host already has wins: a made-up GIT_CONFIG_KEY_0 over a real one would break git in the run.
+    env = {**dict.fromkeys(host_names, "made-up"), **os.environ}
     env[_PROBE_ENV] = "1"
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "tests/test_conftest_host_env_isolation.py", "-k", probe, "-p", "no:cacheprovider", "-q"],

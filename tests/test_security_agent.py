@@ -28,7 +28,6 @@ _EXPECTED_SKILLS = {
     "janitor-dependabot-doctor",
     "janitor-fork-pr-cache-audit",
     "janitor-github-workflow-doctor",
-    "janitor-github-workflow-create",
     "janitor-branch-protection-setup",
     "janitor-skill-bundle-audit",
 }
@@ -58,8 +57,26 @@ def test_agent_identity_and_model() -> None:
 
 
 def test_agent_declares_exactly_the_security_skills() -> None:
-    """Its skills list is EXACTLY the 8 security skills — no more, no less."""
+    """Its skills list is EXACTLY the 7 security skills — no more, no less."""
     assert set(_frontmatter()["skills"]) == _EXPECTED_SKILLS
+
+
+def test_security_agent_has_no_workflow_create_domain() -> None:
+    """The agent offers no domain that creates a GitHub repo (TRDD-KMKJMUUL)."""
+    assert "WORKFLOW-CREATE" not in _body()
+    assert "janitor-github-workflow-create" not in _body()
+
+
+def test_workflow_create_skill_never_pushes_or_defaults_public() -> None:
+    """The create skill makes a repo private by default and pushes only on confirmation (TRDD-KMKJMUUL)."""
+    root = _PROJECT_ROOT / "skills" / "janitor-github-workflow-create"
+    for doc in (root / "SKILL.md", root / "references" / "workflow-set-generation.md"):
+        text = doc.read_text(encoding="utf-8")
+        assert "--push" not in text, doc.name
+        commands = [ln for ln in text.splitlines() if "gh repo create" in ln and "--source" in ln]
+        assert commands, doc.name
+        assert all("--private --source" in ln for ln in commands), doc.name
+        assert "explicitly confirms" in text, doc.name
 
 
 def test_every_declared_skill_dir_exists() -> None:
