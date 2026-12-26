@@ -61,7 +61,7 @@ _GROUP_BY_SRC = {
     **dict.fromkeys(
         ("memory-librarian", "reports-purge", "subagent-report", "wikimem-syntax", "daemon", "hook-timeout-scan",
          "janitor:autorecall", "jev-compaction", "orphaned-memory-maint",
-         "orphaned-resume-flag", "trashcan-purge", "bloodwork-disk"),
+         "orphaned-resume-flag", "trashcan-purge", "bloodwork-disk", "second-autocommit"),
         JANITOR,
     ),
     **dict.fromkeys(
