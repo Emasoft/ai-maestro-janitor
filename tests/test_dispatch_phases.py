@@ -3818,7 +3818,7 @@ def test_the_roster_drops_the_claudemd_queue_and_holds_the_two_new_detectors() -
     rows = {name: interval for name, interval, _ in dispatch._DETECTORS}
     assert "claudemd-migration-queue" not in rows
     assert "claudemd-migration-queue" not in dispatch._ADVISORY_DETECTORS
-    assert (rows.get("second-autocommit"), rows.get("bloodwork-disk")) == (3600, 86400)
+    assert (rows.get("second-autocommit"), rows.get("bloodwork-disk")) == (3600, 3600)
     assert [n for n in rows if not (_PROJECT_ROOT / "scripts" / "detectors" / f"{n}.py").is_file()] == []
 
 
