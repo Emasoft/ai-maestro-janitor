@@ -83,9 +83,12 @@ def fix_one_sided_links(scope: str, root: Path) -> list[str]:
             argv = [binary, "reference-mem-topic", "--page", str(dst), "--to", str(src),
                     "--base-sha256", hashlib.sha256(dst.read_bytes()).hexdigest()]
             dry = _run([*argv, "--dry-run"])
+            # A refusal prints nothing on stdout and would read as "nothing to add" (janitor#362).
             # The source already links, yet memgrep may still want to write it (a `[[page#part]]`
             # link is not recognised): never let that reach a harness-owned note.
-            if "page gains a link" not in dry.stdout:
+            if dry.returncode != 0:
+                why = f"memgrep refused: {dry.stderr.strip()}"
+            elif "page gains a link" not in dry.stdout:
                 why = "memgrep would add nothing to the target"
             elif "to gains a link" in dry.stdout and (src_why := _why_not_writable(root, src)):
                 why = f"it would also write the source, a {src_why}"

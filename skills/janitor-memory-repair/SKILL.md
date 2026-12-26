@@ -139,19 +139,19 @@ It re-arms on changed bytes and after 7 days; `--reason` must let the next reade
 
 ## PRE-REPLACE verb fixes — REQUIRED when applicable
 
-**PRE-REPLACE verb fixes — REQUIRED when the checklist finds a page's own one-sided
-link, or an atom `desc:` to backfill or trim:** before the whole-page replace for
-that page, Read
+**REQUIRED when the checklist finds a page's own one-sided link, or an atom `desc:` to
+backfill or trim:** before that page's whole-page replace, Read
 [references/pre-transaction-verb-fixes.md](references/pre-transaction-verb-fixes.md) in
-full and run it exactly. Skip it only when neither defect is present. Control-flow
-summary in case the file is not yet read: re-read and re-diagnose the page after the
-verb fixes, before the replace; a page whose only defects were these two fixes skips
-the replace entirely but still prints its Output line and closes the claim; on a
-refusal from either verb, report it and continue with the rest of the checklist. Their
-guards, missing from the bare verb calls above: dry-run
-the one-sided link first — `to gains a link` means do NOT run it live: run the link script named
-there instead and report what it skips as a finding — and re-read the page and recompute `--base-sha256` immediately
-before EACH verb call.
+full and run it exactly. If not yet read: re-read and re-diagnose the page after the verb
+fixes; a page with only these two defects skips the replace but still prints its Output line
+and closes the claim; report a verb refusal and continue the checklist. Dry-run the
+one-sided link first, and re-read the page and recompute `--base-sha256` immediately before
+EACH verb call. On `to gains a link` do NOT run it live; run this instead and report each
+`skipped` line as a finding (janitor#362):
+
+```bash
+uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_link_fix_cli.py" --scope "$SCOPE" --root "$SCOPE_ROOT"
+```
 
 ## EXECUTE the repair through the memgrep whole-page replace
 

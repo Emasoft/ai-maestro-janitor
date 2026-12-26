@@ -80,7 +80,7 @@ Then drop every candidate already mirrored, via the watermark:
 
 ```bash
 uv run --quiet - <<PY
-import sys; sys.path.insert(0, "$JANITOR_ROOT/scripts/lib")
+import sys; sys.path.insert(0, "${CLAUDE_PLUGIN_ROOT}/scripts/lib")
 import memory_scopes as msc, memory_settings as ms, memory_content_precheck as mcp, pathlib
 scope, root = "$SCOPE", pathlib.Path("$MEMDIR")   # claimed scope/root — never hand-picked
 todo = []
@@ -184,9 +184,10 @@ PY
 
 A note listed under `ABSTAIN` was not fully mirrored: finish mirroring it and run the call
 again (or, if it cannot be mirrored this pass, leave it: it stays UNSTAMPED and the next run
-retries it) and surface `[janitor-memory] harvest abstained: <reasons>`. The watermark keys on
-the CONTENT HASH, so a buffer note the harness later EDITS is mirrored again. The buffer is
-never modified.
+retries it) and surface `[janitor-memory] harvest abstained: <reasons>`. An entry reading
+`not verified` could not be checked at all: it stays unstamped; report it, never stamp it by
+hand (janitor#403). The watermark keys on the CONTENT HASH, so a buffer note the harness later
+EDITS is mirrored again. The buffer is never modified.
 
 ### 4. Check the links before reporting them
 

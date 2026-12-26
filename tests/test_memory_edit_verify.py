@@ -765,6 +765,51 @@ def test_harvest_gate_does_not_recheck_a_watermarked_note(tmp_path, monkeypatch)
     assert [m.split(":")[0] for m in missing] == ["bad.md"]
 
 
+def test_harvest_gate_does_not_stamp_a_note_with_no_checkable_line(tmp_path, monkeypatch):
+    """janitor#403: with no line long enough to check, a pass would prove nothing."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "short.md").write_text("---\nname: short\n---\n- retry twice\n", encoding="utf-8")
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert "short.md" not in stamped
+    assert "short.md: not verified (no body line long enough to check)" in missing
+
+
+def test_harvest_gate_goes_on_past_an_unreadable_note(tmp_path, monkeypatch):
+    """janitor#403: a note sorted first must not abort the notes after it."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "a_binary.md").write_bytes(b"\xff\xfe not utf-8")
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+    assert "a_binary.md: not verified (unreadable)" in missing
+
+
+def test_harvest_gate_goes_on_past_a_note_with_two_lessons_headings(tmp_path, monkeypatch):
+    """janitor#403: the body extractor raises on such a note; only that note is reported."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    heading = "## Notes and lessons learned\n"
+    (root / "a_twice.md").write_text(f"---\nname: a_twice\n---\n{heading}{heading}", encoding="utf-8")
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+    assert "a_twice.md: not verified (more than one lessons heading)" in missing
+
+
+def test_harvest_gate_goes_on_past_an_unreadable_legacy_page(tmp_path, monkeypatch):
+    """janitor#403: a bad page under wikimem/ only leaves the corpus; the notes are still checked."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "wikimem").mkdir()
+    (root / "wikimem" / "old.md").write_bytes(b"\xff\xfe not utf-8")
+
+    stamped, _ = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+
+
 def test_memory_md_redirect_cli_rewrites_only_the_target(tmp_path):
     """janitor#386: the redirect a memgrep verb refuses; title, hook and CRLF stay byte-for-byte."""
     index = tmp_path / "MEMORY.md"

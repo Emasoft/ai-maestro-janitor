@@ -95,6 +95,41 @@ def test_a_harness_source_that_memgrep_would_rewrite_is_left_alone(tmp_path):
     assert len(report) == 1 and "would also write the source" in report[0]
 
 
+def test_a_failed_dry_run_reports_memgrep_error(tmp_path, monkeypatch):
+    """A refusal prints nothing on stdout; it must not read as "memgrep would add nothing"."""
+    root = _root(tmp_path)
+    _page(root, "alpha", "Alpha links [[beta]] here.")
+    _page(root, "beta", "Beta page body.")
+    real_run = cli._run
+
+    def refuse_dry_run(argv):
+        if "--dry-run" in argv:
+            return cli.subprocess.CompletedProcess(argv, 1, "", "Error: probe refusal")
+        return real_run(argv)
+
+    monkeypatch.setattr(cli, "_run", refuse_dry_run)
+
+    report = cli.fix_one_sided_links("LOCAL", root)
+
+    assert len(report) == 1 and report[0].endswith("memgrep refused: Error: probe refusal")
+
+
+def test_a_symlinked_target_is_not_written_through(tmp_path):
+    """A page published into this scope lives elsewhere: writing it would bypass edit_project_scope."""
+    root = _root(tmp_path)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    _page(root, "alpha", "Alpha links [[beta]] here.")
+    real = _page(outside, "beta", "Beta page body.")
+    (root / "beta.md").symlink_to(real)
+    before = real.read_bytes()
+
+    report = cli.fix_one_sided_links("LOCAL", root)
+
+    assert (root / "beta.md").is_symlink() and real.read_bytes() == before
+    assert len(report) == 1 and report[0].endswith("outside the claimed scope")
+
+
 @pytest.mark.parametrize("scope", ["PROJECT", "LOCAL"])
 def test_switched_off_settings_write_nothing(tmp_path, monkeypatch, scope):
     """PROJECT with edit_project_scope off, and any scope with the editor kill switch."""

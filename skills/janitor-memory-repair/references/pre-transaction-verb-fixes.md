@@ -35,11 +35,9 @@ never reuse one sha for both.
      ```
    - `to gains a link` (the TARGET would also change) → do NOT run it live with this page as
      `--page`. Run the link script once for the claimed scope instead — it writes the back link on a
-     curated target only, never on a harness note or a tombstone (janitor#362):
-
-     ```bash
-     uv run --script --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/memory_link_fix_cli.py" --scope "$SCOPE" --root "$SCOPE_ROOT"
-     ```
+     curated target only, never on a harness note or a tombstone (janitor#362). The command is in
+     SKILL.md, section "PRE-REPLACE verb fixes"; it is not repeated here because this file is read
+     from disk, where `${CLAUDE_PLUGIN_ROOT}` is never substituted.
 
      Report each `skipped` line it prints as a finding. Why a plain verb call is not used:
      [rationale](repair-background.md#pre-transaction-verb-fixes--extended-rationale).
