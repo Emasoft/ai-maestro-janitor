@@ -19,6 +19,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
 
 import memory_edit_verify as v  # noqa: E402
+import memory_settings  # noqa: E402
 
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))
 import memory_md_redirect_cli as redirect_cli  # noqa: E402
@@ -715,6 +716,51 @@ def test_mirror_preservation_ok_when_the_mirror_wraps_the_paragraph():
     wiki = "## Rotator\nThe OAuth rotator retries three times\nthen fails after a long\nbackoff window.\n"
     ok, missing = v.mirror_preservation_ok(buffer, wiki)
     assert ok and missing == []
+
+
+def test_mirror_preservation_ok_when_the_mirror_code_spans_a_link():
+    """janitor#362: the write gate accepts a link to a harness note only as `[[x]]`; dropping it still fails."""
+    buffer = [("rotator.md", "The OAuth rotator backoff is described in [[other-note]] today.")]
+    ok, missing = v.mirror_preservation_ok(buffer, "The OAuth rotator backoff is described in `[[other-note]]` today.\n")
+    assert ok and missing == []
+
+    ok, _ = v.mirror_preservation_ok(buffer, "The OAuth rotator backoff is described in today.\n")
+    assert not ok
+
+
+def _harvest_root(tmp_path, monkeypatch) -> tuple[Path, str]:
+    """One curated page mirroring `good.md`, plus `bad.md` that no page mirrors."""
+    monkeypatch.setenv("JANITOR_MEMORY_SETTINGS_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(tmp_path / "gstate"))
+    fact = "The retry cap is three attempts then a hard fail."
+    root = tmp_path / "memory"
+    root.mkdir()
+    (root / "retry-topic.md").write_text(_note(name="retry-topic", body=fact), encoding="utf-8")
+    (root / "good.md").write_text(f"---\nname: good\n---\n{fact}\n", encoding="utf-8")
+    (root / "bad.md").write_text("---\nname: bad\n---\nThis fact was never mirrored into any page.\n", encoding="utf-8")
+    return root, fact
+
+
+def test_harvest_gate_stamps_a_mirrored_note_despite_an_unmirrorable_one(tmp_path, monkeypatch):
+    """janitor#403: one note that cannot be mirrored must not keep the others unstamped."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+    assert len(missing) == 1 and missing[0].startswith("bad.md:")
+    assert memory_settings.harvest_note_is_mirrored("LOCAL", str(root), "good.md", (root / "good.md").read_text(encoding="utf-8"))
+
+
+def test_harvest_gate_does_not_recheck_a_watermarked_note(tmp_path, monkeypatch):
+    """janitor#403: a mirror reworded after the stamp must not block later runs."""
+    root, fact = _harvest_root(tmp_path, monkeypatch)
+    v.harvest_verify_and_stamp("LOCAL", root)
+    (root / "retry-topic.md").write_text(_note(name="retry-topic", body="Reworded since."), encoding="utf-8")
+
+    _, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert [m.split(":")[0] for m in missing] == ["bad.md"]
 
 
 def test_memory_md_redirect_cli_rewrites_only_the_target(tmp_path):
