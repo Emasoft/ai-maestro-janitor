@@ -48,6 +48,15 @@ from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE / "lib"))
+
+# TRDD-W6519LJV: a plain fire answers here, before the heavy imports below, and leaves the chores to a process of its own.
+# None means that this fire must be done whole, right now.
+if __name__ == "__main__" and len(sys.argv) == 1:
+    import heartbeat_front
+
+    _front_code = heartbeat_front.run(Path(__file__).resolve())
+    if _front_code is not None:
+        sys.exit(_front_code)
 # `_HERE` itself (scripts/) for a sibling of this file that is not under lib/. Explicit, not
 # relying on Python's "script's own dir" auto-insert (this file is always run as __main__ today,
 # but an import must not depend on that staying true).
@@ -4550,7 +4559,9 @@ def main() -> int:
     # fires. Bounded by log_line's structural rotation (S4); best-effort because
     # telemetry must never kill a fire.
     try:
-        state.log_line("heartbeat-fires", f"fire epoch={int(time.time())}")
+        # The chores run is no fire of its own: the front that started it has stamped it already (TRDD-W6519LJV).
+        if "--chores" not in sys.argv[1:]:
+            state.log_line("heartbeat-fires", f"fire epoch={int(time.time())}")
     except Exception as exc:  # noqa: BLE001 -- telemetry only; the fire must proceed
         # Fail-open is right here (telemetry must never block a fire), but silence
         # is not: an unlogged fire is indistinguishable from a stub that never ran.
@@ -4769,4 +4780,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--chores"]:
+        import heartbeat_front
+
+        sys.exit(heartbeat_front.chores(main))
     sys.exit(main())
