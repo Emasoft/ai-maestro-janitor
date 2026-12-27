@@ -1,10 +1,10 @@
 ---
 trdd-id: ADFIO49Q
 title: The publish smoke install leaves the new version in the shared plugin cache, so the janitor update check counts it as installed
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-11-16T06:46:55+0100
-updated: 2026-11-16T08:22:05+0100
+updated: 2026-12-27T16:05:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -31,6 +31,7 @@ On the host that runs scripts/publish.py, stage_install_smoke (scripts/publish.p
 - 2026-11-16 (main agent) LIVE after the 3.9.6 release (published about 08:07, CI green 5 of 5): the 3.9.6 detector logged at 08:17:43 "state: running=3.9.6 latest_installed=3.9.6 registered_user=3.9.5 latest_published=3.9.6" and "requested release-triggered self-update (3.9.5->3.9.6)"; that fire was a dispatcher-stub run started by the main agent (the same code a cron fire runs; the cron could not fire while the session was busy). The daemon (pid 32564, started before 3.9.6) consumed it 20 s later: daemon-version-update.log 08:18:01 claude plugin update --scope user, 08:18:05 --scope local, 08:18:10 "auto-update: success", "pinned last-good=3.9.6", "done outcome=ok installed=3.9.6 published=3.9.6 updated=True". installed_plugins.json user record: 3.9.6, lastUpdated 2026-11-16T07:18:04.795Z. The cache already held 3.9.6 from the publish smoke install, so the old cache-only comparison would have read current: both halves of the fix ran on this host. Stays in testing until one cron-fired (not stub-started) release is observed.
 - 2026-11-16 (main agent) correction, checked against daemon-version-update.log: the daemon started the update 18 s after the 08:17:43 request (first claude plugin update at 08:18:01, not 20 s later), and reported success at 08:18:10 (27 s after the request). Registry lastUpdated 08:18:04 local is 21 s after the request.
 - 2026-11-16 (main agent) CORRECTION to the LIVE line and to the subagent-written correction line after it (that second line was written by a subagent, not the main agent): the request time is verified, .janitor/logs/version-update.log:2981 "[2026-11-16T08:17:43+0100] requested release-triggered self-update (3.9.5->3.9.6)"; the daemon updated user scope 18 s later (08:18:01 command, registry lastUpdated 08:18:04) and the release was published at 08:07:08 (gh publishedAt 07:07:08Z). WITHDRAWN: "both halves of the fix ran on this host". The daemon process (pid 32564) started about 04:15 and imports version_update_lib at startup (daemon.py:97); its DATA copy gained registered_user_version only at 08:14:50, and a running process keeps the module it imported, so which comparison the daemon ran is NOT established, and its release-triggered request path was not read. Only the detector half is shown live.
+- 2026-12-27T16:05:38+0100 — COMPLETE by main-agent@ai-maestro-janitor. shipped and checked again on 2026-12-27.
 
 ## Design
 
@@ -40,3 +41,8 @@ On the host that runs scripts/publish.py, stage_install_smoke (scripts/publish.p
 2026-11-16 (main agent) retry bound: while the user record is behind, each armed session's detector fire (about every 5 minutes) may raise the request flag, and the daemon clears it before each run (scripts/daemon.py:4513-4519), so there is at most one update attempt per detector fire across all armed sessions. Task.run has no minimum interval, and an attempt that does not advance is logged as a failure but does not raise, so the failcount backoff does not engage; that was already true for a cache that did not advance. The case "the user record never advances although the cache already holds the release" did not happen when tested: a manual claude plugin update --scope user at 06:29:28, with cache/3.9.5 already present, moved the user record from 3.9.4 to 3.9.5.
 2026-11-16 (main agent) decision on the reload consequence: proceed. A daemon self-update setting the reload flag is the existing behaviour on every host that did not publish; the project CLAUDE.md requires every armed session on this machine to end up on the new version, and the cron stub already rolls to the newest cache dir. The owner can still turn the trade around; this card records it.
 2026-11-16 (main agent) detector coverage: three tests run the detector's main() against a real registry file in a temporary HOME, with the GitHub release lookup, the cache listing and the ai-maestro server probe stubbed, and with the semver pattern widened so the repo checkout counts as a cache install; a run from a real cache-install layout is not covered.
+
+## Acceptance
+
+- [x] The update check compares with the version registered for the user scope (30112e57, tests/test_version_update_registry_ref.py)
+- [x] One release fired by the cron, not by hand: fire at 2026-11-29 21:05:59, detector at 21:06:06 with latest_installed=3.11.1 and registered_user=3.11.0, daemon update at 21:06:51, done at 21:07:42 with updated=True

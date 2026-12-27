@@ -1,10 +1,10 @@
 ---
 trdd-id: MC895I0A
 title: Secret shield JSON over-bound detector is flagged as a regex denial of service shape and needs a lookahead-free rewrite
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-11-14T22:28:32+0100
-updated: 2026-11-14T23:21:09+0100
+updated: 2026-12-27T16:05:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -48,3 +48,9 @@ Needs differential tests, including overlapping openings: `"x":"token":"<N+1 esc
 
 - 2026-11-14T22:28:32+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-14T23:21:09+0100 — column → testing by main-agent@ai-maestro-janitor. built in f0b1edd9; tests run before the push
+- 2026-12-27T16:05:33+0100 — COMPLETE by main-agent@ai-maestro-janitor. shipped and checked again on 2026-12-27.
+
+## Acceptance
+
+- [x] The lookahead is gone: JSON_OVER_BOUND in hooks/secret-shield/patterns.ts line 454 is a plain pattern and the escapes are counted in the walk (f0b1edd9)
+- [x] The tests of the mod ran in the release gate (tests/over-bound-json.test.ts; publish.py runs secret-shield), and the change is in origin/main; the strict validator run before 3.9.0 listed 0 MINOR

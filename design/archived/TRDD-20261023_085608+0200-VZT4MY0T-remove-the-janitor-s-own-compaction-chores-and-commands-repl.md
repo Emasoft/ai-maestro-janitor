@@ -1,10 +1,10 @@
 ---
 trdd-id: VZT4MY0T
 title: Remove the janitor's own compaction chores and commands, replaced by context-harness
-column: todo
-status: tasked
+column: superseded
+status: archived
 created: 2026-10-23T08:56:08+0200
-updated: 2026-10-23T08:58:25+0200
+updated: 2026-12-27T16:05:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -18,6 +18,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-23T08:56:08+0200
 release-via: publish
+superseded-by: [5AFVXQKS]
 ---
 
 # Remove the janitor's own compaction chores and commands, replaced by context-harness
@@ -27,3 +28,4 @@ OWNER, 2026-10-23 (verbatim): "ok, you can remove all janitor chore and commands
 ## Approval log
 
 - 2026-10-23T08:56:08+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T16:05:54+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the removal shipped as a5bca9843 under the later owner order; no compact, handoff, clear or jevctx file is left in skills, scripts or hooks.
