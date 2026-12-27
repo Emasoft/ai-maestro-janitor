@@ -1,10 +1,10 @@
 ---
 trdd-id: L25PQ3HJ
 title: Measure cost and behaviour of committing the USER root on every write
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-23T17:56:15+0200
-updated: 2026-10-23T18:08:04+0200
+updated: 2026-12-27T12:05:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -28,3 +28,8 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). VERIFY-6 restated: Meas
 ## Approval log
 
 - 2026-10-23T17:56:15+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T12:05:59+0100 — COMPLETE by main-agent@ai-maestro-janitor. recorded as F28; WL-19 and VERIFY-6 updated.
+
+## Acceptance
+
+- [x] The measurement is fact F28 in design/specs/wikimem-layout-spec.md 0.3.2, with what was not tried: memgrep itself did not commit, a script did.

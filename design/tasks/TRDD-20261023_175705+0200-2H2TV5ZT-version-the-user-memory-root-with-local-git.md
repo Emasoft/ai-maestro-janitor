@@ -4,7 +4,7 @@ title: Version the USER memory root with local git
 column: backburner
 status: tasked
 created: 2026-10-23T17:57:05+0200
-updated: 2026-10-23T18:08:13+0200
+updated: 2026-12-27T12:06:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -29,3 +29,7 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). Implements WL-19. The U
 ## Approval log
 
 - 2026-10-23T17:57:05+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: read F28 and WL-19 of the layout spec first. The commit has to stand inside the write lock, .trashcan and .maint-staging have to be ignored, and undoing an older write of a page can end in a conflict.
