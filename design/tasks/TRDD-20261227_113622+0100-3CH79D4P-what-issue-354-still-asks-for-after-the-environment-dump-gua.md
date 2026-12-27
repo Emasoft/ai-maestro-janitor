@@ -4,7 +4,7 @@ title: What issue 354 still asks for after the environment dump guard
 column: backburner
 status: tasked
 created: 2026-12-27T11:36:22+0100
-updated: 2026-12-27T11:38:09+0100
+updated: 2026-12-27T11:42:48+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -31,7 +31,7 @@ Emasoft/ai-maestro-janitor#354 stays open for the parts that TRDD-G14LKPEC left 
 - Not to be worked: the saved logins as search terms, because the owner stopped all work on the OAuth rotator on 2026-11-05.
 
 ## Acceptance
-- [ ] A found value can be redacted in place on request, only in files the janitor may change, with a copy kept and the change shown without the value.
+- [ ] A found value can be redacted in place on request, only in files the janitor may change, with a way back that does not leave the value readable on disk, and the change shown without the value.
 - [ ] The search speed is measured before and after, and the Rust search is built only if the measurement calls for it.
 - [ ] A value of the session's environment is masked by the shield even when no pattern matches it.
 - [ ] Every new test fails when its check is taken out.
@@ -40,3 +40,7 @@ Emasoft/ai-maestro-janitor#354 stays open for the parts that TRDD-G14LKPEC left 
 ## Approval log
 
 - 2026-12-27T11:36:22+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: coverage is part of this. The pass of 2026-12-26 11:02 read 59 files, left 52195 for the next one and cut its listing after 30 s; it is the last line in the log seen on 2026-12-27, although the detector is set to run hourly. The heartbeat was skipped on this host in that time because the CPU was over the limit.

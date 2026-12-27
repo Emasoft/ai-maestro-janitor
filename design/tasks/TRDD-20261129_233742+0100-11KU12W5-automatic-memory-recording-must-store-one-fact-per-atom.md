@@ -81,4 +81,4 @@ No script calls the write verbs; atoms are written by LLM agents following skill
 
 ## Notes
 
-2026-12-27, main-agent@ai-maestro-janitor: the sizes in STATE are out of date. 19 empty entries got their text back today (TRDD-755JDVHG), so the PROJECT memory now has 61 entries over 1500 characters, the largest 14385 (ATOM-UWO2-0TIH). The text was on the pages before, but belonged to no entry.
+2026-12-27, main-agent@ai-maestro-janitor: the sizes in STATE are out of date. 19 empty entries got their text back today (TRDD-755JDVHG), so memgrep lint now reports 39 PROJECT entries over 1500 characters and 6 over 3000, the largest 14382 (ATOM-UWO2-0TIH). The text was on the pages before, but belonged to no entry.
