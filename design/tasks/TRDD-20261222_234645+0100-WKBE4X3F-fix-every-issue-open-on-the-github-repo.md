@@ -4,7 +4,7 @@ title: Fix every issue open on the GitHub repo
 column: dev
 status: tasked
 created: 2026-12-22T23:46:45+0100
-updated: 2026-12-26T19:32:53+0100
+updated: 2026-12-27T16:33:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -48,3 +48,7 @@ OWNER 2026-12-22 (verbatim): 'read the issues still open on the github repo. fix
 ## Closed 2026-12-26 after 3.13.5
 
 Issues 399, 389, 415, 433, 447 and 452, each checked in the installed 3.13.5. Issues 445, 446, 386, 436 and 358 wait for a run of the Rust tests; 454 stays open, its cause is unknown. Written 19:32.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: the CI of the released 3.13.5 is red on one Linux-only test, test_group_check_accepts_dead_members_and_refuses_a_survivor. The change f0d7eb592 for it is on feat/issues-next and is UNPROVEN: it has not run anywhere, and a run on the Mac cannot prove it. Only the CI after the next push, or a Linux container, can. TRDD-KCU6QCAP calls it fixed; read that as proposed.

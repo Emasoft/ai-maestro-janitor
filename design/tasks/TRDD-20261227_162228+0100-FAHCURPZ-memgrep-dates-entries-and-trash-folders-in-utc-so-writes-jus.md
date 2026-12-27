@@ -1,10 +1,10 @@
 ---
 trdd-id: FAHCURPZ
-title: memgrep dates entries and trash folders in UTC, so late evening writes carry the wrong day
+title: memgrep dates entries and trash folders in UTC, so writes just after local midnight carry the day before
 column: backburner
 status: tasked
 created: 2026-12-27T16:22:28+0100
-updated: 2026-12-27T16:22:28+0100
+updated: 2026-12-27T16:33:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,7 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-27T16:22:28+0100
 ---
 
-# memgrep dates entries and trash folders in UTC, so late evening writes carry the wrong day
+# memgrep dates entries and trash folders in UTC, so writes just after local midnight carry the day before
 
 Taken over from TRDD-8MVESX28, which saw it on 2026-11-15: an entry written at 00:40 local time got the date of the day before. Seen again on 2026-12-27: a page retired at 13:54 local time went to a folder named 20261227_125442.
 
