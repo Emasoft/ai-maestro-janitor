@@ -4,7 +4,7 @@ title: Version the USER memory root with local git
 column: backburner
 status: tasked
 created: 2026-10-23T17:57:05+0200
-updated: 2026-12-27T12:06:03+0100
+updated: 2026-12-27T12:16:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -33,3 +33,4 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). Implements WL-19. The U
 ## Notes
 
 2026-12-27, main-agent@ai-maestro-janitor: read F28 and WL-19 of the layout spec first. The commit has to stand inside the write lock, .trashcan and .maint-staging have to be ignored, and undoing an older write of a page can end in a conflict.
+2026-12-27, main-agent@ai-maestro-janitor: still to be tested here: two memgrep writers at the same time with the commit inside memgrep's own write lock. F28 used a script with a lock of its own. Without a lock the text of a page was never lost, only its entry in the history.

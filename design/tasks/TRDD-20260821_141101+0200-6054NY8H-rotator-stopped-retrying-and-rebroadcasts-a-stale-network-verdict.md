@@ -296,7 +296,7 @@ Ten minutes after writing CORRECTION 4 I told the owner "the one real alert on t
 | `updatedAt` (file bookkeeping) | **0.01 h** ← what makes the file *look* live |
 
 The payload had not been re-observed in **7.5 hours**; only the envelope was being rewritten. The
-peer independently re-ran `rotator.py tick` → *"live ipazia 5h=6% 7d=11% — within limits"*, which
+peer independently re-ran `rotator.py tick` → *"live account C 5h=6% 7d=11% — within limits"*, which
 contradicts the alert's own `5h 2% / 7d 67%`. Worse, its remedy — "move agents OFF Fable" — names
 a population that on the peer's side does not exist (0 of 13 registered agents carry a Fable
 model).
