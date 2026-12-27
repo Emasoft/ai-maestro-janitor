@@ -161,21 +161,6 @@ Commit 7ed4cdeb (2026-09-24; measurement report: LOCAL scope). Under load, every
 
 A staggered cron is NOT the plain */N shape any more: every reader of the armed/desired cron string (fleet_scan.stale_threshold_for, orphaned_resume.cadence_seconds, and any future one) MUST go through the new shared parser scripts/lib/cron_period.py::period_minutes() (or its parse() -> (offset, step)), never a hand-rolled check -- a reader using field.startswith('*/') silently falls back to its own stricter default staleness window on the new {offset}-59/N form instead of the real period. As of 2026-09-24, this landed for every remaining reader too: commit 9efd5df3 gave scripts/lib/external_clear.py::seconds_until_next_fire the same treatment (it now delegates to cron_period.parse() as well), closing the one reader 7ed4cdeb's own follow-up had left open. [^7]
 
-## Governed by
-
-- [[janitor-architecture]] — the two-tier hub this page details the schedule for.
-
-## See also
-
-- [[claude-md-canonical-form]] — the per-turn cost measured here is WHY CLAUDE.md is capped to four elements (PRRD G7.3).
-
-
-- [[oauth-rotation-renew-reauth-cascade]] — what the 60 s `oauth-rotator-tick` / 10 min
-  supervisor beats actually do.
-- [[agentlens-diagnostics-integration]] — the observability detectors' optional
-  agentlensPro cross-check (informs the TTL-regime probe direction).
-
-
 ^ATOM-PHXC-VE71 [desc:"The full CLAUDE.md 'Control flow' section verbatim: dispatch.py's numbered heartbeat steps 1-8+3a, the daemon loop + background bulk lane, and the release-triggered self-update fast path", keywords: control_flow_heartbeat_dispatch.py_steps_numbered daemon_loop_bulk_lane_background_tasks release_triggered_self_update_version-update-requested_flag dispatcher_stub_os.execv_auto_roll what_happens_during_a_janitor_heartbeat_fire why_does_a_plugin_update_auto-roll_without_re-arming what_is_the_dynamic_TTL-aware_cadence why_does_the_bulk_lane_run_in_one_detached_child what_is_the_1800s_task_run_cap why_is_version-update_latency_5-6_min_not_6h, type: project, ocd: 2026-08-02, lmd: 2026-08-02] [^2] [^4] [^6]
 
 **Control flow**
@@ -229,6 +214,19 @@ clear-before-run, then `version-update` Task `.run()` NOW (≤~60s). Single-writ
 ^ATOM-XRW5-KCG6 [desc:"a heartbeat fire costs context x NUMBER OF TOOL CALLS, not context x 1 — measured at 3.2M tokens and $1.72 for one six-call fire", keywords: how_much_does_one_heartbeat_fire_actually_cost why_is_the_janitor_the_top_token_consumer heartbeat_cost_per_fire_dollars cache_read_millions_of_tokens_on_an_idle_session is_a_quiet_fire_cheap does_cost_scale_with_context_or_with_api_calls why_is_a_janitor-quiet_reply_the_biggest_cost_lever how_do_I_measure_heartbeat_cost_with_agentlenspro why_was_my_cost_estimate_wrong_by_18x how_many_api_calls_did_the_measured_fire_make, ocd: 2026-08-04, lmd: 2026-08-04]
 
 MEASURED, not estimated (`agentlenspro heartbeat-cost`, 2026-08-04): ONE heartbeat fire on a 406k-token session cost **3,239,112 tokens = $1.7153** — cache_read 3,231,555, output 2,792, across **6 API calls** in 15.0s. The law this establishes, and the one I had wrong: a fire costs `context x NUMBER OF API CALLS IN THE TURN`, not `context x 1`. Every tool round-trip re-reads the whole transcript, so a fire that makes 6 tool calls costs SIX times a fire that answers immediately. My own estimate before measuring was ~18k weighted per fire; the true figure is ~323k weighted — wrong by 18x, and wrong in the direction that makes idle sessions look harmless. CONSEQUENCES: (1) the zero-output contract is not politeness, it is the single biggest cost lever — a `[janitor-quiet]` fire answered with the EMPTY string is ~1 call, an investigated one is 6+; (2) the agent's own curiosity, not the cron cadence, is usually why a janitor session tops the fleet burn table — halving the cadence saves less than not investigating on a quiet fire; (3) never estimate this from context size alone, ALWAYS measure with `agentlenspro heartbeat-cost`. See [[janitor-tool-call-cost-law]] and [[window-burn-rate-alarm-contract]]. [^3]
+
+## Governed by
+
+- [[janitor-architecture]] — the two-tier hub this page details the schedule for.
+
+## See also
+
+- [[claude-md-canonical-form]] — the per-turn cost measured here is WHY CLAUDE.md is capped to four elements (PRRD G7.3).
+- [[oauth-rotation-renew-reauth-cascade]] — what the 60 s `oauth-rotator-tick` / 10 min
+  supervisor beats actually do.
+- [[agentlens-diagnostics-integration]] — the observability detectors' optional
+  agentlensPro cross-check (informs the TTL-regime probe direction).
+- [[janitor-architecture-control-flow]] — the narrative of the two tiers whose exact cadences stand here.
 
 ## Notes and lessons learned
 

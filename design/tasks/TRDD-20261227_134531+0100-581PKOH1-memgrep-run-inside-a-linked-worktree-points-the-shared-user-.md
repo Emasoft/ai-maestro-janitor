@@ -4,7 +4,7 @@ title: memgrep run inside a linked worktree points the shared user memory links 
 column: backburner
 status: tasked
 created: 2026-12-27T13:45:31+0100
-updated: 2026-12-27T13:45:31+0100
+updated: 2026-12-27T14:09:03+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -54,3 +54,7 @@ Until then: in a worktree run `memgrep lint --no-fix`, and after a write to a pa
 ## Approval log
 
 - 2026-12-27T13:45:31+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: the reverse side of the same fault. With the links back on the main folder, a report-only lint of the memory folder inside the worktree shows nine findings of severity ERROR, `publish-globally-not-symlinked`, one for each of these pages, although every link is right. A gate that runs lint in a worktree would fail on them. The fix covers this too: a link to the main copy counts as correct for the worktree copy.

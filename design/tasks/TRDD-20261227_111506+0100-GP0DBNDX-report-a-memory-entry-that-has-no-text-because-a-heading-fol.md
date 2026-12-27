@@ -4,7 +4,7 @@ title: Report a memory entry that has no text because a heading follows its mark
 column: todo
 status: tasked
 created: 2026-12-27T11:15:06+0100
-updated: 2026-12-27T13:48:20+0100
+updated: 2026-12-27T14:09:00+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -39,3 +39,4 @@ Work: a lint rule that names an entry with no text and what follows it (a headin
 
 2026-12-27, main-agent@ai-maestro-janitor: left over from the repair of today. (1) Text further down can still be cut off: a second heading stands inside ATOM-HTZM-49B5 (janitor-architecture-control-flow), ATOM-R1TO-X6MJ (malicious-github-repos-registry, user memory) and after ATOM-OGIM-TU2J (manager-is-a-guide-not-a-gate, user memory); look whether that text belongs to the entry. (2) ATOM-PHXC-VE71 and ATOM-XRW5-KCG6 sit below a footer heading of janitor-beat-tasks-and-limitations (WMATOM-009, before the repair reported as WMLINK-003); move them above it. (3) Split ATOM-UWO2-0TIH first: it is 14382 characters now.
 2026-12-27, main-agent@ai-maestro-janitor: when the two entries of item (2) are above the footer heading, write the link janitor-beat-tasks-and-limitations to janitor-architecture-control-flow as well; it is the last one-sided link of the PROJECT memory, handed over from TRDD-M1TUVX22.
+2026-12-27, main-agent@ai-maestro-janitor: item (2) is done. The footer of janitor-beat-tasks-and-limitations now stands below ATOM-PHXC-VE71 and ATOM-XRW5-KCG6 (no line lost, checked line by line), and the page links back to janitor-architecture-control-flow. The PROJECT memory has no link finding left (28 this morning). Items (1) and (3) are open; ATOM-PHXC-VE71 is 5101 characters and also needs a split.
