@@ -223,7 +223,7 @@ no probe, because verdict 2 never un-parks.
 Measured, all three branches, 2026-08-27 01:39:
 
 ```
-real                 → CANARY roots-compared / DESYNC live 'ipazia…' vs 'fmuaddib…'; slots 3 vs 2
+real                 → CANARY roots-compared / DESYNC live 'ipazia…' vs 'account B…'; slots 3 vs 2
 legacy absent        → CANARY roots-compared / agree (no legacy root — the fallback cannot arm)
 canonical absent     → CANARY roots-compared / DESYNC canonical root missing …
 ruff + mypy          → clean

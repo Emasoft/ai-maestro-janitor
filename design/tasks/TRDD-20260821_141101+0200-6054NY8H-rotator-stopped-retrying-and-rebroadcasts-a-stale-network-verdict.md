@@ -318,7 +318,7 @@ its contents, and `seen: 46` counts re-emissions, not re-observations.
 
 **And the alert may not even be about the account it claims.** It says `5h 2% / 7d 67%` and
 attributes that to "the live ACCOUNT". `state.json` says the live account is `ipazia`, whose
-newest sample is **`5h 6.0 / 7d 11.0`**. The alert's `67` is within rounding of **`fmuaddib`'s
+newest sample is **`5h 6.0 / 7d 11.0`**. The alert's `67` is within rounding of **`account B`'s
 68** — a different, non-live account. Two readings, both bad: it is quoting a stale sample, or it
 is mixing accounts. (In fairness the ONSET lines DO vary over time — `5h 45%`, then `47%` — so the
 message is recomputed *sometimes*; "latched" is too strong, "not re-observed in 7.5 h" is exact.)

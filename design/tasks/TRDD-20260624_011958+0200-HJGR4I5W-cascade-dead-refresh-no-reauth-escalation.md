@@ -52,7 +52,7 @@ rotation logic, so it cannot break the rotator that is keeping this very session
   nudge-wiring. ruff clean. Ships in the Tier-1 release.
 - The earlier "NEEDS USER DECISION" gate is satisfied by the USER's explicit fix-it mandate; the
   threshold (3 ticks ≈ minutes) clears a transient endpoint flake yet surfaces a dead token within
-  the hour. **Immediate user remediation still applies: re-login `fmuaddib` to restore a working alternate.**
+  the hour. **Immediate user remediation still applies: re-login `account B` to restore a working alternate.**
 
 ---
 **(historical) NEEDS USER DECISION — touches the USER's authoritative cascade design
@@ -61,13 +61,13 @@ NOT fix it (sensitive, high-blast-radius — a wrong change breaks the rotation/
 mechanism itself). Surfaced for the user to decide.**
 
 **Discovered live, 2026-06-24 ~01:1x**, during the autonomous overnight session: the
-alternate account `<account-fmuaddib>` has been **stuck-expired** (`oauth-health
+alternate account `<account-B>` has been **stuck-expired** (`oauth-health
 days=-0.1`) for 30+ minutes while the global daemon is **alive and ticking** (heartbeat
 30s fresh; `oauth-rotator-tick.last-run.ts` at 01:17). So the alternate is a **dead
 rotation target**, and nothing surfaced it.
 
 **Survival impact:** the autonomous session currently has **NO usable rotation
-alternate** (LIVE `emanuele.sabetta` is healthy — `days=0.1`, refreshes via Claude
+alternate** (LIVE `account A` is healthy — `days=0.1`, refreshes via Claude
 Code's own grant — but if its 5h/7d budget is exhausted, ROTATE has nowhere to go →
 the session gets stuck rate-limited, the exact failure the immortality work prevents).
 **Prudent until the alternate is restored: keep token usage LOW (no heavy agent fleets
@@ -75,16 +75,16 @@ the session gets stuck rate-limited, the exact failure the immortality work prev
 
 ## Confirmed root cause (code-traced, not assumed)
 
-`fmuaddib` has a refresh token but its token is expired (`token_expires_h ≈ -2.4h`).
+`account B` has a refresh token but its token is expired (`token_expires_h ≈ -2.4h`).
 
 1. `cascade.classify` (cascade.py:111-115): `has_refresh=True` AND
    `token_expires_h (-2.4) <= keepalive_ahead_h` → returns **`RENEW_REFRESH`** — i.e.
    "the daemon will silently refresh it."
 2. `rotator._keepalive_refresh` (rotator.py:1275-1278): refreshes any slot with
-   `eh <= KEEPALIVE_AHEAD_H` (default **6h**, line 267). `-2.4 <= 6` → fmuaddib **is
+   `eh <= KEEPALIVE_AHEAD_H` (default **6h**, line 267). `-2.4 <= 6` → account B **is
    attempted every tick**.
 3. `rotator.refresh_oauth_token` (rotator.py:756) is **best-effort: returns `None` on
-   failure, never raises** (line 1259). fmuaddib's refresh keeps **failing silently**
+   failure, never raises** (line 1259). account B's refresh keeps **failing silently**
    (the daemon ticked at 01:17 and the token is still expired) — most likely a
    dead/revoked refresh token (could be a transient token-endpoint flake, but 30+ min
    stuck points to dead).
@@ -124,7 +124,7 @@ escalates to REAUTH:
 
 ## Immediate remediation (USER, independent of the code fix)
 
-Re-login `<account-fmuaddib>` (its refresh token appears dead) — via
+Re-login `<account-B>` (its refresh token appears dead) — via
 `/refresh-claude-logins` / the rotator's reauth path — to restore a working rotation
 alternate. Until then there is no rotation safety net.
 

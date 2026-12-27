@@ -1,9 +1,9 @@
 ---
 trdd-id: YONEH3XC
 title: TRDD assignee/current-owner field values carry the owner's username instead of a session or role name
-column: todo
+column: complete
 created: 2026-09-17T20:12:13+0200
-updated: 2026-10-19T22:40:00+0200
+updated: 2026-12-27T11:57:58+0100
 current-owner: janitor-main-session
 created-by: janitor-main-session
 task-type: docs
@@ -15,7 +15,7 @@ approved: true
 approval-judge: janitor-main-session
 approval-datetime: 2026-09-17T20:12:13+0200
 priority: low
-status: tasked
+status: archived
 ---
 
 # TRDD assignee/current-owner field values carry the owner's username instead of a session or role name
@@ -25,6 +25,7 @@ status: tasked
 - 2026-09-17T20:12:13+0200 — MANDATE issued by janitor-main-session (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-09-17T20:24:52+0200 — scope note: the 9-card count grepped design/tasks and design/archived only; the fix step must also sweep design/proposals and design/refused (review finding, janitor-main-session)
 - 2026-09-17T20:32:26+0200 — YONEH3XC: 5 cards rewritten (assignee/current-owner -> janitor-main-session, mechanical --no-bump), 4 terminal cards left as-is and noted (card has no acceptance box) (janitor-main-session)
+- 2026-12-27T11:57:58+0100 — COMPLETE by main-agent@ai-maestro-janitor. no open card holds the name; code and tests are on TRDD-7H0SXJVW.
 
 ## Description
 
@@ -39,9 +40,11 @@ Do NOT touch created-by or approval-judge — those are provenance (who mandated
 ## Acceptance checklist
 
 retro-fitted from commit subjects; original criteria unreadable (no STATE block)
-- [ ] TRDD assignee/current-owner fields carry a session/role label instead of the owner's username — evidence: commit e1b0c532 (subject only, not verified against original criteria)
-- [ ] docs updated to reflect the new field convention — evidence: commits 898f640d, b7602496, 40814ce8 (subjects only, not verified against original criteria)
+- [x] TRDD assignee/current-owner fields carry a session/role label instead of the owner's username — evidence: commit e1b0c532 (subject only, not verified against original criteria)
+- [x] docs updated to reflect the new field convention — evidence: commits 898f640d, b7602496, 40814ce8 (subjects only, not verified against original criteria)
 2026-10-05 — the login had recurred in the frontmatter of 5 newer cards (ids: D7RLXAN1, R9UXOSR5, IYNS7H83, A8DRRW0I, 350W5II2); on 2026-10-05 the assignee and current-owner fields of four of them were relabelled to user through the card tool (the tool refuses Emasoft as an identity). The created-by and approval-judge fields (write-once) and the archived card 350W5II2 were refused by the tool and still carry the login. Root cause (the card tool defaults those fields to the OS login) is unfixed and belongs upstream; until it is fixed every new card must pass an explicit author. The card returns to todo for that upstream report and the unticked documentation box.
+2026-12-27, main-agent@ai-maestro-janitor, evidence for the two boxes. Box 1: no identity field of a card in design/tasks or design/proposals holds the login; the owner's first name and the account label made from their mail address were replaced by 'account A' and 'account B' in twelve cards, 83 places, and nothing else on those lines changed. Box 2: the field convention stood in rules/references/trdd-design-tasks-full.md before this card; the three commits named there did not change it.
+2026-12-27, main-agent@ai-maestro-janitor, not done: 18 archived cards still hold the name, five of them in an identity field, because the card tool refuses every edit there; they are public in the git history. Code and tests are on TRDD-7H0SXJVW.
 
 ## Owner directive 2026-09-23 (verbatim)
 

@@ -35,7 +35,7 @@ import-fragility surfaced while testing: rotator.py now self-adds its own dir to
 `import cascade` resolves under ANY loader (it had depended on test_cascade.py inserting the path
 first — running `test_oauth_rotator.py` in isolation failed with ModuleNotFoundError). **61/61
 rotator tests pass** (the 3 new/updated cmd_auto tests + the full refresh-on-err regression set),
-**ruff clean**. Live-health (16:56) confirmed the target case in the wild: `fmuaddib` ACCESS token
+**ruff clean**. Live-health (16:56) confirmed the target case in the wild: `account B` ACCESS token
 expired ~19h with a refresh grant PRESENT — pre-fix dropped at the guard; post-fix refresh-retried
 (rescued if the grant works, excluded if the server rejects — correct either way, and it validates
 the "don't trust the compaction summary; `refresh=yes` means present-not-working" lesson). NEXT:
@@ -85,7 +85,7 @@ existing refresh-on-err test set (6+ tests) is the regression net.
 
 ### Scope guard / non-goals
 SCHEDULER-class, additive, fail-soft. Does NOT touch `_keepalive_refresh`, `reauth.py`,
-the cascade SSOT, or the switch thresholds. fmuaddib's specific deadness is NOT in scope
+the cascade SSOT, or the switch thresholds. account B's specific deadness is NOT in scope
 (its REFRESH token is dead → correct reauth-nudge; this fix is for slots whose ACCESS
 token lapsed but whose refresh grant still works).
 

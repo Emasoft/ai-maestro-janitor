@@ -28,15 +28,15 @@ external-refs: []
 Added `rotator.configured_rotator_home()` (SSOT); both `oauth-login-needed._rotator_home` and
 `oauth-cookie-reminder._rotator_home` now delegate to it (one-liners). **PROOF on the live
 machine**: the fixed detector now resolves the CANONICAL home and emits
-`[oauth-login-needed] 1 account(s) need a one-time login: <account-fmuaddib> — run
+`[oauth-login-needed] 1 account(s) need a one-time login: <account-B> — run
 ~/.claude/account-rotator/open-login.sh <email> …` — where it was SILENT before (read stale legacy,
-fmuaddib looked healthy). **89 affected tests pass** (4 new resolver unit tests + the full
+account B looked healthy). **89 affected tests pass** (4 new resolver unit tests + the full
 oauth-login-needed/oauth-cookie-reminder/rotator suites), **ruff clean**. The 4 new tests cover:
 both-present→canonical (the regression), only-legacy→legacy, env-override-wins, none→None. NEXT:
 publish; the running daemon auto-rolls to it (lesson: source≠production until published).
 
 ### The bug (root-caused live 2026-06-24 while verifying the triad)
-The daemon logs `cascade: reauth-nudge=<account-fmuaddib>` every 60s, yet the USER-FACING
+The daemon logs `cascade: reauth-nudge=<account-B>` every 60s, yet the USER-FACING
 `oauth-login-needed` detector emits NOTHING and never creates its seen-file — so the user is
 never told to re-login. Root cause: the detector and the daemon resolve DIFFERENT rotator homes.
 
@@ -47,9 +47,9 @@ never told to re-login. Root cause: the detector and the daemon resolve DIFFEREN
 
 On a MIGRATED install BOTH `state.json` exist (`migrate_root_to_canonical` keeps the legacy copy
 non-destructively). Verified on this machine:
-- canonical state.json (mtime 17:28, daemon-updated): fmuaddib `refresh_failures: 374` → cascade
+- canonical state.json (mtime 17:28, daemon-updated): account B `refresh_failures: 374` → cascade
   REAUTH_NUDGE → daemon correctly nudges.
-- legacy state.json (mtime May 30, 25 days STALE): fmuaddib has NO refresh_failures field (→ 0) →
+- legacy state.json (mtime May 30, 25 days STALE): account B has NO refresh_failures field (→ 0) →
   cascade RENEW_REFRESH ("keepalive will fix it") → detector stays SILENT.
 
 `supervisor._slot_facts` reads `refresh_failures` from the resolved home's state.json (line ~223);
@@ -77,7 +77,7 @@ delegate to it, so the detector and daemon can NEVER again read divergent state.
 
 ### Scope guard / non-goals
 Resolution-only fix. Does NOT change the cascade SSOT, the nudge wording, the keepalive, or
-fmuaddib's actual state. fmuaddib STILL needs a one-time human OAuth login — this fix makes the
+account B's actual state. account B STILL needs a one-time human OAuth login — this fix makes the
 janitor TELL the user to do it (currently silent). The stale legacy state.json is left in place
 (removing it is a separate migration-cleanup concern; the daemon already ignores it).
 
