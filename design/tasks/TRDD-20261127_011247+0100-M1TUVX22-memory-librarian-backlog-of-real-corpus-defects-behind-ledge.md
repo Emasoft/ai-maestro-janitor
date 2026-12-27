@@ -4,7 +4,7 @@ title: memory-librarian backlog of real corpus defects behind LEDGER-001 recurre
 column: backburner
 status: tasked
 created: 2026-11-27T01:12:47+0100
-updated: 2026-11-27T01:19:34+0100
+updated: 2026-12-27T12:50:41+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: audit
@@ -30,3 +30,7 @@ Surfaced by janitor ticket T-WPSV73WR (LEDGER-001, producer memory-librarian). T
 ## Corrections
 
 2026-11-27: the message of commit 47ec07c9 misstates the mechanism. The old code did not resolve symlinks. It used memory_scopes.is_note_file, a path-only test that accepted a symlink in the USER root whose target is a PROJECT page, so that page was parsed as a USER page. The fix (_owned_note) keeps a page only when memory_scopes.escapes_root says its real file is inside the root being scanned. UBS critical python.taint.command at memory-librarian.py:516 is a false positive that predates this commit: subprocess.run with an argv list, no shell.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: 15 of the 28 link findings of the PROJECT memory are repaired; 13 are left. Most of them are links inside code marks. memgrep refuses to take the marks off, because the other page's link is in code marks too or missing, and its own command reference-mem-topic does not repair a page that already names the other one in code marks. Look at the pair where both ends are marked first; it may be a fault of memgrep. janitor-architecture-control-flow to janitor-beat-tasks-and-limitations waits for TRDD-GP0DBNDX (an entry sits below the footer). Still wrong: lesson ATOM-MG07-0006 on janitor-architecture speaks of a map in CLAUDE.md; supersede it with the reason.

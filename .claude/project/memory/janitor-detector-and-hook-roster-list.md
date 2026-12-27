@@ -18,7 +18,8 @@ split-lineage: c4529390a94648e49f74f86799cd937b
 The full grouped roster of every registered janitor detector and hook, plus the
 pattern-library conventions the security detectors share. Deep-dive findings about
 how well specific detectors actually perform live on the sibling page
-[[janitor-detector-and-hook-roster-findings]] instead of here.
+[[janitor-detector-and-hook-roster-findings]] instead of here. The code it covers:
+`scripts/detectors/**`, `scripts/hooks/**` and `scripts/lib/*_patterns.py`.
 
 ^ATOM-UWO2-0TIH [desc: "The COMPLETE grouped detector roster (79 = len(dispatch._DETECTORS) on 2026-11-16; repo-state, host-load rostered), defended by test_detector_roster_completeness.py, plus boundedness invariants", keywords: all_detectors_grouped_list_git_workflow_hygiene github-issues-watch_always_on_first_fire_silent boundedness_invariants_dedupe_backoff_rotate_trim pattern_libraries_scripts_lib_patterns_naming_convention how_many_janitor_detectors_are_there full_detector_roster_by_group test_detector_roster_completeness.py_defends_the_list registration_tuples_in_dispatch.py_are_the_authority a_.py_file_that_registers_nothing_never_runs project-scoped_never_touch_user-scope groups_are_git_workflow_TRDD_task_cleanup_observability what_does_github-issues-watch_do what_does_gh-reply-watch_do, type: reference, ocd: 2026-08-02, lmd: 2026-11-16] [^6] [^7]
 
@@ -120,9 +121,7 @@ subsystem, not to the heartbeat.
 
 ## Applies to
 
-- `scripts/detectors/**` — every detector this roster groups and documents.
-- `scripts/hooks/**` — the janitor hooks this roster documents.
-- `scripts/lib/*_patterns.py` — the pattern-library conventions this roster documents.
+- (none yet)
 
 ## Governed by
 

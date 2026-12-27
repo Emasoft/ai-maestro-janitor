@@ -4,7 +4,7 @@ title: Sample values in code and tests use a real person's name
 column: backburner
 status: tasked
 created: 2026-12-27T11:57:37+0100
-updated: 2026-12-27T12:16:28+0100
+updated: 2026-12-27T12:40:30+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: docs
@@ -36,3 +36,4 @@ Work: use a made-up name in the tests. Where a test needs the name to trigger a 
 ## Notes
 
 2026-12-27, main-agent@ai-maestro-janitor: what TRDD-YONEH3XC changed, because that card is frozen now. Labels: account A and account B stand for the two accounts named after the owner, account C for a third one; the owner asked for 'user' or 'Emasoft', but the text has to tell the accounts apart. Twelve cards: 32acd15f, dfc0959a, 6054NY8H, RSSN9A0P, QE390SJA, and seven that are finished, whose text is normally not touched: 5539cd6e, 7100178d, 924645bb, HJGR4I5W, 1IKF0A6D, 5EUYV08H, 5OJX3SCF. Labels inside quoted log lines were replaced too, so those lines differ from the real logs. The published branch still shows the name in all of them and in 18 archived cards until the next release, and its history always will.
+2026-12-27, main-agent@ai-maestro-janitor: the label of the third account also stands in a comment of scripts/oauth_rotator/supervisor.py (line 56); it belongs to the rotator part.

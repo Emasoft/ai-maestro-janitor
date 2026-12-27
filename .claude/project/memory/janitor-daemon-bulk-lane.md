@@ -2,7 +2,7 @@
 name: janitor-daemon-bulk-lane
 description: "oauth rotation missed / account hit rate limit wall while janitor was running — daemon blind for 20 minutes / task stamps frozen but heartbeat fresh / marketplace-refresh runs back to back / why are bulk tasks detached children / why did the daemon miss an oauth rotation window / marketplace-refresh cadence equals its own runtime causing back-to-back runs / what is the bulk lane in daemon.py / which tasks run background=True detached child / why is .last-run.ts frozen while daemon.heartbeat.ts is fresh / does a bulk task block the 60 second survival beats / what is _BULK_RECHECK_SEC / never set task cadence near its worst-case runtime / is marketplace-refresh still in the bulk lane / why is marketplace-refresh missing / monkeypatched CLAUDE_PROJECT_DIR ignored in tests lru_cache project_root / test wrote into the real repo .janitor state seen file"
 ocd: 2026-07-17
-lmd: 2026-10-05
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -29,7 +29,7 @@ signature: task `.last-run.ts` stamps frozen while `daemon.heartbeat.ts` stays f
 **Cadence rule:** never set a task cadence ≈ its worst-case runtime (stamp-at-completion
 makes it due again immediately). This example is now historical: marketplace-refresh was
 RETIRED 2026-09-17 (TRDD-5A4SGMD6, its own churn preceded fseventsd growing to 27 GB) — the
-cadence rule itself still applies to every remaining bulk task.
+cadence rule itself still applies to every remaining bulk task. Cards: TRDD-H7NVKSAX (incident and fix), TRDD-FQXBURNR (burn-rate-aware rotation, complete).
 
 
 ^ATOM-D1LQ-BF40 [desc: "marketplace-refresh was retired 2026-09-17 (TRDD-5A4SGMD6) — it is no longer a bulk-lane task", keywords: marketplace_refresh_retired is_marketplace-refresh_still_in_the_bulk_lane why_is_marketplace-refresh_missing marketplace-refresh.last-run.ts_absent daemon_throttle_gone fseventsd_27gb_marketplace_churn RefreshAllMarketplaces_retired bulk_lane_task_list_changed marketplace_update_churn_removed which_tasks_are_still_in_the_bulk_lane, ocd: 2026-09-17, lmd: 2026-09-17]
@@ -43,7 +43,6 @@ marketplace-refresh — the historical worked example on this page for a cadence
 - [[janitor-daemon-handover-unowned-chores]] — the OTHER cause of stale chore
   stamps: the daemon is not blocked, it is deliberately absent because a live
   ai-maestro server owns the host. Same symptom, opposite cause.
-- TRDD-H7NVKSAX (incident + fix), TRDD-FQXBURNR (burn-rate-aware rotation, open)
 
 ## Notes and lessons learned
 

@@ -2,7 +2,7 @@
 name: janitor-per-project-channeling
 description: "can a session/agent see or be told about another project's findings — fleet summary line leaked other repos' drift into every session / where do findings about a repo with no open session go / cross-project notification data exfiltration / an automatic surface leaked another project's data / agents keep turning global maintenance back on by themselves / why did I see a finding for a repo I have no session in / can a heartbeat drift line mention another repo / does window-burn-rate alarm outside its own project / fleet-wide aggregates in a per-session line are forbidden / what commands are allowed to be machine-wide / why is the context-advisory default 80 percent not 85 / token telemetry per-project channeling invariant / a fleet aggregate leaked cross-project counts into a session / agents must never act on another project's workdir or git / the daemon may gather fleet-wide but never broadcast fleet-wide / can other agents' repo problems leak into my session"
 ocd: 2026-07-17
-lmd: 2026-10-20
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -17,7 +17,9 @@ names, or aggregate counts that include them. Four independent reasons: wrong sk
 are FORBIDDEN from acting on other agents' workdirs/gits/repos; token-budget contamination
 breaks the division of responsibilities; data exfiltration into projects with weaker
 (possibly zero) protections. Only EXPLICIT HUMAN commands (`/janitor-show-global-status`,
-`/janitor-github-config-fix --all`) may be machine-wide. [^1]
+`/janitor-github-config-fix --all`) may be machine-wide. [^1] It binds TRDD-4649ZLE0 (the
+human-notification channel, per-project escalation) and `scripts/detectors/fleet-github-config.py` with
+`scripts/lib/github_config_audit.py`.
 
 **Routing consequence:** findings about a project with NO live session go to the HUMAN via
 the daemon's notification channel (TRDD-4649ZLE0 design) — never through another
@@ -42,6 +44,8 @@ was communicated to ai-maestro (janitor#100) as binding on the server's daemon-f
 ## See also
 
 - [[host-resource-pressure]]
+- [[janitor-daemon-bulk-lane]] — the other v0.50.0-era daemon invariant (bulk-lane serialization, a sibling
+  concern, not governed by this one).
 
 ## Applies to
 
