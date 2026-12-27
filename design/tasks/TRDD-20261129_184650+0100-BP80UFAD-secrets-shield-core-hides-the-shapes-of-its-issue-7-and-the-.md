@@ -4,7 +4,7 @@ title: secrets-shield-core hides the shapes of its issue 7 and the five KNOWN MI
 column: todo
 status: tasked
 created: 2026-11-29T18:46:50+0100
-updated: 2026-12-26T21:20:05+0100
+updated: 2026-12-27T16:15:49+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -42,3 +42,7 @@ Not yet. The five misses are pinned as DEFECT tests on the janitor worktree bran
 - 2026-11-29T18:46:50+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-11-29 — Ordered by the owner (verbatim quote above), not by the agent; the mandate line above names the agent only because it minted the card.
 2026-12-26, main-agent@ai-maestro-janitor: copied from the unmerged branch fix/issues-380-388, where it sat since 2026-11-29. Since then the shared library replaced the vendored copy as the plan (TRDD-RYFF7ZZR). Library issues 4, 5 and 6 are closed, issue 7 is open. Check each listed shape against the library release that TRDD-RYFF7ZZR adopts, then close this card or keep what is left.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: BEFORE ADOPTING v0.5.0. By the report of the secrets-shield-core session, not checked here: of 35179 random JSON lines v0.4.0 refuses 401 in redactJsonLine and rc11 refuses 180 of these; it returns the other 221 as valid JSON, and in 63 of them a test value stays readable that no rule of either version finds. v0.4.0 kept such a line back only because it threw. Two callers here lose that protection: op "jsonl" of hooks/secret-shield/redact_bridge.ts would send the line, and scripts/shield_scan/jsonl.ts would no longer mark the file json-broken, so it could count as clean. Test row to add: a string that ends in password= or API_KEY= with other members behind it. Decide before adopting whether these two callers keep the old caution with a check of their own. Both must go on treating any error as a refusal; 0.6.0 refuses even fewer lines.
