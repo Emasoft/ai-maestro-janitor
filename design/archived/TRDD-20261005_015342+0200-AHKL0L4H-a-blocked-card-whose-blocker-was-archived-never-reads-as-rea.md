@@ -1,10 +1,10 @@
 ---
 trdd-id: AHKL0L4H
 title: A blocked card whose blocker was archived never reads as ready and no column fits a parent waiting on prerequisites
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-05T01:53:42+0200
-updated: 2026-10-05T01:53:42+0200
+updated: 2026-12-27T11:36:11+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -24,3 +24,10 @@ Found 2026-10-05. Two tooling gaps in the card tool (trddgrep), which may live i
 ## Approval log
 
 - 2026-10-05T01:53:42+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T11:36:11+0100 — COMPLETE by main-agent@ai-maestro-janitor. both gaps are closed in 3-pillars 0.5.0.
+
+## Acceptance
+
+- [x] Owner of the tool: Emasoft/3-pillars-tasks-management. Tried on a scratch board with its version 0.5.0 on 2026-12-27; both gaps are closed there, so no issue is needed.
+- [x] Gap 1: when the blocker was completed, the waiting card went back from blocked to todo by itself, its blocked-by was emptied, and `why` printed READY.
+- [x] Gap 2: a parent whose prerequisite is in testing sits in blocked, set by the tool, and lint is clean. This board still uses the older tool; the move to 0.5.0 is on the project to-do list.

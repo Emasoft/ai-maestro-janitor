@@ -4,7 +4,7 @@ title: memgrep soft guard queues an oversized or multi-fact atom instead of refu
 column: todo
 status: tasked
 created: 2026-11-30T00:04:39+0100
-updated: 2026-11-30T00:04:39+0100
+updated: 2026-12-27T11:38:06+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -30,3 +30,10 @@ Checks only atom bodies new or changed in this write (diff against the page's pr
 ## Approval log
 
 - 2026-11-30T00:04:39+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: the definition measured for TRDD-HFWDDWB5 stands in the lines below. Read 20 of the 31 entries it flags before the guard is built; only three were read so far.
+RULE: leave out the reason line, a title line in bold, code blocks and tables (each belongs to the fact beside it). An entry is multi-fact when it then has two or more top-level list items and is no roster. A roster, a list where most items start with a name in code or a link, is one fact. Paragraphs are never a signal for the guard. The size limit stays a separate signal.
+COUNTS on the 344 entries of the PROJECT memory, 2026-12-27, with scripts_dev/multi_fact_atoms.py (local, read-only): 37 have two or more list items, 6 of them rosters, so 31 are flagged. With 'two or more paragraphs' as a second signal 122 would be flagged. Of the 61 entries over 1500 characters only 21 are among the 122, so size measures something else.
+EVIDENCE is thin: ten flagged entries were read by one agent. All three lists held several facts. Of the seven with paragraphs about five held a second fact, two explained one fact, one of these in four paragraphs. memgrep lint has no such rule, so it could not be the judge.

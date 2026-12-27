@@ -1,10 +1,10 @@
 ---
 trdd-id: HFWDDWB5
 title: Define a multi-fact atom with memgrep lint before any guard
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-30T00:04:32+0100
-updated: 2026-11-30T00:04:32+0100
+updated: 2026-12-27T11:36:58+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -29,3 +29,9 @@ Measure on the PROJECT store only (never send LOCAL or USER atoms to an outside 
 ## Approval log
 
 - 2026-11-30T00:04:32+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T11:36:58+0100 — COMPLETE by main-agent@ai-maestro-janitor. rule measured and written for TRDD-CG8FNUAB.
+
+## Acceptance
+
+- [x] One fact is defined for lists, rosters, tables, code blocks and paragraphs, with counts from the PROJECT memory only.
+- [x] memgrep lint has no rule for this, so it could not be the judge; ten entries were read instead, and the result says so.

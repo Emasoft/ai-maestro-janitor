@@ -1,10 +1,10 @@
 ---
 trdd-id: EY3R4BBO
 title: Agents are told that a fastedit edit with no target symbol on a large file can exhaust the machine
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-10-05T22:06:37+0200
-updated: 2026-10-05T22:07:31+0200
+updated: 2026-12-27T11:36:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: docs
@@ -27,7 +27,13 @@ To do: write the lesson in the cross-project memory (symptom words: all cores at
 ## Approval log
 
 - 2026-10-05T22:06:37+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T11:36:19+0100 — COMPLETE by main-agent@ai-maestro-janitor. lesson written; the rule line is the owner's choice.
 
 ## Corrections
 
 2026-10-05 (review): this card waits on TRDD-8X7C7TU9 verifying the cause; it is not workable before that. The measured sizes are 97 and 81 GB.
+
+## Acceptance
+
+- [x] The lesson is in the user memory, page fastedit-line-edits, ATOM-TGJA-3H60, and is found with 'fastedit exit 137 system hung'. It says observed, not proven, and names Emasoft/fastedit#221.
+- [x] The line for the owner's rule file is proposed to the owner in chat and not written: 'On a file over about 150 lines, always name a target: --replace, --after or --lines.'
