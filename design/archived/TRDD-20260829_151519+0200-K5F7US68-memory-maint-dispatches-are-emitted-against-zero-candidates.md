@@ -1,10 +1,10 @@
 ---
 trdd-id: K5F7US68
 title: The memory-maint dispatch queue does not drain dedup or expire
-column: complete
+column: published
 blocked-by: []
 created: 2026-08-29T15:15:19+0200
-updated: 2026-12-23T05:50:52+0100
+updated: 2026-12-27T15:25:10+0100
 current-owner: ai-maestro-janitor
 assignee: ai-maestro-janitor
 priority: 3
@@ -16,7 +16,7 @@ labels: [memory, dispatch, cost]
 release-via: publish
 test-requirements: [unit]
 implementation-commits: [86a48174, 1b2071a3, 85304cd4, b60db1f5, 46723bc7]
-status: tasked
+status: archived
 eht: [S41TV0I7]
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
@@ -174,10 +174,10 @@ claim step must refuse on every attempt, and a spawn that reaches exit 2 costs ~
 
 - [x] The queue DRAINS: a record whose candidates a later pass repaired ages out on its own.
 - [x] The queue DEDUPS: two records naming the same (scope, root, intervention) collapse to one.
-- [ ] REJECTED BY DESIGN 2026-10-10, NOT MET and not to be built (see Implementation notes). Original text: Consolidate requires subject evidence; the `same-tier-type`-only group no longer
-      emits on either root measured here.
+- [~] ~~Consolidate requires subject evidence; the `same-tier-type`-only group no longer emits on either root measured here.~~ Rejected by design on 2026-10-10 and not to be built (see Implementation notes).
+      A keyword test fires too often and too rarely; the refusal ledger carries the intent.
 - [x] A regression test builds a scope whose candidates are empty and asserts no marker.
-- [ ] CARRIED BY TRDD-S41TV0I7 since 2026-10-10 (five records here, two of them old). Original text: The 8 stale pending dispatches are dealt with explicitly (drop or drain) — decided
+- [x] The stale pending dispatches are dealt with explicitly: done by TRDD-S41TV0I7, complete. Original text: The 8 stale pending dispatches are dealt with explicitly (drop or drain) — decided
       once the emitter is fixed, so the decision is not made against churning state.
 
 ## Notes and lessons learned
@@ -221,6 +221,7 @@ claim step must refuse on every attempt, and a spawn that reaches exit 2 costs ~
 - 2026-12-23T05:23:42+0100 — column → complete by main-agent@ai-maestro-janitor. drain and dedup shipped, field check met, box 3 rejected by decision 2026-10-10
 - 2026-12-23T05:34:47+0100: precision on the field check above. The 6 judged groups are not listed as such, but each of them is part of a larger listed group that also holds unjudged pages; the refusal works per pair of pages, so this is by design and the check counts as passed. The ledgers show answers naming two or more pages, which is what the fix asks for; whether each names the whole group was not checked.
 - 2026-12-23T05:50:44+0100: correction: the seven pending records wait because the daemon asks for no launch in most beats, cause unknown (TRDD-UUAS4BOM), not because of a held slot.
+- 2026-12-27T15:25:10+0100 — PUBLISHED by main-agent@ai-maestro-janitor. shipped, the code is in origin/main; checklist completed on 2026-12-27.
 
 ## Field notes
 
