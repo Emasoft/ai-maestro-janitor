@@ -1,10 +1,10 @@
 ---
 trdd-id: K9AHY1ZB
 title: Janitor clear keeps what native compaction keeps and resumes in one push
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-10-03T03:41:40+0200
-updated: 2026-10-18T04:39:14+0200
+updated: 2026-12-27T15:45:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -22,6 +22,7 @@ blocked-by: []
 pre-block-column: 
 blocker-probe: [trddgrep, why, K9AHY1ZB]
 blocker-holds-if: not-match:READY
+superseded-by: [5AFVXQKS]
 ---
 
 # Janitor clear keeps what native compaction keeps and resumes in one push
@@ -342,6 +343,7 @@ Gate `3c48d054`'s daemon primary read behind an opt-in env var. R2 makes it unne
 - 2026-10-07T02:27:25+0200 — column → blocked by main-agent@ai-maestro-janitor. blocked-by lists open cards 5MOX0FPO, DS3WDTPV; dev asserted active work
 - 2026-10-08 (probe caveat, corpus sweep): this why-probe's holds-if is not-match:READY against trddgrep why output — two known ceilings: (1) a future blocker card whose TITLE contains the word READY false-unblocks this card (grep is not column-aware here); (2) the zero-open-prereq->READY transition was never observed on a flipping card (endpoints only) — trddgrep may never print READY after an archived blocker (known tooling gap). Treat a probe release as a PROMPT TO RE-VERIFY the chain, not proof of unblocked.
 - 2026-10-18T04:37:09+0200 — column → testing by main-agent@ai-maestro-janitor. all npt complete (5MOX0FPO, DS3WDTPV, PHS3DIBD); the 2026-10-04 move to testing was reverted only for ORDER-NPT-VIOLATED, which no longer applies. Umbrella with no code in flight: waits on the clear-path field acceptance and its eht 7X9WXDK9 (testing), B3PY3HV7 (blocked on 85NZX5RJ), MMUSDJHQ (blocked) Cleared blocked-by (--clear-blocker override).
+- 2026-12-27T15:45:53+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the clear and resume chain of the janitor was removed by owner order (TRDD-5AFVXQKS, a5bca9843, in v3.13.4); every rotator part has its own card (JSQSJ3PZ and children, B78NJU35, MMUSDJHQ), task tools are 3LNZ2B13.
 
 ## STATE
 

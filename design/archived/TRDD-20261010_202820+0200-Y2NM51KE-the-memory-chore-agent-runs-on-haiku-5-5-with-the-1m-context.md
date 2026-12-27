@@ -1,10 +1,10 @@
 ---
 trdd-id: Y2NM51KE
 title: The memory chore agent runs on Haiku 5.5 with the 1M context at medium effort instead of Sonnet
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-10-10T20:28:20+0200
-updated: 2026-10-11T01:16:40+0200
+updated: 2026-12-27T15:50:39+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -26,6 +26,7 @@ Owner directive, 2026-10-10, verbatim: 'why the memory chores subagents are stil
 - 2026-10-10T20:28:31+0200 — APPROVED by user (min-approval-requirement: user). the owner gave this directive himself on 2026-10-10; quoted verbatim in the body.
 - 2026-10-10T20:28:32+0200 — column → dev. being built now
 - 2026-10-11T00:41:06+0200 — column → testing. built on d005e6ea, gate green; boxes 2 and 3 wait on the validator decision and a release
+- 2026-12-27T15:50:39+0100 — COMPLETE by main-agent@ai-maestro-janitor. field check met by three transcripts, roster page corrected.
 
 ## Second owner directive
 
@@ -44,4 +45,6 @@ Owner directive, 2026-10-10, verbatim: 'why the memory chores subagents are stil
 
 - [x] All three chore agents carry model haiku[1m] and no effort above high; no text in agents, the memory skills, the heartbeat rule or the detector docstring calls a chore agent Sonnet or Opus as its model (122 tests passed in the worker's run of the five affected files; ruff, mypy, pyright exit 0).
 - [x] The strict validator accepts the three agent files (run in the gate on this commit).
-- [ ] FIELD, after a release: a dispatched memory chore's agent transcript names a Haiku model, and a split or consolidate chore shows high effort while a repair chore shows low.
+- [x] FIELD, after a release: a dispatched memory chore names a Haiku model, a split or consolidate chore shows high effort and a repair chore shows low. Seen in the transcripts agent-a4e91a3b702d9b4b0 (split, high), agent-a408c678c1dd6ed1b (consolidate, high) and agent-aaf43bb0aa35ea46b (repair, low), all on claude-haiku-5-5; the commits are in v3.13.4.
+- [x] The PROJECT memory page on the agents names three agents and no old model (janitor-skills-and-agents-roster, 2026-12-27)
+Seen while closing, 2026-12-27: the advisor tool of a session is offered to chore agents too, and it runs on a costly model. In the 40 days before, 90 of 741 chore agents started as subagents called it, 102 calls, the last on 2026-12-14. None of the 41 background chore sessions since then did. Not built: a switch (CLAUDE_CODE_DISABLE_ADVISOR_TOOL in the launch environment), because by the Claude Code documentation the advisor is deprecated and turns off in January 2027.

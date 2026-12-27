@@ -1,6 +1,6 @@
 ---
 name: janitor-skills-and-agents-roster
-description: "why did janitor-pause disappear / arm disarm is the only switch / what skills does the janitor ship / janitor-compact-context soft vs hard / janitor-reload-skills vs janitor-reload-plugins / what are the two janitor agents / janitor-memory-subconscious-agent vs janitor-security-agent / where do janitor tests and TRDDs live / why was maintenance mode removed / can I pause the janitor temporarily / a host had keep-going-off set for 14 days silently / why does a global stop delete the cron instead of silencing it / what does janitor-write-handoff do / how do I reload just non-plugin skills / why were the issues-watch on off skills deleted / how many janitor agents are there and what model do they use / what happened to janitor-maintenance-mode"
+description: "why did janitor-pause disappear / arm disarm is the only switch / what skills does the janitor ship / janitor-compact-context soft vs hard / janitor-reload-skills vs janitor-reload-plugins / what are the three janitor agents / which janitor agent works a support ticket / janitor-memory-subconscious-agent vs janitor-security-agent / where do janitor tests and TRDDs live / why was maintenance mode removed / can I pause the janitor temporarily / a host had keep-going-off set for 14 days silently / why does a global stop delete the cron instead of silencing it / what does janitor-write-handoff do / how do I reload just non-plugin skills / why were the issues-watch on off skills deleted / how many janitor agents are there and what model do they use / what happened to janitor-maintenance-mode"
 ocd: 2026-08-02
 lmd: 2026-12-27
 metadata:
@@ -14,16 +14,17 @@ publish-globally: false
 # janitor-skills-and-agents-roster
 
 
-^ATOM-NH7H-YPR8 [desc: "Agents section: the two single-curator agents (memory + security), their model and effort, and how the security-agent hint works", keywords: the_two_agents_janitor-memory-subconscious-agent_janitor-security-agent single_curator_agent_per_domain how_many_janitor_agents_are_there memory_agent_uses_sonnet_security_agent_uses_opus security_agent_hint_is_visible_not_a_silent_marker one_agent_per_domain_never_one-agent-per-task memory_agent_cost_decision_2026-06-30 both_agents_run_at_effort_high chore_agents_model_haiku_effort_high security_agent_hint_opt_out_env_var what_model_do_the_janitor_agents_use, type: project, ocd: 2026-08-02, lmd: 2026-10-16]
-**Agents (`agents/`, 2)** — the TWO single-curator agents, each ONE agent that loads
+^ATOM-NH7H-YPR8 [desc: "Agents section: the three single-curator agents (memory, security, repair), their model and effort, and how the security-agent hint works", keywords: the_three_agents_janitor-memory-subconscious-agent_janitor-security-agent_janitor-repair-agent single_curator_agent_per_domain how_many_janitor_agents_are_there do_the_janitor_agents_use_sonnet_or_opus security_agent_hint_is_visible_not_a_silent_marker one_agent_per_domain_never_one-agent-per-task what_does_the_janitor_repair_agent_do who_works_a_support_ticket chore_agents_model_haiku_effort_high security_agent_hint_opt_out_env_var what_model_do_the_janitor_agents_use, type: project, ocd: 2026-08-02, lmd: 2026-12-27]
+**Agents (`agents/`, 3)** — the THREE single-curator agents, each ONE agent that loads
 many per-task SKILLS (never one-agent-per-task), runs in its OWN context, returns one
-line + a report. `janitor-memory-subconscious-agent` (Wikimem editorial: consolidate/
+line + a report. `janitor-repair-agent` (TRDD-CGYMUKO6) works ONE support ticket per launch: the
+janitor's own machinery, or a bounded defect in project code from an approved proposal. `janitor-memory-subconscious-agent` (Wikimem editorial: consolidate/
 split/conflict/repair/atomize/harvest; auto-dispatched by `memory-maintenance` via bare
 `[janitor-memory-*]` markers). `janitor-security-agent` (TRDD-f12cae1a — ALL 8 security
 skills, DETECT + FIX fail-safe; the security detectors SUGGEST it via
 `security_helpers.security_agent_hint()` — a visible hint, NOT a silent marker, since
 security fixes have real blast radius; opt out `CLAUDE_PLUGIN_OPTION_SECURITY_AGENT_HINT=false`).
-Since 2026-10-10 (owner directive, TRDD-Y2NM51KE) every chore agent in `agents/` (memory, security, and the repair agent this paragraph does not describe) is `model: haiku[1m]`, `effort: high`; the heartbeat rule tells the dispatching session to pass a per-chore effort for memory chores, never above high (not established: that the Agent tool honours an effort passed at spawn for a plugin agent). Read the agent frontmatter for the current values. [^1]
+Since 2026-10-10 (owner directive, TRDD-Y2NM51KE) every chore agent in `agents/` is `model: haiku[1m]`, `effort: high`; the heartbeat rule tells the dispatching session to pass a per-chore effort for memory chores, never above high. Seen in transcripts of 2026-12-17 and 2026-12-18: split and consolidate ran at high and a repair at low, so an effort passed at spawn beats the one in the agent file. Read the agent frontmatter for the current values. [^1]
 
 
 ^ATOM-8BNU-XLF5 [desc: "Tests and Design docs sections: pytest suite conventions (real, no mocks, isolated global state) and where TRDDs live under design/tasks", keywords: tests_directory_pytest_per_pattern_lib design_docs_TRDDs_location where_do_janitor_tests_actually_live real_no_mocks_isolate_global_state_via_env_vars where_do_janitor_tests_and_trdds_live where_do_TRDDs_live_design_tasks test_marketplace_refresh_daemon_stale_removed JANITOR_GLOBAL_STATE_DIR_test_isolation how_do_I_isolate_global_state_in_janitor_tests one_test_file_per_pattern_lib trdd_rules_trdd-design-tasks_md, type: project, ocd: 2026-10-16, lmd: 2026-10-16]
