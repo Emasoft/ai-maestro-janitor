@@ -19,7 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-20T01:30:12+0200
 blocked-by: [F3LVCQ39]
 pre-block-column: todo
-blocker-probe: trddgrep --design-dir /Volumes/EmaUITEK4TBSSD/Code/AI-MAESTRO-JANITOR/ai-maestro-janitor/design show F3LVCQ39 --porcelain | cut -f3
+blocker-probe: trddgrep --design-dir design show F3LVCQ39 --porcelain | cut -f3
 blocker-holds-if: not-match:^(complete|completed|cancelled|superseded|published|live|failed|live_auditing)$
 ---
 

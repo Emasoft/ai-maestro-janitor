@@ -4,7 +4,7 @@ title: Clear the open publish-gate findings before the next janitor release
 column: proposal
 status: proposed
 created: 2026-11-05T00:23:08+0100
-updated: 2026-11-05T02:05:59+0100
+updated: 2026-12-27T10:58:12+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -43,3 +43,4 @@ State as of 2026-11-05; the facts tied to a commit were measured at 0ff8f2e5. Do
 - [ ] Until TRDD-T36Z4ACR lands, run the secret-shield TS suite by hand before publish.py: (cd /tmp && claude plugin test <plug>) in a scratch shell with the real plugin.json, hooks/secret-shield/ copied and a hooks.json listing ./secret-shield/register.ts; require exit 0 and 0 fail (342 pass at 28b42512). Record the command and the pass and fail counts in reports_dev/secret-shield/<date +%Y%m%d_%H%M%S%z>-shield-ts-suite.md, and cite that path when ticking this box.
 
 ## Approval log
+- 2026-12-27T10:58:09+0100 — main-agent@ai-maestro-janitor: overtaken. Releases up to v3.13.5 went out through the publish gate this card was to clear, and /reports/ in .gitignore is an owner decision since 2026-11-15. The local paths in TRDD-5CGPEK4V and TRDD-M5BRPISQ are now generic; the published history still holds them. ZIKYQQY0 and ZNN0UK5K name system volumes, which identify nobody. Nothing is left to do; closing it needs the owner's word, because the card asks for owner approval.

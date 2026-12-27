@@ -1,10 +1,10 @@
 ---
 trdd-id: 0IJFCD2V
 title: Measure the long-path slug truncation rule of Claude Code
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-23T17:56:19+0200
-updated: 2026-10-23T18:08:07+0200
+updated: 2026-12-27T10:55:35+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -28,3 +28,8 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.8 (draft). VERIFY-10 restated: Fin
 ## Approval log
 
 - 2026-10-23T17:56:19+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T10:55:35+0100 — COMPLETE by main-agent@ai-maestro-janitor. recorded as F27; WL-3 and VERIFY-10 updated.
+
+## Acceptance
+
+- [x] The rule is recorded as a fact with its evidence: F27 in design/specs/wikimem-layout-spec.md 0.3.1. The source is Anthropic's public SDK, not an observation of the CLI, and F27 says so.
