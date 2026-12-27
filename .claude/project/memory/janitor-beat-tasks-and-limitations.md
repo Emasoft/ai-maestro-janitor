@@ -2,7 +2,7 @@
 name: janitor-beat-tasks-and-limitations
 description: "what is the heartbeat rate / how often does the janitor run each task / daemon beat cadences and intervals / list of periodic daemon tasks / why did my user-scope plugin take up to an hour to update / can the per-session heartbeat update user-scope plugins / the single-writer limitation / why the fleet is excluded from auto-update / how fast does a global disarm reach every session / which beats are opt-in / the heartbeat keeps telling me to resume an agent I stopped / pending agents nag after TaskStop / how do I clear a pending agent entry / dynamic heartbeat tiers fast mid slow / user-plugins-update stamp frozen / who updates user scope plugins now / where did the plugin sweep go / why is marketplace-refresh missing / is marketplace-refresh retired / UserPromptSubmit hook timed out after 2s / why did my hook time out under load / the heartbeat cron is now staggered offset-59/N / never parse cron with startswith slash-star / is the external_clear next-fire fix landed yet — the janitor's two-clock schedule and its known limitations"
 ocd: 2026-07-12
-lmd: 2026-11-15
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -178,7 +178,7 @@ A staggered cron is NOT the plain */N shape any more: every reader of the armed/
 
 ^ATOM-PHXC-VE71 [desc:"The full CLAUDE.md 'Control flow' section verbatim: dispatch.py's numbered heartbeat steps 1-8+3a, the daemon loop + background bulk lane, and the release-triggered self-update fast path", keywords: control_flow_heartbeat_dispatch.py_steps_numbered daemon_loop_bulk_lane_background_tasks release_triggered_self_update_version-update-requested_flag dispatcher_stub_os.execv_auto_roll what_happens_during_a_janitor_heartbeat_fire why_does_a_plugin_update_auto-roll_without_re-arming what_is_the_dynamic_TTL-aware_cadence why_does_the_bulk_lane_run_in_one_detached_child what_is_the_1800s_task_run_cap why_is_version-update_latency_5-6_min_not_6h, type: project, ocd: 2026-08-02, lmd: 2026-08-02] [^2] [^4] [^6]
 
-### Control flow
+**Control flow**
 
 **Heartbeat (per session):** cron prompt → `${CLAUDE_PLUGIN_DATA}/dispatcher-stub.py`
 (re-resolves latest cached `<ver>/scripts/dispatch.py`, `os.execv`s into it — so

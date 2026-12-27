@@ -2,7 +2,7 @@
 name: janitor-architecture-state-and-conventions
 description: "where should persistent state be written / what is CLAUDE_PLUGIN_ROOT vs CLAUDE_PLUGIN_DATA / where does janitor state live / what is the ONE SANCTIONED EXCEPTION folder ~/.claude/janitor-control / which project rules PRRD pointers shape the architecture / is the legacy janitor-global-state dir safe to delete / which code still touches the legacy janitor-global-state dir / does the daemon still read the legacy global-state folder / arm did not stick on an un-migrated host / a cleared STOP was resurrected by the migration / what is the runtime installed tree layout / show me the on-disk layout of the janitor / NO_SUMMARY_POST_CLEAR after an automated clear / the daemon's llm-ext has no OPENROUTER_API_KEY under launchd — requires api_key env var not set / what did the cleared session resume from — a handoff that predates the session, a recoverability regression / the hold TTL only defers chores / after a janitor clear the resume pointed at an older session's handoff / the pending summary record is still on disk long after the clear / dispatcher log says no clear record within 10 s of the resume flag"
 ocd: 2026-06-13
-lmd: 2026-10-05
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -60,7 +60,7 @@ relaxing `--strict`); **S6.1** (every detector is fail-soft).
 
 ^ATOM-MQ9L-E7LV [desc:"Filesystem & state conventions table + current state locations + the ONE SANCTIONED EXCEPTION principle box for ~/.claude/janitor-control/ (verbatim)", keywords: filesystem_state_conventions_table CLAUDE_PLUGIN_ROOT_ephemeral_CLAUDE_PLUGIN_DATA_persistent one_sanctioned_exception_janitor-control_folder global_state_dir_ladder_migration where_should_persistent_state_be_written why_is_janitor-control_not_migrated_into_the_data_dir what_does_global_state_dir_resolve_to why_must_the_control_plane_be_a_fixed_literal_path_for_the_ai-maestro_server what_lives_in_the_legacy_global_state_folder what_is_CLAUDE_PLUGIN_DATA, type: project, ocd: 2026-08-02, lmd: 2026-08-02] [^13]
 
-### Filesystem & state conventions (per plugins-reference.md)
+**Filesystem & state conventions (per plugins-reference.md)**
 
 | Path | Resolves to | Lifecycle | Use for |
 |---|---|---|---|
@@ -97,7 +97,7 @@ relaxing `--strict`); **S6.1** (every detector is fail-soft).
 
 ^ATOM-UZAL-KYBJ [desc:"The Runtime / installed tree ASCII diagram (verbatim) showing every on-disk path the plugin uses", keywords: runtime_installed_tree_diagram plugin_cache_data_dir_memory_mirror_legacy_global_state_layout per_project_janitor_state_files_list what_does_the_janitor_installed_tree_look_like where_is_the_plugin_cache_directory where_is_the_per_project_janitor_state_folder show_me_the_on-disk_layout_of_the_janitor what_is_the_memory_mirror_directory where_do_per-project_janitor_state_files_go what_is_the_legacy_global_state_layout, type: project, ocd: 2026-08-02, lmd: 2026-08-02] [^14]
 
-### Runtime / installed tree
+**Runtime / installed tree**
 
 ```
 ~/.claude/plugins/cache/ai-maestro-plugins/ai-maestro-janitor/<ver>/  ephemeral plugin (scripts/skills/hooks)

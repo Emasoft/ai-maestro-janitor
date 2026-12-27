@@ -1,10 +1,10 @@
 ---
 trdd-id: 8X7C7TU9
 title: fastedit grows to 80 to 97 GB when it edits a large file with no target symbol
-column: human_review
-status: tasked
+column: complete
+status: archived
 created: 2026-10-05T22:06:36+0200
-updated: 2026-10-10T05:15:24+0200
+updated: 2026-12-27T11:15:59+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -31,6 +31,7 @@ To do: reproduce on a copy of a file of that size with a memory ceiling set (uli
 2026-10-10 04:58 TO human_review (board drain, wave 4, rule 4 of TRDD-S6GX1DHN). Everything an agent can do without posting is done and on this card: the growth was traced to the prompt-cache copies and measured (Findings 2026-10-05), and a draft issue sits in that day's report. The one step left is posting the issue on the fastedit repository, an outward-facing act the drain's stop list leaves to the owner; this session did not check who owns that repository. The fix itself belongs to that project. The working guard stays: never run fastedit edit on a code file without a replace or after target.
 - 2026-10-10T04:58:47+0200 — column → human_review by main-agent@ai-maestro-janitor. only an upstream issue post remains; outward-facing, the owner's
 2026-10-10 05:15 CORRECTION of the line above that says everything an agent can do without posting is done: FALSE by this card's own To do. The reproduction on a copy of a real large file under a resident-size watchdog was NEVER run; the Findings are a code trace and a measurement on synthetic input, and the 80 to 97 GB figure is INFERRED. The main session will not run that reproduction unattended: the incident it would reproduce needed a power cycle of this host. So the card waits on the owner for two things: to run or attend the reproduction, and to post the upstream issue; the draft issue asserts a cause that is still inferred and should say so.
+- 2026-12-27T11:15:59+0100 — COMPLETE by main-agent@ai-maestro-janitor. reported as Emasoft/fastedit#221; the owner's standing order allows issues on Emasoft repositories.
 
 ## Corrections
 
@@ -40,3 +41,8 @@ To do: reproduce on a copy of a file of that size with a memory ceiling set (uli
 
 Investigated read-only (report 20261005_230925 inv-fastedit-memory-runaway). READ AND TRACED: on the local model path fastedit keeps a full copy of the prompt cache after every 128 prompt tokens (inference/cache_utils.py line 190, kept for the life of the process), so memory grows with the square of the chunk sent to the model. MEASURED with the shipped model on synthetic input: 93 MB, 345 MB and 1254 MB at 512, 1024 and 2048 prompt tokens, about 3.7 times per doubling. Nothing caps the input size of a chunk: the 150-line gate applies only when one chunk is exactly the whole file, and an edit with no target is allowed by design. INFERRED, not measured: a chunk of about 16000 to 18000 tokens gives 80 to 97 GB; which chunk the incident produced is unknown, and that the process in the system reports was fastedit is still timing only. The cap on the line-matching table in the tool's uncommitted fix for its issue 12 was already in place at the time of the incident, so it is not sufficient. A draft issue for the fastedit repository is in the report, not posted. Guard usable today in any session: never run fastedit edit on a code file without a replace or after target, and keep a replace target under about 150 lines.
 Provenance and corrections (review, 2026-10-05): the paragraph above is from a fork's report; the session read the report in full and did not re-run its reads or measurements. 'So it is not sufficient' is too strong: the report says the cap on the line-matching table was in place and the runaway still happened, and marks the comparison of the two causes as unverified. Not carried above: the tool on this host is an editable install of a local clone that had uncommitted changes dated before the incident, so 'the code read is the code that ran' rests on file times, and another session may be working in that clone; the tool does not check the model's own limit of 40960 tokens; whether retries add memory was not measured. Other defects of the tool seen in passing by the freeze measurements and recorded nowhere else: re-running a batch-edit on a file that already carries the edit failed with a TypeError about an unexpected keyword argument allow_complete_replacement and left the file unchanged; nine multi-edit runs exited with status 1 in under a second with no captured output and a manual run right after succeeded; batch-edit and multi-edit took 3.5 to 4.8 s and 2.17 GB while reporting 0 tokens, unexplained.
+
+## Acceptance
+
+- [x] The leftover of the closed fastedit issue 13 is filed on its own as Emasoft/fastedit#221: copies of the prompt cache every 128 tokens, kept although reuse is off. Read in the source at 0002b49; the memory figures are those of 2026-10-05.
+- [x] The reproduction on a real large file was not run and will not be run here: it could make this host unusable. The issue says so, and marks the figure near the size limit as an extrapolation. The fix belongs to fastedit.

@@ -2,7 +2,7 @@
 name: project_janitor_cc_changelog_currency-audit-2-1-198-to-2-1-232
 description: "did the Claude Code changelog 2.1.198 to 2.1.232 break the janitor / the detailed CC compatibility audit through 2.1.232 / integer env vars scientific notation digit separators 1e6 64_000 / subagent spawn cap 200 removed concurrent subagent cap 20 / agent name colon reserved / a forked session reloaded plugins it already had / a fork cleared the conversation it was forked to preserve / the exfil guard missed a bash input redirection form / my LOCAL TRDDs under ~/.claude/projects vanished / local design swept by session cleanup / context watchdog under-reported occupancy under the 1M hold / hardcoded 1m window under 200k hold / false 100 percent context used 2.1.208 / CLAUDE_CODE_RETRY_WATCHDOG retries transient errors / plugin options are user scope only 2.1.207 / subagents run in the background by default 2.1.198 / task tool mode parameter deprecated / rate-limited.flag fires less often but stays correct / SessionStart source fork"
 ocd: 2026-10-04
-lmd: 2026-10-04
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: reference
@@ -15,7 +15,7 @@ publish-globally: false
 
 ^ATOM-N3ZN-TOX5 [desc:"The Claude Code compatibility audit through 2.1.212 (verbatim): each dated finding from 2.1.198-2.1.212 and whether the janitor was affected or already adapted", keywords: claude_code_compatibility_audit_through_2.1.212 integer_env_vars_scientific_notation_digit_separators task_tool_mode_parameter_deprecated subagent_spawn_cap_200 plugin_options_user_scope_only_2.1.207 false_100_percent_context_used_2.1.208 CLAUDE_CODE_RETRY_WATCHDOG_retries_transient_errors_up_to_300x rate-limited.flag_fires_less_often_but_stays_correct subagents_run_in_the_background_by_default_2.1.198 run_in_background_true_is_now_redundant_but_harmless re-run_this_audit_each_time_cc_jumps_a_few_minor_versions the_janitor_is_coupled_to_harness_internals, type: project, ocd: 2026-08-02, lmd: 2026-08-02]
 
-### Claude Code compatibility (changelog reviewed through **2.1.212**; audit ≥2.1.198)
+**Claude Code compatibility (changelog reviewed through 2.1.212; audit ≥2.1.198)**
 
 The janitor is coupled to harness internals (plugin options, hooks, subagents, the context
 indicator), so a CC release can break or silently change it. Findings from the ≥2.1.198 sweep —
@@ -86,7 +86,7 @@ indicator), so a CC release can break or silently change it. Findings from the �
 
 ^ATOM-PD07-O9B4 [desc:"Claude Code compatibility audit 2.1.213-2.1.232: what broke, what was fixed, and what is still open", keywords: claude_code_compatibility_audit_through_2.1.232 session_start_source_fork input_redirection_exfil_bypass local_design_swept_by_session_cleanup hardcoded_1m_window_under_200k_hold subagent_spawn_cap_200_removed concurrent_subagent_cap_20 agent_name_colon_reserved a_forked_session_reloaded_plugins_it_already_had a_fork_would_clear_the_conversation_it_was_forked_to_preserve exfil_guard_missed_a_bash_input_redirection_form pipe_form_worked_throughout_which_is_why_no_test_saw_it context_watchdog_under-reported_occupancy_5x_under_the_1m_hold my_local_trdds_under_.claude_projects_vanished, type: project, ocd: 2026-08-14, lmd: 2026-08-14]
 
-### Claude Code compatibility (changelog reviewed through **2.1.232**; audit ≥2.1.213)
+**Claude Code compatibility (changelog reviewed through 2.1.232; audit ≥2.1.213)**
 
 Extends the ≥2.1.198 sweep above. **Two genuine BREAKS found, both FIXED; two gaps still open.**
 

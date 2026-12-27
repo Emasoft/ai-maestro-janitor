@@ -1,10 +1,10 @@
 ---
 trdd-id: 755JDVHG
 title: split-mem-topic moves atom markers but not the prose under a heading that follows them
-column: backburner
-status: tasked
+column: complete
+status: archived
 created: 2026-10-05T01:53:42+0200
-updated: 2026-10-05T01:53:42+0200
+updated: 2026-12-27T11:15:49+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -24,3 +24,10 @@ Found 2026-10-05 during a heartbeat split chore on .claude/project/memory/projec
 ## Approval log
 
 - 2026-10-05T01:53:42+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T11:15:49+0100 — COMPLETE by main-agent@ai-maestro-janitor. cause found, 19 entries repaired, check moved to TRDD-GP0DBNDX.
+
+## Acceptance
+
+- [x] Cause: a heading ends a memory entry; a blank line does not. Read in memory.rs and seen on the pages: with the heading turned into bold text the two entries return 68 and 57 lines instead of 2.
+- [x] The two entries, and 17 more of the same kind in the project, user and local memory, were repaired through memgrep; every page validates. 12 of them are now reported as too long, which is the work of the atomize chore.
+- [x] The missing check, and the claim about split-mem-topic that nobody has reproduced, moved to TRDD-GP0DBNDX.
