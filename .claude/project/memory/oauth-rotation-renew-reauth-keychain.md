@@ -2,7 +2,7 @@
 name: oauth-rotation-renew-reauth-keychain
 description: "Where the rotator's OAuth tokens and cookies actually live — the cross-platform safe-storage backends (macOS Keychain, Linux Secret Service, Windows DPAPI), StoreResult's fail-closed OK/NO_BACKEND/FAILED semantics, base64-wrapping, the four keychain services (live credential, per-account slots, redundant mirrors, state.json metadata-only), and why an absent plaintext slots/ directory is correct by design, not a bug."
 ocd: 2026-06-13
-lmd: 2026-09-17
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -62,6 +62,12 @@ libsecret). State dir is `${CLAUDE_PLUGIN_DATA}/oauth-rotator/` (canonical), wit
 fallback to the legacy standalone root + one-time migration. [^5] Resolve Chrome profiles via
 `rotator.print-profiles-root` / `_profiles_root()`, never a hardcoded path.
 
+
+
+## See also
+
+- [[macos-keychain]]
+- [[macos-keychain-incidents]]
 
 ## Governed by
 

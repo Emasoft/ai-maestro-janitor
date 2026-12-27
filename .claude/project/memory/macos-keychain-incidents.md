@@ -2,7 +2,7 @@
 name: macos-keychain-incidents
 description: "macOS keychain dialog opened hundreds of times / Security wants to use the login keychain with no Always Allow button / cannot type, modal steals focus / keychain prompt flood right after rotating a Claude account / all Claude agents on the machine suddenly report Not logged in / security list-keychains says parameters not valid / does /login fix a dead security session / what is a dangling keychain entry from dotenclave unlock / why does the search list get replaced in my shell rc / why did the flood come back days after I published the fix / what is a staged launchd keepalive closure and why does it revive the old flooder / does pausing the rotator opt-in stop every detector from reading the keychain / keychain-health detector reachability check every heartbeat / how was the 2026-07-09 flood stopped / two independent flooders same night AgentLens / what does macos-keychain govern and who governs it"
 ocd: 2026-07-09
-lmd: 2026-09-23
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: reference
@@ -110,6 +110,11 @@ Note a **second, independent** flooder existed the same night — the user's *Ag
 polling `Claude Code-credentials`; diagnose the ACTUAL reader by tracing
 `security → parent → …` before blaming any one component. [^1]
 
+
+## See also
+
+- [[oauth-rotation-renew-reauth-keychain]]
+
 ## Governed by
 
 - `[[debugging-methodology]]` (USER scope) — the general debugging discipline this page's
@@ -122,8 +127,8 @@ polling `Claude Code-credentials`; diagnose the ACTUAL reader by tracing
 - The rotator's slot/mirror keychain layout is covered by a LOCAL-scope note, deliberately NOT
   linked from here: this page is pushed, so naming a machine-private page would publish that name.
   The relationship belongs on that note's own `## Governed by`, which may legally point UP.
-- `[[oauth-rotation-renew-reauth-keychain]]` — the ROTATE→RENEW→REAUTH component that reads these items.
-- `[[reference_macos_security_keychain_gotchas]]` — the storage-corruption sibling (gotchas 1 & 2).
+- [[oauth-rotation-renew-reauth-keychain]] — the ROTATE→RENEW→REAUTH component that reads these items.
+- [[reference_macos_security_keychain_gotchas]] — the storage-corruption sibling (gotchas 1 & 2).
 - [[janitor-keepalive-test-isolation-fsevents]] — the OS-keepalive staging mechanism whose STALE
   staged closure kept the pre-fix flooder alive (root-cause #5 above / lesson `[^2]`). [^8]
 

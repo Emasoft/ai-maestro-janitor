@@ -113,12 +113,11 @@ its own lessons-learned section and links back here.
 
 ## Notes and lessons learned
 
-[^1]: [id:ATOM-MG07-0006, status:valid, keywords:"hub_is_prose_overlay_not_second_copy auto_map_wins_structural_disagreement fix_prose_not_map", ocd:2026-06-13, lmd:2026-06-13] This hub is the prose overlay of the
-  fenced `CLAUDE.md` repomap, not a second copy of it. The map enumerates files
-  and symbols and is regenerated automatically; this page explains the *why* and
-  the *flow* a contributor needs before reading the map. If the two ever
-  disagree on a structural fact, the auto-generated map wins and this prose is
-  the thing to fix.
+[^1]: [id:ATOM-MG07-0006, status:valid, desc:"CLAUDE.md holds no project map since 2026-08-14; this hub explains why, tldr answers where", keywords:"hub_is_prose_overlay_not_second_copy auto_map_wins_structural_disagreement fix_prose_not_map where_is_the_project_map_in_CLAUDE.md the_repomap_is_gone should_I_put_the_file_map_back_into_CLAUDE.md architecture_page_and_code_disagree which_file_holds_this_symbol", ocd:2026-06-13, lmd:2026-12-27] DO NOT look for a file and symbol map in `CLAUDE.md`, and do not put one back, BECAUSE it was
+  removed on 2026-08-14: it cost about 46,000 tokens on every turn and `tldr` answers the same questions
+  from the source. DO use `tldr` for the exact file or symbol, and read this page for the *why* and the
+  *flow*. If this page and the source disagree on a structural fact, the source wins and this prose is
+  the thing to fix. SUPERSEDED BODY (true until 2026-08-14): This hub is the prose overlay of the fenced `CLAUDE.md` repomap, not a second copy of it. The map enumerates files and symbols and is regenerated automatically; this page explains the *why* and the *flow* a contributor needs before reading the map. If the two ever disagree on a structural fact, the auto-generated map wins and this prose is the thing to fix.
 
 
 [^2]: [id:ATOM-MG07-0007, status:valid, keywords:"project_user_page_no_machine_private_data no_home_path_email_token_hostname memory_scope_leak_invariant", ocd:2026-06-13, lmd:2026-06-13] PRIVACY: a PROJECT/USER wikimem page is

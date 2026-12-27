@@ -64,11 +64,11 @@ This page is a MAP — the safe protocol at a glance plus where the detail lives
 - The rotator's slot/mirror keychain layout is covered by a LOCAL-scope note, deliberately NOT
   linked from here: this page is pushed, so naming a machine-private page would publish that
   name. The relationship belongs on that note's own `## Governed by`, which may legally point UP.
-- `[[oauth-rotation-renew-reauth-keychain]]` — the ROTATE→RENEW→REAUTH component that reads
+- [[oauth-rotation-renew-reauth-keychain]] — the ROTATE→RENEW→REAUTH component that reads
   these items.
-- `[[reference_macos_security_keychain_gotchas]]` — the storage-corruption sibling (gotchas 1
+- [[reference_macos_security_keychain_gotchas]] — the storage-corruption sibling (gotchas 1
   & 2); see also [[macos-keychain-testing]].
-- `[[janitor-keepalive-test-isolation-fsevents]]` — the OS-keepalive staging mechanism; see
+- [[janitor-keepalive-test-isolation-fsevents]] — the OS-keepalive staging mechanism; see
   [[macos-keychain-incidents]] for the root-cause detail of the STALE staged closure that kept
   the pre-fix flooder alive, and the full byte-for-byte `## Applies to` edge list.
 

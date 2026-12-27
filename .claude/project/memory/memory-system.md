@@ -2,7 +2,7 @@
 name: memory-system
 description: "how does the wiki-memory system work / where do memories live / how to recall before acting / what is memgrep / how do I install the memory system in a new project / why did my PROJECT memory page get flagged for a leak / LOCAL vs PROJECT vs USER scope precedence / memgrep binary is stale on this host / another host reports lint errors I cannot reproduce / cargo install does not roll forward with the plugin update / memgrep refused my write because the atom is too big / can I raise the atom budget knob / add-atom inserts a new atom in the wrong place / atom-after-footer lint defect never converges / what is the private user-memory subsystem / how does janitor-memory-user-share work / what is the retro-lesson chore and why does it exist / a superseded atom has no lesson attached / does memgrep ever refuse a write outright / publish-globally-missing never drains / should I add publish-globally to repair_defect / widen a precheck predicate signature / scope=None suppresses a finding in a fail-open module / an argument whose failure mode has zero live instances / code implements a variant nothing exercises"
 ocd: 2026-06-13
-lmd: 2026-11-19
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -68,12 +68,12 @@ This page is the overview; the detail lives in four sub-pages (split
 - [[claude-md-canonical-form]] — CLAUDE.md is the index over this corpus; what may live in it, and the migration contract.
 - [[feedback_memory_system_is_more_than_memgrep]] — the system is {tool · rules ·
   skills · hooks}, not just the memgrep binary.
-- `[[reference_memgrep_links_to_from_semantics]]` — the `links --to`/`--from`
+- [[reference_memgrep_links_to_from_semantics]] — the `links --to`/`--from`
   directional-flag gotcha (intuition inverts them).
 - [[janitor-is-not-a-role-agent]] — why PROJECT scope is the ONLY memory that
   survives a maintainer-agent takeover (it clones the repo; everything uncommitted
   is lost), and why the janitor carries no role plugin.
-- `[[wikimem-retrieval-engine]]` — how recall actually RANKS and PRINTS: the
+- [[wikimem-retrieval-engine]] — how recall actually RANKS and PRINTS: the
   two-hop contract, the tiered scorer, why a locator is an identity rather than a
   path, and the lint severity model.
 - [[project_janitor_publish_blocked_cpv_fps]] — why memory lives under `.claude/` in

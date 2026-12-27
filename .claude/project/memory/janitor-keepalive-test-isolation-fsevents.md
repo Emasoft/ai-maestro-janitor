@@ -189,6 +189,7 @@ date before concluding anything.
 - [[feedback-a-launcher-is-not-the-process]] — the general rule behind the escapee atom
   above: the suite launches the daemon through `uv run`, so the handle it holds is the
   LAUNCHER; signalling that handle orphans the real child. Kill the process GROUP.
+- [[macos-keychain]]
 
 ## Notes and lessons learned
 

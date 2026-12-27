@@ -2,7 +2,7 @@
 name: project_janitor_publish_blocked_cpv_fps
 description: "janitor won't publish / publish.py fails the CPV strict gate / why is the janitor blocked from publishing / cpv flags the scanner's own patterns / how was the publish unblocked / CI validate fails but the local publish gate passed on the same commit / the Release job keeps getting CANCELLED at exactly the job timeout / which CPV version should we pin and how do I bump it / how is the CPV version pinned across publish.py and the two workflows / why did bumping CPV from v2.153.1 to v2.153.2 break the release / what is RC-DEP-TAG-PIPELINE false positive / are exempt lists allowed to suppress a CPV finding / why must a load-bearing persistence feature be separated into its own release instead of exempted / what does a Release job cancelled at exactly the timeout mean / how many attempts and timeout does cpv-remote-validate get / publish blocked again after fixing every reported finding / the cpv gate reveals a new demoted nit on every attempt / how to find which fragment trips skillaudit / leave one fragment out / run the scanner over the whole page not the reported lines / separate is the third devitalize verb / push cannot contain secrets GH013 blocked the publish / a redaction placeholder was flagged as a secret / redacting in a new commit does not unblock push protection / the tag push was refused but it was not the tag ruleset / allow-secret url vs rewrite history is the owner decision / CPV credential_theft rule flags claude setup-token in skill prose / how to unblock a skill that mentions setup-token from CPV strict / CPV --strict blocks the janitor publish on .gitignore missing coverage for .claude / why can't the .claude gitignore MINOR be satisfied / is this a filed false positive not something to fix in our gitignore / claude-plugins-validation issue 120 / does git check-ignore .claude exit 0 when we track .claude / project / memory / can git re-include a path under an excluded parent directory / why not add a bare .claude / gitignore line / would a bare .claude / line untrack the memory corpus / when does this publish block auto-unblock / should PROJECT memory move out from under .claude to dodge this check / validate_skill.py broken file reference two different fence handling checks / why does a markdown link example inside a fenced template still trip validate_supporting_files / how to clear a Referenced file not found finding in SKILL.md / does a fenced bash block strip literal paths from the check"
 ocd: 2026-06-11
-lmd: 2026-10-16
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -84,7 +84,7 @@ Step 4 is the ONLY validation (CPV plugin via uvx) — never add local validator
 copies. Note the recurring FP shape: CPV rules keep firing on plugin-AUTHORED
 markdown (`design/**` prose, `rules/**`) and doc comments, never on live code —
 the fix belongs in CPV's path-classification layer, not per-detector.[^5] See also
-`[[janitor-publish-pipeline]]` (the full gate-order page) and
+[[janitor-publish-pipeline]] (the full gate-order page) and
 `[[project_rotator_let_429_happen_version_skew]]` (the rotator deadlock that this
 publish-block kept alive — a fix doesn't run until it's published).
 
@@ -189,6 +189,7 @@ publish-gate FP history and [[memory-system]] for why memory lives under `.claud
 - [[reference_cpv_dotclaude_gitignore_fp]]
 - See [[janitor-publish-pipeline-address-lint]] when the flagged path is a REAL private identifier (a home path, an e-mail) rather than a scanner needle — that page owns the true-positive case.
 - [[memory-system]]
+- [[janitor-publish-pipeline]]
 
 ## Notes and lessons learned
 [^1]: [id:ATOM-MG06-0001, status:valid, keywords:"publish_blocked_claim_superseded cpv_major_fp_era_over dont_carry_blocked_forward", ocd:2026-06-11, lmd:2026-06-12] SUPERSEDED original note: "the publish is
