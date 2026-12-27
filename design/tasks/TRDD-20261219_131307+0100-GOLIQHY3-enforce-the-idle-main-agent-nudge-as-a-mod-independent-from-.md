@@ -4,7 +4,7 @@ title: Enforce the idle main agent nudge as a mod independent from the heartbeat
 column: dev
 status: tasked
 created: 2026-12-19T13:13:07+0100
-updated: 2026-12-25T02:39:28+0100
+updated: 2026-12-27T10:39:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -68,3 +68,7 @@ A live idle session with an open board receives the nudge without a heartbeat fi
 
 The nudge now says how many uncommitted entries the working tree has (owner wish of 2026-09-24). Commits 79f5a3602, 8d73aebe6 and the timeout test after them; report reports/sonnet-worker/20261225_005853+0100-nudge-uncommitted.md. By the report: 16 Python tests, 51 nudge and 28 janitor-mods tests pass, linters clean, five removed guards each turned a test red. ubs lists 8 critical items, 7 of them old; the new one is a comparison of a board hash, not a secret.
 Not checked: the nudge in a live session, and a git status that really hangs. Worst case under load is 25 of the 30 seconds the snapshot may take.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: the denial at 2026-12-26 22:58:10 was first read as a stop by the owner that the nudge ignored. The transcript does not support that: the denial carries source user_abort, a third-party mod crashed the hooks worker in the same second, and the turn went on without an interrupt mark. Not proven. No code change. Two things to know: session.stop never fires for a denied permission (engine types), and the pause after a Stop lives in module state, so a replaced hooks worker would lose it (read in the code, not observed).

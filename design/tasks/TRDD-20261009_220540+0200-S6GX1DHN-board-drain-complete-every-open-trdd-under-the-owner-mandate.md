@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: todo
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-26T22:23:57+0100
+updated: 2026-12-27T10:38:58+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -258,3 +258,7 @@ Correction 2026-12-13 (read: scripts/shield_hook.py lines 53-69 import precommit
 2026-12-18 still open after the 3.12.0 release, listed here so none is lost: janitor lines that ask the main agent for approval (PMCQ2765); nudge of idle main agents; issues-watch limit above 50 issues; drain the open GitHub issues; privacy-scan false-positive issue; temp sweep (MX696QSX); LAANID8O rewrite; the unexplained 20-40 s UML viewer rhythm.
 2026-12-18 todo for the next session under CPU 70: check that each item of the open list above has its own card and create the missing ones (the list alone does not track them; their order after 3.12.0 is the main agent's choice, not an owner ruling); check whether 0Y3UW1NF and D3R3DVFV are closed and, if so, remove them from 2V7OAUPE blocked-by and its blocker-probe count.
 2026-12-19 owner items still open: rotate the GitHub tokens in reports_dev/jev-scores-cache/4eb7bf5d.pkl line 18080 (never print them); issue 418; the issue 410 loosening is not approved; live-secret cards N7IR67DX Q84TTKZI EQFTLUV3; tickets needing a human T-JO0XG4X6 T-0NP72GFD T-54JH5YR6 T-NM0Y56KE T-UN1P9JCD; issue 430 stays open until PA4MNRQR.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: TRDD-WFYJX2XU held a question for the owner (an exception in the linter). The main agent decided it, no exception, the warning stays, and the owner was told in chat. The owner can reverse it.
