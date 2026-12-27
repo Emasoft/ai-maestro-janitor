@@ -2,7 +2,7 @@
 name: janitor-skills-and-agents-roster
 description: "why did janitor-pause disappear / arm disarm is the only switch / what skills does the janitor ship / janitor-compact-context soft vs hard / janitor-reload-skills vs janitor-reload-plugins / what are the two janitor agents / janitor-memory-subconscious-agent vs janitor-security-agent / where do janitor tests and TRDDs live / why was maintenance mode removed / can I pause the janitor temporarily / a host had keep-going-off set for 14 days silently / why does a global stop delete the cron instead of silencing it / what does janitor-write-handoff do / how do I reload just non-plugin skills / why were the issues-watch on off skills deleted / how many janitor agents are there and what model do they use / what happened to janitor-maintenance-mode"
 ocd: 2026-08-02
-lmd: 2026-10-16
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -61,8 +61,8 @@ verbs are REJECTED, never accepted as no-ops. TWO heartbeat modes
 (TRDD-RQ9FIFX6): the flag makes `dispatch.py` emit a bare `[janitor-self-disarm]` marker →
 the session runs `/janitor-disarm` → the cron DELETES ITSELF, because a cron FIRE is a full
 Claude turn that re-reads ~618k cached tokens (billed at the 0.1× cache-read rate, NOT free)
-whether or not detectors run — only NOT firing costs zero. **Cost is answered by the SLOW
-cadence tier (fewer fires, same work) and by `_phase_self_cost_alarm`, which prints one
+whether or not detectors run — only NOT firing costs zero. **Cost is answered by a longer
+`heartbeat_cron` period (fewer fires, same work) and by `_phase_self_cost_alarm`, which prints one
 drift line naming this project's own 7d heartbeat spend past `heartbeat_self_budget` and
 actuates NOTHING** — it replaced the TRDD-ZCODD6YS two-rung throttle (cadence cap → auto
 LOCAL maintenance), reverted by the same "never self-disable" ruling.

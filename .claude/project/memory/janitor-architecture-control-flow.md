@@ -82,7 +82,7 @@ only per-marketplace refreshes remain (`plugin-updates.py`'s single-name refresh
 `version-update`'s own by-name refresh). The daemon's task set now includes:
 `version-update` (janitor self-update, ~21600s, sets the reload flag), plus the
 opt-in OAuth-rotator beats and the Tier-1 memory guard (below). For the FULL beat schedule — every daemon `Task` with its exact
-cadence, the dynamic per-session heartbeat tiers, and the single-writer /
+cadence, the one fixed heartbeat schedule of a project, and the single-writer /
 fleet-exclusion **limitations** that put a whole class of work on the slow clock
 — see [[janitor-beat-tasks-and-limitations]].
 
