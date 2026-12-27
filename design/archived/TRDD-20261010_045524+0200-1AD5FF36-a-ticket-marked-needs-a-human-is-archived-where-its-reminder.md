@@ -1,10 +1,10 @@
 ---
 trdd-id: 1AD5FF36
 title: A ticket marked needs a human is archived where its reminder never looks
-column: testing
-status: tasked
+column: superseded
+status: archived
 created: 2026-10-10T04:55:24+0200
-updated: 2026-10-18T03:49:41+0200
+updated: 2026-12-27T16:24:36+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -16,6 +16,7 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-10T04:55:24+0200
 implementation-commits: [6697d459, 5beaba31]
+superseded-by: [JM1U649N]
 ---
 
 # A ticket marked needs a human is archived where its reminder never looks
@@ -26,6 +27,7 @@ Found 2026-10-10 while reading for TRDD-6ESS2MGE (measured: reports/board/202610
 
 - 2026-10-10T04:55:24+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 2026-10-10 04:58 WHO READ WHAT (review of fed2df0e): tickets.py:104 and the save() lines 417-418 are worker-read (measure report item A5); load_all (tickets.py:346-358) and ticket-dispatch.py:147-149 were read by the main session; the 7 closed and 0 open tickets are a worker's count; the path from mark_needs_human to save() was not traced.
+- 2026-12-27T16:24:36+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. the reminder fired in the field on 2026-12-13 and was then retired with the needs_human state itself.
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-10-16
 
@@ -37,4 +39,4 @@ Implemented (uncommitted, pending orchestrator commit): ARCHIVED set + migrate_n
 - [x] needs_human tickets stay in the open dir; dispatch still skips them (tests)
 - [x] archived needs_human tickets are migrated back under the dispatch lock (tests)
 - [x] reminder names up to 3, else one summary line (tests)
-- [ ] field: a real needs_human ticket's reminder fires in a project after a release
+- [x] field: a real needs_human ticket's reminder fires in a project after a release (drift lines of dotenclave on 2026-12-13: T-BOTKHVM2 and T-DGN7N1ZA)

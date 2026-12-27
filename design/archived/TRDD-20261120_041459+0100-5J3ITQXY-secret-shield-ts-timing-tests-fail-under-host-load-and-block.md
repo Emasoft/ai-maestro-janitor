@@ -1,10 +1,10 @@
 ---
 trdd-id: 5J3ITQXY
 title: Secret-shield TS timing tests fail under host load and block the publish
-column: todo
-status: tasked
+column: superseded
+status: archived
 created: 2026-11-20T04:14:59+0100
-updated: 2026-11-20T06:20:25+0100
+updated: 2026-12-27T16:24:40+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,6 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-20T04:14:59+0100
 parent-trdd: OD5Z90YL
 implementation-commits: [512f243a, 1bf1ba90, 9405a7d0, 0944ea1f]
+superseded-by: [Z41A13XV]
 ---
 
 # Secret-shield TS timing tests fail under host load and block the publish
@@ -28,6 +29,7 @@ Observed 2026-11-20 04:11 on the second publish.py --patch run (log reports_dev/
 ## Approval log
 
 - 2026-11-20T04:14:59+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T16:24:40+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. load failures of the timing tests are that card; the mutants never seen red are on OD5Z90YL.
 
 ## Notes
 

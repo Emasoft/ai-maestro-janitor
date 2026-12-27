@@ -1,10 +1,10 @@
 ---
 trdd-id: 8MVESX28
 title: Wikimem increment 2 one Rust page-layout parser and the issue 289 splice point
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-11-15T00:13:22+0100
-updated: 2026-11-15T00:40:09+0100
+updated: 2026-12-27T16:24:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -44,3 +44,10 @@ Not blocking this increment, blocking increment 3: D12's 16 PROJECT placeholders
 ## Approval log
 
 - 2026-11-15T00:13:22+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T16:24:53+0100 — COMPLETE by main-agent@ai-maestro-janitor. shipped and checked again on 2026-12-27.
+
+## Acceptance
+
+- [x] One Rust module, page_layout.rs, holds the layout parser and every caller uses it (b4509f61, in origin/main)
+- [x] The cases of issue 289 have tests in mem_merge.rs, mem_split.rs, mem_reference.rs and page_layout.rs
+- [x] Both leftovers have an owner: the comment of body_start_line is point 4 of TRDD-QAF3N673, the UTC dates have their own card since 2026-12-27
