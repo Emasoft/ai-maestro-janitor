@@ -1,9 +1,9 @@
 ---
 spec: wikimem-memgrep
-spec-version: 4.1.0
+spec-version: 5.0.0
 status: normative
 created: 2026-07-23T15:03:35+0200
-updated: 2026-12-27T13:58:04+0100
+updated: 2026-12-27T14:48:47+0100
 maintainer: ai-maestro-janitor
 project-id: ai-maestro-janitor
 requested-by: Emasoft (owner request, 2026-07-23)

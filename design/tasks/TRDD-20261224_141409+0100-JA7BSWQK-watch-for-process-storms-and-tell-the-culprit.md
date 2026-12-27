@@ -4,7 +4,7 @@ title: Watch for process storms and tell the culprit
 column: dev
 status: tasked
 created: 2026-12-24T14:14:09+0100
-updated: 2026-12-26T20:38:48+0100
+updated: 2026-12-27T14:48:47+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -56,3 +56,10 @@ Open: two different commands can share one remembered owner, because the memory 
 ## Open after the build of 2026-12-26
 
 - Code on feat/issues-next-b (last change 8b1c3e108), untested. A command whose bare words change at every run gets a new identity each time, so it still goes ahead of the others and can use up the search time. Only changes in quoted text, paths and numbers are covered.
+
+## Found on 2026-12-27, by main-agent@ai-maestro-janitor
+
+The watch is blind when the computer is overloaded, which is when it matters. At 14:39 the process number counter of macOS moved by 2961 in 20.2 s, 147 starts per second. At 14:40 the same sampler run by hand saw 92 per second with 3034 polls and 7.3 percent of a core. The sample of the daemon at 14:40 said 28 per second with 1 percent of a core, and its two samples before that 16 and 6. The daemon runs at scheduler priority 20 (a normal program has 31), so it gets few polls and misses short processes; every rate it compares with the limit of 8 per second is too low by the same factor.
+Second gap: there is no limit for the sum. With about 20 sessions, nine sources between 3 and 11 per second make 92 per second together, and no notice is due for most of them.
+Fix, not built yet: (1) take the true total from the process number counter: the number of one process started before the sample and of one started after it, minus the two, with the wrap at 99999 on macOS and /proc/sys/kernel/pid_max on Linux; (2) judge each source by its share of the starts seen times the true total, and print seen, true and polls in the log line; (3) treat a sample that saw less than a tenth of the true total as no sample; (4) one finding for the owner when the true total stays at 100 per second or more for three samples, with the largest five sources. The limit of 100 is a first guess: a night of true totals must be read before it is fixed. Check before building: that process numbers are handed out in order on the macOS in use, and what a second user or a container does to the counter on Linux.
+The largest sources of that one sample by hand, starts per second: an unnamed `sh -c` with head and dd 10.9, jev-auto-allow 8.5 (git for-each-ref, git stash), the Herdr mod over9k 8.1 (date, its status line), tests and builds in ANIME2SVG 6.9, the janitor itself 6.5 (hook-run.sh with mktemp and cat). The janitor part belongs to TRDD-WUIN2IGF: a hook that is a mod starts no process.

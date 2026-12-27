@@ -126,8 +126,8 @@ per-session but MUST be atomic (tmp + `os.replace`) — the file analogue of the
 ## The second limitation — the ai-maestro fleet is excluded (TRDD-db169d9e R2)
 
 The ai-maestro fleet plugins (maintainer / orchestrator / CPV / …) are **never
-auto-updated one-at-a-time** — not by the daemon's 1 h user sweep and not by the
-YMTUPQER signal path. `state.is_ai_maestro_plugin_id()` (the `@ai-maestro-plugins`
+auto-updated one-at-a-time** through the YMTUPQER signal path (nor by the hourly user
+sweep, while that existed; retired 2026-08-20, TRDD-E39YT9G6). `state.is_ai_maestro_plugin_id()` (the `@ai-maestro-plugins`
 suffix is authoritative) excludes them in BOTH the detector (don't signal) and the
 daemon consumer (don't act, defense-in-depth). Fleet versions are owned by each
 plugin's own release pipeline; auto-bumping them piecemeal causes version skew. The
@@ -194,7 +194,7 @@ periodic heartbeat ticks. `Task.run()` stamps `<name>.last-run.ts`
 **unconditionally** in `finally` (so stale last-run = task not *running*, not
 failing-silently). **Background bulk lane (TRDD-H7NVKSAX, 2026-07-17 oauth-starvation
 incident):** the BULK tasks (`fleet-plugins-update`,
-`version-update`, `github-config-audit`; `user-plugins-update` was one until its
+`version-update`, `github-config-audit`, `herdr-recovery`, `ticket-launch`; `user-plugins-update` was one until its
 2026-08-20 retirement — TRDD-E39YT9G6, and `marketplace-refresh` was one until its
 2026-09-17 retirement — TRDD-5A4SGMD6) carry `background=True` and run in ONE detached
 child at a time (`daemon.py --run-task <name>`, parent reaps + stamps from the child rc)
@@ -243,7 +243,7 @@ MEASURED, not estimated (`agentlenspro heartbeat-cost`, 2026-08-04): ONE heartbe
   `scripts/daemon.py` `_INTERVAL_*` constants and the tier crons against
   `heartbeat_cadence.py` `_DEFAULT_CRON` at authoring time (0.41.0-dev). The plan file
   `staged-kindling-lynx.md` proposes a DIFFERENT `*/15`/`*/30`/`*/45` tier set plus an
-  agentlensPro TTL probe — that is UNIMPLEMENTED; the shipped tiers are `*/5`/`*/15`/`*/30`.
+  agentlensPro TTL probe — that is UNIMPLEMENTED; the shipped tiers were `*/5`/`*/15`/`*/30` (removed in August 2026, see ATOM-BT9K-FX15).
   Lesson: verify cadence numbers against the `_INTERVAL_*`/`_DEFAULT_CRON` source, not a
   staged plan — a plan describes what MIGHT ship, not what runs.
 
