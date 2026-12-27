@@ -1,9 +1,9 @@
 ---
 trdd-id: 3T9HQEQ6
 title: when no account has Fable headroom the fallback must ESC repeatedly until the pane queue is clean, then type /model opus and confirm with Enter
-column: blocked
+column: backburner
 created: 2026-09-02T20:58:52+0200
-updated: 2026-12-26T07:37:54+0100
+updated: 2026-12-27T15:14:09+0100
 review-after: 2027-01-26
 current-owner: janitor-main-session
 task-type: bugfix
@@ -204,6 +204,7 @@ this card still flushes whatever is already queued.
 - 2026-09-17T18:28:11+0200 — column → backburner. waits only on a live no-headroom Fable wall; todo claimed an actionable card nobody can action (review finding); review-after 2026-10-01 kept
 - 2026-09-17T18:43:26+0200 — blocker-probe verified by hand: sh -c expands $HOME, exit 1 today (needle absent, blocker holds). The probe greps daemon.log and daemon.log.1 only, so it is evidence-of-RECENT: a flush older than two rotations reads as never happened. (review finding, janitor-main-session)
 - 2026-12-26T07:37:54+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:09+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Notes and lessons learned
 

@@ -1,10 +1,10 @@
 ---
 trdd-id: JEEQCHFG
 title: The runaway alarm's metric was misnamed and the fleet's false-positive tally is void
-column: blocked
+column: backburner
 review-after: 2027-01-26
 created: 2026-08-16T18:40:00+0200
-updated: 2026-12-26T07:42:46+0100
+updated: 2026-12-27T15:14:06+0100
 eht: [NLHVLGEP]
 current-owner: ai-maestro-janitor
 task-type: bugfix
@@ -400,3 +400,4 @@ No work is left here; one real event is missing: A runaway alarm fires and someo
 ## Approval log
 
 - 2026-12-26T07:42:46+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:06+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26

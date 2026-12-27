@@ -1,10 +1,10 @@
 ---
 trdd-id: DCI0BG66
 title: prrdgrep show fails for a bare rule number such as 33 although 33.1 and G33.1 work
-column: blocked
+column: backburner
 status: tasked
 created: 2026-11-19T12:34:09+0100
-updated: 2026-12-26T07:39:17+0100
+updated: 2026-12-27T15:14:34+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -43,6 +43,7 @@ PRRD G34.1.
 
 - 2026-11-19T12:34:09+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-26T07:39:17+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:34+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Parked 2026-12-26
 

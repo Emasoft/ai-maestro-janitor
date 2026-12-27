@@ -1,10 +1,10 @@
 ---
 trdd-id: I934Q2AP
 title: memory edit verify rejects harvest edits that only rewrap lines
-column: blocked
+column: backburner
 status: tasked
 created: 2026-12-07T12:36:57+0100
-updated: 2026-12-26T07:41:36+0100
+updated: 2026-12-27T15:14:38+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -36,6 +36,7 @@ Fix line: scripts/lib/memory_edit_verify.py:364-376 _substantive_body_lines and 
 
 - 2026-12-07T12:36:57+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-26T07:41:36+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:38+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Parked 2026-12-26
 

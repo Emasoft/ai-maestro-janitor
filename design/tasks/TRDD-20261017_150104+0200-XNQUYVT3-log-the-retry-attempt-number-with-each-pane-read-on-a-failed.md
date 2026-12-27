@@ -1,10 +1,10 @@
 ---
 trdd-id: XNQUYVT3
 title: Log the retry attempt number with each pane read on a failed unwedge step
-column: blocked
+column: backburner
 status: tasked
 created: 2026-10-17T15:01:04+0200
-updated: 2026-12-26T07:43:56+0100
+updated: 2026-12-27T15:14:26+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -32,6 +32,7 @@ Derived from TRDD-315X5OWA (its FINDING lists rival causes H1 wall persists, H2 
 - 2026-10-17T15:01:04+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-18T00:52:36+0200 — column → testing. code landed in 71abf205; field check needs a release (see Verify)
 - 2026-12-26T07:43:56+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:26+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Implementation notes
 

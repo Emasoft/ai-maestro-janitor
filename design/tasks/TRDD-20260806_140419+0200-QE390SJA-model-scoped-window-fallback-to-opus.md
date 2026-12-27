@@ -1,10 +1,10 @@
 ---
 trdd-id: QE390SJA
 title: A model-scoped window limit stops the session while the account has headroom — fall back to another model instead of rotating or stalling
-column: blocked
+column: backburner
 review-after: 2027-01-26
 created: 2026-08-06T14:04:19+0200
-updated: 2026-12-26T07:43:32+0100
+updated: 2026-12-27T15:02:09+0100
 current-owner: claude-ai-maestro-janitor
 task-type: feature
 scope: project
@@ -185,3 +185,4 @@ No work is left here; one real event is missing: A session still on a model whos
 ## Approval log
 
 - 2026-12-26T07:43:32+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:02:09+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26

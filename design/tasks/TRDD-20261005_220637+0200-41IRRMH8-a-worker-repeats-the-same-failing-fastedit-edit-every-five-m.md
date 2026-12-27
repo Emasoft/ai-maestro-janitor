@@ -1,10 +1,10 @@
 ---
 trdd-id: 41IRRMH8
 title: A worker repeats the same failing fastedit edit every five minutes for hours and nothing stops it
-column: blocked
+column: backburner
 status: tasked
 created: 2026-10-05T22:06:37+0200
-updated: 2026-12-26T07:38:07+0100
+updated: 2026-12-27T15:14:16+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -31,6 +31,7 @@ To do: establish what drives the repetition (a cron, a retry loop in the worker'
 - 2026-10-05T22:06:37+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-10T14:44:28+0200 — column → backburner. decision 2026-10-10: no detector on one unexplained instance; pull condition on the card
 - 2026-12-26T07:38:07+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:16+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Corrections
 

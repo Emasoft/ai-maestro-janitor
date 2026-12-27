@@ -4,7 +4,7 @@ title: Enforce the idle main agent nudge as a mod independent from the heartbeat
 column: dev
 status: tasked
 created: 2026-12-19T13:13:07+0100
-updated: 2026-12-27T10:45:23+0100
+updated: 2026-12-27T15:10:53+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -73,3 +73,4 @@ Not checked: the nudge in a live session, and a git status that really hangs. Wo
 
 2026-12-27, main-agent@ai-maestro-janitor: the denial at 2026-12-26 22:58:10 was first read as a stop by the owner that the nudge ignored. The transcript does not support that: the denial carries source user_abort, a third-party mod crashed the hooks worker in the same second, and the turn went on without an interrupt mark. Not proven. No code change. Two things to know: session.stop never fires for a denied permission (engine types), and the pause after a Stop lives in module state, so a replaced hooks worker would lose it (read in the code, not observed).
 2026-12-27, main-agent@ai-maestro-janitor: correction to the note above. That the turn went on proves nothing: two real denials of 2026-12-09 (source user_reject) went on too, without an interrupt mark. What is left is the label user_abort and a crash in the same second, which is a coincidence in time, not a cause. Only the owner can say whether they denied the command; asked in chat. Open question for the owner: should a command they deny pause the nudge? Today it does not, because session.stop does not fire for a denial.
+2026-12-27, main-agent@ai-maestro-janitor: a crash of the hooks worker can stop a tool call, and the stopped call then reads as if a person had done it. Counted in the transcript of session 0882d678: 20 times a mod "was unloaded: it crashed the hooks worker" (mods-expert-developer-plugin 9, context-inspector 3, and five others). 5 of the 20 have a stopped tool call within 10 seconds, 0 have the row "[Request interrupted by user]" that an interrupt by a person leaves. Of the 7 calls stopped with "your task was stopped", 4 are within 10 seconds of a crash and none has that row. The rejection of 2026-12-26 22:58 is one of the 5. Not proven: two other rejections have neither a crash nor that row. For this card: the veto of the nudge must not be derived from a stopped call alone; the row of the person is the reliable mark, and the veto must survive a restart of the hooks worker.

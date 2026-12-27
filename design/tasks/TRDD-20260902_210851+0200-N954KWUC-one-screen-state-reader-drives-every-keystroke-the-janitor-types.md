@@ -1,9 +1,9 @@
 ---
 trdd-id: N954KWUC
 title: one screen-state reader drives every keystroke the janitor types — read the pane, classify it, act on the transition, verify by re-reading
-column: blocked
+column: backburner
 created: 2026-09-02T21:08:51+0200
-updated: 2026-12-26T07:33:00+0100
+updated: 2026-12-27T15:14:11+0100
 current-owner: janitor-main-session
 task-type: refactor
 priority: critical
@@ -166,6 +166,7 @@ to the wrong state.
 - 2026-10-01T05:03:51+0200 — column → testing by main-agent@ai-maestro-janitor. no code left: boxes 1-3 done; box 4 rotation half observed 2026-09-16/17; no-headroom half waits only on a live all-accounts-spent episode — its fix 0e8b97c9 (8P4BNY5J) has shipped since v3.5.6, and no NO_HEADROOM line exists yet in this repo or ~/ai-maestro pane-policy.log (checked 2026-10-01); todo implied pullable work
 2026-10-09 STAYS in testing (board drain, wave 3). Per the assessing worker, not re-checked by the main session: fix commits are ancestors of the v3.8.11 tag and the card's test files pass. Live box half-seen: the rotation half was observed in 2026-09; the no-headroom fallback half has not been. DETECT: grep -h no_headroom over every project's .janitor/logs/pane-policy.log; the line must end 'observed idle' or 'observed working'. Assessment: reports/board/20261009_234031+0200-wave3-batchI.md.
 - 2026-12-26T07:33:00+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:11+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-09-03T09:29:00+0200
 

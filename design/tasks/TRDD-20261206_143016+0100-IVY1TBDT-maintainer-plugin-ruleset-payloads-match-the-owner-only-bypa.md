@@ -1,10 +1,10 @@
 ---
 trdd-id: IVY1TBDT
 title: Maintainer plugin ruleset payloads match the owner-only bypass baseline
-column: blocked
+column: backburner
 status: tasked
 created: 2026-12-06T14:30:16+0100
-updated: 2026-12-26T07:42:22+0100
+updated: 2026-12-27T15:14:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -33,6 +33,7 @@ Derived from TRDD-I0GZS7XT (PRRD G39.1, G40.1). ai-maestro-maintainer-agent 1.15
 
 - 2026-12-06T14:30:16+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-26T07:42:22+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:37+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Parked 2026-12-26
 
