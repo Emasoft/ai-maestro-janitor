@@ -4,7 +4,7 @@ title: Clear the open publish-gate findings before the next janitor release
 column: proposal
 status: proposed
 created: 2026-11-05T00:23:08+0100
-updated: 2026-12-27T10:58:12+0100
+updated: 2026-12-27T11:03:23+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -44,3 +44,4 @@ State as of 2026-11-05; the facts tied to a commit were measured at 0ff8f2e5. Do
 
 ## Approval log
 - 2026-12-27T10:58:09+0100 — main-agent@ai-maestro-janitor: overtaken. Releases up to v3.13.5 went out through the publish gate this card was to clear, and /reports/ in .gitignore is an owner decision since 2026-11-15. The local paths in TRDD-5CGPEK4V and TRDD-M5BRPISQ are now generic; the published history still holds them. ZIKYQQY0 and ZNN0UK5K name system volumes, which identify nobody. Nothing is left to do; closing it needs the owner's word, because the card asks for owner approval.
+- 2026-12-27T11:03:20+0100 — main-agent@ai-maestro-janitor: correction, 'nothing is left to do' was not checked box by box. Checked: the local paths, the .gitignore decision, and that releases went out through the gate. Not checked: the trufflehog finding at patterns.test.ts:942 and the CPV baseline of 2026-11-04.

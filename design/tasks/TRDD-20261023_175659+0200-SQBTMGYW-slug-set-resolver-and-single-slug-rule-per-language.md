@@ -4,7 +4,7 @@ title: Slug-set resolver and single slug rule per language
 column: backburner
 status: tasked
 created: 2026-10-23T17:56:59+0200
-updated: 2026-12-27T10:38:55+0100
+updated: 2026-12-27T11:03:20+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -43,3 +43,4 @@ Spec: design/specs/wikimem-layout-spec.md 0.2.9 (draft). Implements WL-3, WL-4, 
 ## Notes
 
 2026-12-27, main-agent@ai-maestro-janitor: two gaps in spec rule WL-24, with a proposal for each, not yet decided. (1) The rule does not say what happens when no other project root with the same id is known on the machine: proposal, do not adopt by itself, list and report. (2) A moved project without cards and without the project-id file has its id only in the remembered state, and E5 needs the id to find that state: proposal, report the state as orphaned and ask, never guess. Settle both in the spec before the resolver is written.
+2026-12-27, main-agent@ai-maestro-janitor: TRDD-0IJFCD2V is done. Use fact F27 and the lookup in WL-3: at most 200 characters, else the first 200 plus a suffix that is never computed. F27 comes from Anthropic's SDK source, not from the CLI, so before this card builds on it, launch Claude Code once from a path whose slug is over 200 characters and check the folder name. The one cut folder that F1 counted in October 2026 is no longer on this host.
