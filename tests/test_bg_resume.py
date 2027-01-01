@@ -23,6 +23,7 @@ import global_state  # noqa: E402
 import memory_launch  # noqa: E402
 import ticket_launch  # noqa: E402
 import tickets  # noqa: E402
+from exe_path import exe  # noqa: E402
 from test_ticket_launch import TITLE, Env, _load, _open, _sdir, env  # noqa: E402, F401 - the fixture
 
 SID = "11111111-2222-4333-8444-555555555555"
@@ -218,9 +219,9 @@ def test_a_new_agent_starts_from_the_commits_of_the_lost_one(env: Env) -> None:
     root = env.project("p")
     old = bg_launch.make_worktree(root, "T-AAAAAAAA-1000000001")
     assert bg_launch.previous_branch(root, "T-AAAAAAAA") == "", "a branch without commits of its own is no work"
-    subprocess.run(["git", "-C", str(old), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "half done"], check=True)
+    subprocess.run([exe("git"), "-C", str(old), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "half done"], check=True)
     base = bg_launch.previous_branch(root, "T-AAAAAAAA")
     assert base == "janitor/T-AAAAAAAA-1000000001"
     new = bg_launch.make_worktree(root, "T-AAAAAAAA-1000000002", base)
-    log = subprocess.run(["git", "-C", str(new), "log", "-1", "--format=%s"], capture_output=True, text=True, check=True)
+    log = subprocess.run([exe("git"), "-C", str(new), "log", "-1", "--format=%s"], capture_output=True, text=True, check=True)
     assert log.stdout.strip() == "half done"

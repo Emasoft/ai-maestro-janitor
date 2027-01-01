@@ -697,8 +697,7 @@ def _stop_on_signals(git_pid: int | None) -> Iterator[None]:
         raise _Interrupted
 
     def watch(signum: int, frame: object) -> None:
-        assert git_pid is not None  # the timer is armed only then
-        if _gone(git_pid):
+        if git_pid is not None and _gone(git_pid):  # the timer is armed only with a git_pid
             stop(signum, frame)
 
     previous = {sig: signal.signal(sig, stop) for sig in handled}

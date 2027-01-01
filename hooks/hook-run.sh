@@ -69,7 +69,7 @@ while :; do
       # folder, which must then stay the project; a relative path would not resolve from /.
       if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
         case "$script:$tmp" in
-          /*:/*) cd / 2>/dev/null && export JANITOR_HOOK_FROM_ROOT=1 ;;
+        /*:/*) cd / 2>/dev/null && export JANITOR_HOOK_FROM_ROOT=1 ;;
         esac
       fi
       continue
