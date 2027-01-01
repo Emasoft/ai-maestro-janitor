@@ -619,8 +619,61 @@ def test_ensure_on_a_tracked_hooks_folder_exits_3_with_the_line_and_writes_nothi
     assert done.returncode == 3, done.stderr
     lines = done.stdout.splitlines()
     assert lines[0] == f"tracked: {tracked}"
-    assert lines[1].startswith("add: ") and "shield-hook-stub.py" in lines[1] and lines[1].endswith("|| exit $?")
+    assert lines[1].startswith("add: ") and "shield-hook-stub.py" in lines[1] and "|| exit $?" in lines[1]
     assert sorted(p.name for p in tracked.iterdir()) == ["pre-push"]
+
+
+def _tracked_ensure(box: Box, *extra: str) -> str:
+    """Make core.hooksPath a git-tracked folder, run ensure (exit 3) and return the text after `add: `; the home path never appears."""
+    box.init()
+    tracked = box.repo / "git-hooks"
+    tracked.mkdir()
+    (tracked / "pre-push").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    box.git(box.repo, "add", "git-hooks/pre-push")
+    box.git(box.repo, "commit", "-q", "-m", "hooks")
+    box.git(box.repo, "config", "core.hooksPath", "git-hooks")
+    done = box.hook("ensure", None, *extra)
+    assert done.returncode == 3, done.stderr
+    add = done.stdout.splitlines()[1]
+    assert add.startswith("add: ") and str(box.home_dir) not in done.stdout, done.stdout
+    return add.removeprefix("add: ")
+
+
+def _run_line(line: str, home: Path) -> subprocess.CompletedProcess[str]:
+    """Run a tracked-hook line the way a pre-commit runs it, with HOME set to home."""
+    return subprocess.run(["/bin/sh", "-c", line], capture_output=True, text=True, timeout=TIMEOUT_S, env={"HOME": str(home), "PATH": "/usr/bin:/bin"}, check=False)
+
+
+@needs_ubs
+def test_the_tracked_line_is_home_relative_and_runs_three_ways(box: Box) -> None:
+    """janitor#394: the committed line names "$HOME/...", never the home path. It runs the stub and keeps its exit code, refuses the
+    commit when the DATA folder exists without the stub (PRRD G28.1), and lets the commit go with a warning where the janitor is absent."""
+    line = _tracked_ensure(box)
+    rel = box.data.relative_to(box.home_dir)
+    assert f'janitor_shield_data="$HOME/{rel.as_posix()}";' in line, line
+    homes = box.base / "homes"
+    with_stub = homes / "with stub"  # WHY the space: the "$HOME/..." form must stay one word when HOME holds a space
+    (with_stub / rel).mkdir(parents=True)
+    fake = with_stub / rel / "shield-hook-stub.py"
+    fake.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+    fake.chmod(0o755)
+    assert _run_line(line, with_stub).returncode == 7
+    data_only = homes / "data only"
+    (data_only / rel).mkdir(parents=True)
+    refused = _run_line(line, data_only)
+    assert refused.returncode == 1 and "commit REFUSED" in refused.stderr, refused.stderr
+    no_janitor = homes / "no janitor"
+    no_janitor.mkdir(parents=True)
+    skipped = _run_line(line, no_janitor)
+    assert skipped.returncode == 0 and "secret scan skipped" in skipped.stderr, skipped.stderr
+
+
+@needs_ubs
+def test_the_tracked_line_names_a_data_folder_outside_home_by_its_absolute_path(box: Box) -> None:
+    """A DATA folder outside HOME has no "$HOME/..." form: the line names it by its absolute path."""
+    outside = box.base / "outside-data"
+    line = _tracked_ensure(box, "--data-dir", str(outside))
+    assert f"janitor_shield_data={outside};" in line, line
 
 
 def test_ensure_with_a_missing_tool_exits_4_and_changes_nothing(box: Box) -> None:

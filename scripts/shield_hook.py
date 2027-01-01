@@ -208,9 +208,42 @@ def _prepare_stubs(plugin_root: Path, data_dir: Path, pin: bool) -> Path:
     return stub
 
 
+def _home_relative(path: Path) -> str:
+    """A path as a committed hook line holds it: `"$HOME/<rest>"` under this account's home folder, else the shell-quoted absolute path.
+
+    WHY (janitor#394, TRDD-8NPTQ1QB): a tracked pre-commit is pushed to every clone. An absolute home path puts the username into the
+    public history and names a folder that exists on one machine only.
+    """
+    home = Path(os.path.abspath(Path.home()))
+    full = Path(os.path.abspath(path))
+    try:
+        rest = full.relative_to(home).as_posix()
+    except ValueError:
+        return shlex.quote(str(full))
+    # WHY these checks: a home of "/" makes every path relative to it, and inside double quotes $ ` \ " and a newline keep a meaning.
+    if home == Path(home.anchor) or rest in ("", ".") or any(ch in rest for ch in '$`\\"\n'):
+        return shlex.quote(str(full))
+    return f'"$HOME/{rest}"'
+
+
 def _tracked_line(stub: Path, plugin_root: Path, pin: bool) -> str:
-    """The exact line the owner adds to a tracked pre-commit, after its existing checks."""
-    return shlex.quote(str(stub)) + (f" --plugin-root {shlex.quote(str(plugin_root))}" if pin else "") + " || exit $?"
+    """The one line the owner adds to a tracked pre-commit, after its existing checks.
+
+    WHY three outcomes (janitor#394, TRDD-8NPTQ1QB): the line is committed and runs on every clone. With the stub in the janitor DATA
+    folder it runs the stub and stops on its exit code. With the DATA folder but no stub it refuses the commit, because the scan is always
+    on where the janitor is installed (PRRD G28.1). With no DATA folder the janitor is not installed on that machine: it warns on stderr
+    and lets the commit go, so a clone without the janitor can still commit.
+    """
+    run = f'"$janitor_shield_data"/{STUB_NAME}'
+    if pin:
+        run += f" --plugin-root {_home_relative(plugin_root)}"
+    return (
+        f"janitor_shield_data={_home_relative(stub.parent)}; "
+        f'if [ -f "$janitor_shield_data"/{STUB_NAME} ]; then {run} || exit $?; '
+        f'elif [ -d "$janitor_shield_data" ]; then echo "janitor shield pre-commit: commit REFUSED, {STUB_NAME} is missing from the janitor DATA folder;'
+        ' run scripts/shield_hook.py ensure from the janitor plugin folder" >&2; exit 1; '
+        'else echo "janitor shield pre-commit: the janitor is not installed on this machine, secret scan skipped" >&2; fi'
+    )
 
 
 def _write_hook(target: Path, stub: Path, plugin_root: Path, pin: bool) -> str:
