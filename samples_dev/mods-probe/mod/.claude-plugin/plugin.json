@@ -1,0 +1,6 @@
+{
+  "name": "mods-probe",
+  "version": "0.0.1",
+  "description": "Throwaway probe mod for TRDD-M7RALXUW: logs what $.command.run, $.prompt.submit and $.agent.spawn actually do",
+  "author": { "name": "Emasoft" }
+}

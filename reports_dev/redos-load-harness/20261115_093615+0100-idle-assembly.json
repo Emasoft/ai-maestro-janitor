@@ -1,0 +1,36 @@
+{
+  "kind": "idle-assembly",
+  "head": "207fb817",
+  "clean": true,
+  "valid": true,
+  "invalid_reason": null,
+  "timed_out": false,
+  "claude_exit": 0,
+  "seconds": 21.7,
+  "load_start": 6.2822265625,
+  "load_end": 10.9248046875,
+  "rows": 13,
+  "verdicts": {
+    "L1": "linear",
+    "L1c": "linear",
+    "L2d": "linear",
+    "L3": "linear",
+    "L3b": "linear",
+    "L3c": "linear",
+    "Q1": "superlinear",
+    "Q2": "superlinear",
+    "Q2b": "superlinear",
+    "Q3": "superlinear",
+    "Q4": "superlinear",
+    "Q5": "superlinear",
+    "Q6": "superlinear"
+  },
+  "z41": {
+    "8 times the text takes under 12 times as long, with a URL count that grows with the text": "pass",
+    "the same growth followed by a short, self-contained URL password still hides exactly that password at both sizes": "pass"
+  },
+  "collateral": [],
+  "pass": 965,
+  "fail": 0,
+  "raw_output": "<repo>/reports_dev/redos-load-harness/20261115_093615+0100-idle-output.txt"
+}

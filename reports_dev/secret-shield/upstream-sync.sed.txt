@@ -1,0 +1,1 @@
+sed -e 's#../hooks/patterns#../patterns#' -e 's#../hooks/rows#../rows#' -e 's#db\.internal#db.acme.io#g' -e 's#~/#~/#g' -e 's#~/#~/#g'

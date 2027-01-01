@@ -1,0 +1,219 @@
+diff --git a/scripts/detectors/claudemd-migration-queue.py b/scripts/detectors/claudemd-migration-queue.py
+deleted file mode 100755
+index 61e9ef43c..000000000
+--- a/scripts/detectors/claudemd-migration-queue.py
++++ /dev/null
+@@ -1,36 +0,0 @@
+-#!/usr/bin/env -S uv run --script --quiet
+-# /// script
+-# requires-python = ">=3.11"
+-# ///
+-"""claudemd-migration-queue — records CLAUDE.md wikimem-index drift without writing it.
+-
+-Any write to CLAUDE.md invalidates the prompt-cache prefix for EVERY Claude session on the
+-machine (TRDD-LFSWY0C6) — the diff size is irrelevant. So this detector is READ-ONLY: it
+-only queues the free-rider write for `scripts/hooks/post-compact-resume.py` to perform at a
+-moment that is already paying the invalidation. It never touches CLAUDE.md itself.
+-"""
+-
+-from __future__ import annotations
+-
+-import sys
+-from pathlib import Path
+-
+-_HERE = Path(__file__).resolve().parent
+-sys.path.insert(0, str(_HERE.parent))
+-sys.path.insert(0, str(_HERE.parent / "lib"))
+-
+-import claudemd_queue  # noqa: E402
+-import repomap_generate as rg  # noqa: E402
+-import state  # noqa: E402
+-
+-
+-def main() -> int:
+-    state.init_state()
+-    root = rg._resolve_root(None)
+-    if claudemd_queue.queue_if_stale(root):
+-        print("[claudemd-migration-queue] CLAUDE.md wikimem index is stale — queued, will drain on next compaction")
+-    return 0
+-
+-
+-if __name__ == "__main__":
+-    sys.exit(main())
+diff --git a/scripts/dispatch.py b/scripts/dispatch.py
+index 59d418981..2261efed5 100755
+--- a/scripts/dispatch.py
++++ b/scripts/dispatch.py
+@@ -196,12 +196,6 @@ _DETECTORS: list[tuple[str, int, str]] = [
+     ("settings-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_SETTINGS_SCOPE_DRIFT_INTERVAL"),
+     ("subagent-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_SUBAGENT_SCOPE_DRIFT_INTERVAL"),
+     ("claude-md-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_CLAUDE_MD_SCOPE_DRIFT_INTERVAL"),
+-    # claudemd-migration-queue (TRDD-LFSWY0C6): READ-ONLY. Detects CLAUDE.md wikimem-index
+-    # drift and QUEUES the write (a marker file) — never writes CLAUDE.md itself, because
+-    # any write invalidates the prompt-cache prefix for every session on the machine. The
+-    # queued write drains in scripts/hooks/post-compact-resume.py, a moment that already
+-    # pays the invalidation.
+-    ("claudemd-migration-queue", 3600, "CLAUDE_PLUGIN_OPTION_CLAUDEMD_MIGRATION_QUEUE_INTERVAL"),
+     ("cross-scope-reference-drift", 3600, "CLAUDE_PLUGIN_OPTION_CROSS_SCOPE_REFERENCE_DRIFT_INTERVAL"),
+     # v0.5.1 additions — security monitoring (CI/CD + repo hardening). Both
+     # are READ-ONLY: they surface findings, they never mutate the repo.
+@@ -790,11 +784,6 @@ _ADVISORY_DETECTORS = frozenset({
+     # line carrying the word HIGH, which `_URGENT_LINE_RE` keeps on stdout, and the entry is exempt from
+     # the once-a-day dedupe (`_REPEAT_EVERY_FIRE_DETECTORS`).
+     "gitignore-coverage",
+-    # Deferred by construction: `queue_if_stale` only records that a CLAUDE.md write is owed and
+-    # the marker is drained by the next compaction, so the detector reports the SAME stale index
+-    # on every hourly fire until then — a line no reader can act on, repeating for as long as the
+-    # deferral lasts. That is the janitor#276 shape exactly, and this list is where it is cured.
+-    "claudemd-migration-queue",
+     "runaway-file-growth",
+     # repo-state (TRDD-DG2V7D5P) is informational: ahead/behind counts and unreleased-commit
+     # tallies are "consider pushing / consider publishing", never an incident.
+diff --git a/scripts/lib/claudemd_queue.py b/scripts/lib/claudemd_queue.py
+deleted file mode 100755
+index b89de0b95..000000000
+--- a/scripts/lib/claudemd_queue.py
++++ /dev/null
+@@ -1,52 +0,0 @@
+-#!/usr/bin/env -S uv run --script --quiet
+-# /// script
+-# requires-python = ">=3.11"
+-# ///
+-"""claudemd_queue — free-rider scheduling for the CLAUDE.md wikimem-index write (TRDD-LFSWY0C6).
+-
+-Any write to CLAUDE.md invalidates the prompt-cache prefix for EVERY Claude session on the
+-machine, and re-bills it at 1.25x regardless of diff size. So this module never writes
+-CLAUDE.md on its own cadence: `queue_if_stale` only RECORDS that a write is owed (a marker
+-file), and `drain_if_queued` performs the deferred write, but only when called from a moment
+-that is ALREADY paying the invalidation (e.g. PostCompact, which rebuilds the prefix anyway).
+-"""
+-
+-from __future__ import annotations
+-
+-import sys
+-from pathlib import Path
+-
+-_LIB = Path(__file__).resolve().parent
+-_SCRIPTS = _LIB.parent
+-sys.path.insert(0, str(_SCRIPTS))
+-sys.path.insert(0, str(_LIB))
+-
+-import claudemd_slim as cms  # noqa: E402
+-import state  # noqa: E402
+-
+-_MARKER_REL = Path(".janitor") / "state" / "claudemd-migration-pending.flag"
+-
+-
+-def queue_if_stale(root: Path) -> bool:
+-    """READ-ONLY: detect CLAUDE.md wikimem-index drift and record it. Never writes CLAUDE.md."""
+-    claude_md = root / "CLAUDE.md"
+-    if not claude_md.is_file():
+-        return False
+-    text = claude_md.read_text(encoding="utf-8")
+-    pages = cms.scan_pages(cms._memdir(root))
+-    stale = cms.index_is_stale(text, pages)
+-    violations = cms.slim_violations(text)
+-    if not stale and not violations:
+-        return False
+-    state.atomic_write(root / _MARKER_REL, "1\n")
+-    return True
+-
+-
+-def drain_if_queued(root: Path) -> bool:
+-    """If a pending marker exists, perform the deferred write now and clear the marker."""
+-    marker = root / _MARKER_REL
+-    if not marker.is_file():
+-        return False
+-    cms.cmd_index(root, to_stdout=False)
+-    marker.unlink(missing_ok=True)
+-    return True
+diff --git a/tests/test_claudemd_queue.py b/tests/test_claudemd_queue.py
+deleted file mode 100644
+index 39fae72e6..000000000
+--- a/tests/test_claudemd_queue.py
++++ /dev/null
+@@ -1,84 +0,0 @@
+-"""Tests for the CLAUDE.md free-rider write queue (TRDD-LFSWY0C6).
+-
+-Any write to CLAUDE.md invalidates the prompt-cache prefix for every session on the
+-machine, so `queue_if_stale` must NEVER write it — only `drain_if_queued`, called from a
+-moment (PostCompact) that already pays the invalidation. The RED test is the whole point
+-of this card: detecting drift must leave CLAUDE.md byte-identical.
+-"""
+-
+-from __future__ import annotations
+-
+-import sys
+-from pathlib import Path
+-
+-_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+-sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))
+-sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
+-
+-import claudemd_queue as cq  # noqa: E402
+-
+-_MARKER_REL = ".janitor/state/claudemd-migration-pending.flag"
+-
+-
+-def _drifted_repo(tmp_path: Path) -> Path:
+-    """A repo with one real wikimem page and a CLAUDE.md carrying no wikimem-index
+-    fence at all — `index_is_stale` is unconditionally True in that state."""
+-    memdir = tmp_path / ".claude" / "project" / "memory"
+-    memdir.mkdir(parents=True)
+-    (memdir / "some-page.md").write_text(
+-        '---\nname: some-page\ndescription: "a symptom"\nocd: 2026-08-01\nlmd: 2026-08-01\n'
+-        "metadata:\n  node_type: memory\n  type: project\n  tier: component\n---\nbody\n",
+-        encoding="utf-8",
+-    )
+-    (tmp_path / "CLAUDE.md").write_text(
+-        "# demo\n\nSee https://github.com/example/demo\n", encoding="utf-8"
+-    )
+-    return tmp_path
+-
+-
+-def test_queue_if_stale_marks_pending_without_touching_claude_md(tmp_path: Path) -> None:
+-    """RED case: drift is detected and recorded, but CLAUDE.md's bytes never move."""
+-    root = _drifted_repo(tmp_path)
+-    before = (root / "CLAUDE.md").read_bytes()
+-    assert cq.queue_if_stale(root) is True
+-    after = (root / "CLAUDE.md").read_bytes()
+-    assert after == before
+-    assert (root / _MARKER_REL).is_file()
+-
+-
+-def test_queue_if_stale_no_claude_md_is_a_noop(tmp_path: Path) -> None:
+-    """No CLAUDE.md at all -> nothing to queue, nothing marked."""
+-    root = tmp_path / "no-claude-md"
+-    root.mkdir()
+-    assert cq.queue_if_stale(root) is False
+-    assert not (root / _MARKER_REL).exists()
+-
+-
+-def test_drain_if_queued_without_marker_is_a_noop(tmp_path: Path) -> None:
+-    """No pending marker -> drain performs no write and reports False."""
+-    root = _drifted_repo(tmp_path)
+-    before = (root / "CLAUDE.md").read_bytes()
+-    assert cq.drain_if_queued(root) is False
+-    assert (root / "CLAUDE.md").read_bytes() == before
+-
+-
+-def test_drain_if_queued_with_marker_writes_and_clears(tmp_path: Path) -> None:
+-    """A pending marker -> drain performs the deferred write and removes the marker."""
+-    root = _drifted_repo(tmp_path)
+-    assert cq.queue_if_stale(root) is True
+-    marker = root / _MARKER_REL
+-    assert marker.is_file()
+-
+-    assert cq.drain_if_queued(root) is True
+-    assert not marker.exists()
+-    written = (root / "CLAUDE.md").read_text(encoding="utf-8")
+-    assert "JANITOR-WIKIMEM-INDEX-START" in written
+-
+-
+-def test_round_trip_queue_drain_leaves_nothing_pending(tmp_path: Path) -> None:
+-    """queue -> drain -> queue_if_stale now sees a fresh index and reports no drift."""
+-    root = _drifted_repo(tmp_path)
+-    assert cq.queue_if_stale(root) is True
+-    assert cq.drain_if_queued(root) is True
+-    assert cq.queue_if_stale(root) is False
+-    assert not (root / _MARKER_REL).exists()

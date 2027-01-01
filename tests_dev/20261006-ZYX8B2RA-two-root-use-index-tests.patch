@@ -1,0 +1,76 @@
+diff --git a/scripts/memgrep/tests/cli.rs b/scripts/memgrep/tests/cli.rs
+index d7ec82ad..b623281a 100644
+--- a/scripts/memgrep/tests/cli.rs
++++ b/scripts/memgrep/tests/cli.rs
+@@ -1658,6 +1658,71 @@ fn recall_index_absent_falls_back_to_walk() {
+     );
+ }
+ 
++
++#[test]
++fn recall_use_index_with_two_roots_searches_both() {
++    // `recall --use-index` over two indexed roots must return notes from BOTH, in either order (TRDD-ZYX8B2RA).
++    let a = TempDir::new("two-a");
++    let b = TempDir::new("two-b");
++    a.write(
++        "noteone.md",
++        "---\ndescription: zebra quokka keychain dialog\ntags: [x]\n---\n# One\n\nBody one.\n",
++    );
++    b.write(
++        "notetwo.md",
++        "---\ndescription: zebra quokka keychain dialog\ntags: [x]\n---\n# Two\n\nBody two.\n",
++    );
++    run(&["reindex", a.as_str()]);
++    run(&["reindex", b.as_str()]);
++    for (p, q) in [(&a, &b), (&b, &a)] {
++        let o = run(&[
++            "recall",
++            "zebra quokka keychain",
++            p.as_str(),
++            q.as_str(),
++            "--use-index",
++            "--top",
++            "10",
++        ]);
++        assert!(
++            o.contains("noteone") && o.contains("notetwo"),
++            "--use-index with two roots must search both:\n{o}"
++        );
++    }
++}
++
++#[test]
++fn find_use_index_with_two_roots_searches_both() {
++    // `find --use-index` over two indexed roots must return notes from BOTH, in either order (TRDD-ZYX8B2RA).
++    let a = TempDir::new("ftwo-a");
++    let b = TempDir::new("ftwo-b");
++    a.write(
++        "noteone.md",
++        "---\ndescription: zebra quokka keychain dialog\ntags: [x]\n---\n# One\n\nBody one.\n",
++    );
++    b.write(
++        "notetwo.md",
++        "---\ndescription: zebra quokka keychain dialog\ntags: [x]\n---\n# Two\n\nBody two.\n",
++    );
++    run(&["reindex", a.as_str()]);
++    run(&["reindex", b.as_str()]);
++    for (p, q) in [(&a, &b), (&b, &a)] {
++        let o = run(&[
++            "find",
++            "zebra quokka",
++            p.as_str(),
++            q.as_str(),
++            "--use-index",
++            "--top",
++            "10",
++        ]);
++        assert!(
++            o.contains("noteone") && o.contains("notetwo"),
++            "find --use-index with two roots must search both:\n{o}"
++        );
++    }
++}
++
+ #[test]
+ fn recall_auto_uses_fresh_index_else_walks() {
+     // Without --use-index, recall auto-uses a FRESH index when present, but a corpus file newer than

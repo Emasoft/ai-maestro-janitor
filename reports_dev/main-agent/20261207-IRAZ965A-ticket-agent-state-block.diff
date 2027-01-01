@@ -1,0 +1,26 @@
+diff --git a/design/tasks/TRDD-20261126_213609+0100-IRAZ965A-orphaned-memory-maintenance-passes-stay-unclaimed-after-the-.md b/design/tasks/TRDD-20261126_213609+0100-IRAZ965A-orphaned-memory-maintenance-passes-stay-unclaimed-after-the-.md
+index 2aaf0ec18..0f19966c7 100644
+--- a/design/tasks/TRDD-20261126_213609+0100-IRAZ965A-orphaned-memory-maintenance-passes-stay-unclaimed-after-the-.md
++++ b/design/tasks/TRDD-20261126_213609+0100-IRAZ965A-orphaned-memory-maintenance-passes-stay-unclaimed-after-the-.md
+@@ -4,7 +4,7 @@ title: Orphaned memory-maintenance passes stay unclaimed after the heartbeat sto
+ column: backburner
+ status: tasked
+ created: 2026-11-26T21:36:09+0100
+-updated: 2026-11-26T21:36:09+0100
++updated: 2026-12-05T07:25:27+0100
+ current-owner: main-agent@ai-maestro-janitor
+ created-by: main-agent@ai-maestro-janitor
+ task-type: bugfix
+@@ -21,6 +21,12 @@ approval-datetime: 2026-11-26T21:36:09+0100
+ 
+ # Orphaned memory-maintenance passes stay unclaimed after the heartbeat stops
+ 
++## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2026-12-05
++
++- T-UN1P9JCD reproduced the still-current, unclaimed LOCAL harvest: age 92040s, cadence 86400.0s, LOCAL factor 1, last-run stamp equal to dispatch stamp. The originating heartbeat transcript contains the bare harvest marker in dispatcher stdout, no worker spawn before the reply, and a reply that explicitly deferred action because of load. This run stopped at emit → spawn, not at claim.
++- NEXT ACTION: decide how a load-deferred marker can be retried after load falls, without bypassing the load pause, spawning duplicate workers, or changing another scope’s dispatch. Validate the recovery path with a regression that fails before the fix. Raising the alert threshold (TRDD-HZROIRJY) does not repair dispatch. PRRD G34.1: keep the recurring defect tracked here.
++- No scheduler, alert, or pending state changed during this ticket; the previous observations below are historical.
++
+ ## Symptom
+ 
+ Ledger finding MEMPASS-ORPHANED (orphaned-memory-maint), ticket T-2I9CXFKZ, first recorded 2026-11-26 21:10:35 +0100 for three pending LOCAL passes: consolidate (stamped 2026-11-19 13:33, unclaimed 7.3d), enrich (stamped 2026-11-20 06:53, unclaimed 6.6d), and atomize (already superseded). Same run recorded MEMPASS-STALE-CLAIM for an older claim. orphaned-memory-maint.log shows MEMPASS-ORPHANED, STALE-CLAIM and REPORT-MISSING records recurring since 2026-08-14.

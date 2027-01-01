@@ -1,0 +1,134 @@
+diff --git a/hooks/secret-shield/patterns.ts b/hooks/secret-shield/patterns.ts
+index 11ce4713b..103fdcfc8 100644
+--- a/hooks/secret-shield/patterns.ts
++++ b/hooks/secret-shield/patterns.ts
+@@ -123,7 +123,9 @@ const TOKENS: readonly Rule[] = [
+ export const TOKEN_ORDER: readonly (readonly [string, string, string])[] = TOKENS.map(rule => [rule.kind, rule.pattern.source, rule.pattern.flags] as const)
+ 
+ // A value that is obviously not a real secret: a reference, a placeholder.
+-const PLACEHOLDER = /^(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\(.*\)|\{\{.*\}\}|<[^>]*>|\*+|x+|X+|\.{3}|…|changeme|change_me|password|passwd|secret|token|your[-_ a-z]*|example|dummy|test|none|null|nil|undefined|true|false|empty|redacted|process\.env\.\w+|os\.environ.*|env\(.*\))$/i
++// WHY `\[redacted\]`: a bracketed redaction marker (`[REDACTED]`, `[redacted]`) is what another sanitizer writes in place of a secret, so a test or a doc that quotes it
++// holds no credential; the angle form `<REDACTED>` was already covered by `<[^>]*>`. Without it the staged scan refused such a line as an `assignment` (issue #402, TRDD-JD7QVZQJ).
++const PLACEHOLDER = /^(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|\$\(.*\)|\{\{.*\}\}|<[^>]*>|\[redacted\]|\*+|x+|X+|\.{3}|…|changeme|change_me|password|passwd|secret|token|your[-_ a-z]*|example|dummy|test|none|null|nil|undefined|true|false|empty|redacted|process\.env\.\w+|os\.environ.*|env\(.*\))$/i
+ 
+ // Names that say "this value is a secret", matched on the snake_case form
+ // (`apiKey` reads `api_key`) so `tokenizer` and `max_tokens` do not count...
+@@ -161,13 +163,37 @@ function strongValue(value: string): boolean {
+   return /^[A-Za-z0-9+/]{40,}={0,2}$/.test(value) && /[A-Z]/.test(value) && /[a-z]/.test(value) && /\d/.test(value)
+ }
+ 
++/**
++ * An unquoted numeric code literal: thousands-grouped with `_` (`2_000_000`, `512_000`, `1_024.000`: a first group of 1-3 digits, then groups of exactly 3), a product, quotient or remainder of digit runs (`60*1000`), or a single-dot decimal with a short whole part (`0.000001`).
++ * WHY so narrow (owner rule: the shield never weakens on real secrets): `1234_5678_9012`, `[sample-phone]`, `1234+5678`, `12345678.9012`, `1234-5678-9012`, `192.168.1.100` and a bare 8-or-more digit run read as a PIN, phone, account number, key or host, so they are not literals here.
++ * WHY flat class tests, no repeated group holding a quantifier: skillaudit REGEX_DOS flags that shape (see isLowercaseSlug).
++ */
++function isNumericLiteral(value: string): boolean {
++  const dot = value.indexOf('.')
++  const whole = dot === -1 ? value : value.slice(0, dot)
++  const frac = dot === -1 ? '' : value.slice(dot + 1)
++  const grouped = /^[\d_]+$/.test(whole) && /^\d{1,3}_/.test(whole) && !/_\d{0,2}(_|$)/.test(whole) && !/_\d{4}/.test(whole)
++  // A single-dot decimal with a short whole part (`0.000001`, `1.5`) or a thousands-grouped one (`1_024.000`); a long whole part (`12345678.9012`) reads as an account number or a key.
++  // Every operand and fraction is at most 7 digits (the same bound as `^\d{1,7}$` above): a long digit-only run on either side reads as a key, not a literal.
++  if (dot !== -1) return /^\d{1,7}$/.test(frac) && (/^\d{1,3}$/.test(whole) || (grouped && whole.length <= 15))
++  if (grouped) return whole.length <= 15
++  // A product, quotient or remainder of digit runs (`60*1000`), none doubled, none leading or trailing. `+` is not an operator here: `1234+5678` and `[sample-phone]` read as a sum-shaped PIN or a phone number.
++  return /^[\d*\/%]+$/.test(value) && /^\d/.test(value) && /\d$/.test(value) && /[*\/%]/.test(value) && !/[*\/%]{2}/.test(value) && !/\d{8}/.test(value)
++}
++
+ function looksSecret(value: string, isQuoted: boolean): boolean {
+   if (value === '' || MARK.test(value) || PLACEHOLDER.test(value)) return false
+   // A value partly made of markers (a token inside it was hidden first) is judged on what is left, so a secret written next to a token is not shown just because the token was hidden.
+   const rest = value.replace(MARKS, '')
+   if (rest !== value) return looksSecret(rest, isQuoted)
+   if (/^\d{1,7}$/.test(value)) return false
++  // A QUOTED value is never exempted below, whatever it holds: `password: "[REDACTED]"` or `"▁▂▃▄"` is a plausible PIN, account number or passphrase, and the shield does not weaken on those (owner rule).
+   if (isQuoted) return value.length >= 3 && !/\s/.test(value)
++  // WHY (issue #410, TRDD-UCPUWS0H): an UNQUOTED numeric code literal (`2_000_000`, `15_000`, `60*1000`, `0.000001`) or run of drawing glyphs is not a credential, but the length-and-digit rule at the end hid them
++  // whenever the NAME held a trigger word (`tokenWeather_SLOW_STEP_MS = 15_000`; `secret_guard_gitleaks_max` and `token_weather_slow_step_ms` both match SECRET_NAME and neither ends in a NOT_SECRET_NAME suffix, so a gate on the name
++  // fixes none of them). isNumericLiteral is deliberately narrow: a value that could be a PIN, phone, account number or host (a bare digit run, `1234-5678-9012`, `1234_5678_9012`, `[sample-phone]`, `192.168.1.100`) is still judged as before.
++  if (isNumericLiteral(value)) return false
++  if (/^[\u{2190}-\u{21FF}\u{2500}-\u{25FF}\u{2800}-\u{28FF}]+$/u.test(value)) return false
+   // Unquoted: a code expression (`get_token()`, `self.token`) is not a secret.
+   if (/[\s()[\]{};,]/.test(value)) return false
+   if (/^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/.test(value)) return false
+diff --git a/hooks/secret-shield/tests/patterns.test.ts b/hooks/secret-shield/tests/patterns.test.ts
+index 92e72f766..e549d006b 100644
+--- a/hooks/secret-shield/tests/patterns.test.ts
++++ b/hooks/secret-shield/tests/patterns.test.ts
+@@ -2346,6 +2346,76 @@ describe('names and values that look like keys but are not stay visible', () =>
+   }
+ })
+ 
++// Issues #410 (TRDD-UCPUWS0H) and #402 (TRDD-JD7QVZQJ): an UNQUOTED numeric literal or glyph run and a bracketed redaction marker are not credentials, even when the NAME holds a trigger word; a QUOTED value under a secret-like name stays hidden.
++describe('unquoted numeric literals and redaction markers stay visible; quoted values and real secrets are still hidden', () => {
++  const BS = String.fromCharCode(92)
++  const visible = [
++    // #410: the six lines the scan reported, and the arithmetic form.
++    `const secretGuard_GITLEAKS_MAX = 2_000_000`,
++    `const secretGuard_GITLEAKS_OUTPUT_MAX = 512_000`,
++    `const secretGuard_SCALE = 1_024.000`,
++    `const tokenWeather_SLOW_STEP_MS = 15_000`,
++    `const tokenWeather_SLOWER_STEP_MS = 30_000`,
++    `const secretGuard_EPSILON = 0.000001`,
++    // Control, passes without the fix too: unquoted with spaces, so the code-expression branch already kept it visible.
++    `const tokenWeather_FAST_BELOW_MS = 2 * 60_000`,
++    `const tokenWeather_WINDOW_MS = 60*1000`,
++    // Controls, pass without the fix too: the name is not secret-like, so no assignment rule reads the quoted value.
++    `const LIMIT = "2_000_000"`,
++    `const sessionLength = "1234-5678-9012"`,
++    // #410, unquoted run of 16 drawing glyphs (shorter than 16 with no digit was already visible, so only 16 or more fails without the fix).
++    `tokenWeather_BARS=[REDACTED]`,
++    // #402: bracketed and angle redaction markers, plain, quoted, JSON and escaped JSON.
++    `password: "[REDACTED]"`,
++    `password = "[REDACTED]"`,
++    // Control, passes without the fix too: the angle form was already a placeholder (`<[^>]*>`).
++    `password: <REDACTED>`,
++    `{"password": "[REDACTED-BY-SECRET-SHIELD. Type: assignment. ID: da961811-1057-4303-a79e-14afa1bd9d52]"}`,
++    `{${BS}"password${BS}": ${BS}"[REDACTED]${BS}"}`,
++    `assert out == "{${BS}"password${BS}": ${BS}"[REDACTED]${BS}"}"`,
++  ]
++  for (const line of visible) {
++    test(line, () => {
++      for (const out of threeWays(line)) expect(out).toBe(line)
++    })
++  }
++
++  // WHY these still hide: the exemptions are for a whole numeric literal, a whole glyph run and a whole marker, never for a value that merely contains one.
++  const hidden: Array<[string, string]> = [
++    [j(`TOKEN=`, `1234567`, `8901234`), `TOKEN=${ASSIGNED}`],
++    [j(`API_KEY=`, `a2_000`, `_000x`), `API_KEY=${ASSIGNED}`],
++    [j(`const apiKey = "`, `ab_2_000`, `_000"`), `const apiKey = "${ASSIGNED}"`],
++    [j(`password: "▁▂`, `abcdef"`), `password: "${ASSIGNED}"`],
++    [j(`password: "[REDACTED]`, `x9z"`), `password: "${ASSIGNED}"`],
++    [j(`SECRET_KEY_BASE=`, `3f9a8b7c6d`, `5e4f3a2b1c`), `SECRET_KEY_BASE=${ASSIGNED}`],
++    // Owner rule: a QUOTED value under a secret-like name stays hidden even when it is only digits and separators, or only glyphs (a plausible PIN, account number or passphrase).
++    [j(`const sessionToken = "`, `1234-5678`, `-9012"`), `const sessionToken = "${ASSIGNED}"`],
++    [j(`password = "`, `2_000`, `_000"`), `password = "${ASSIGNED}"`],
++    [j(`password: "`, `▁▂▃▄▅▆▇█"`), `password: "${ASSIGNED}"`],
++    [j(`const tokenWeather_BARS = "`, `▁▂▃▄▅▆▇█"`), `const tokenWeather_BARS = "${ASSIGNED}"`],
++    // Unquoted values joined only by `-` or `.` are not code literals (a PIN, account number, phone or host): hidden as before. Only `_` grouped in threes and `* / %` between short digit runs mark a numeric literal.
++    [j(`password=`, `1234-5678`, `-9012`), `password=${ASSIGNED}`],
++    [j(`TOKEN=`, `555.123`, `.4567`), `TOKEN=${ASSIGNED}`],
++    // Only a `_` grouped in threes (`2_000_000`) is a literal; `_` in fours, or a `+`-led digit run (a phone number), is judged as before.
++    [j(`API_KEY=`, `1234_5678`, `_9012`), `API_KEY=${ASSIGNED}`],
++    [j(`API_KEY=`, `+49`, `15123456789`), `API_KEY=${ASSIGNED}`],
++    [j(`API_KEY=`, `192.168`, `.1.100`), `API_KEY=${ASSIGNED}`],
++    // A decimal with a long whole part, or a `+` sum, is not read as a literal either.
++    [j(`TOKEN=`, `12345678`, `.9012`), `TOKEN=${ASSIGNED}`],
++    [j(`password=`, `1234`, `+5678`), `password=${ASSIGNED}`],
++    // Long operands around `/` or `*`, and a long fraction, are keys, not literals.
++    [j(`TOKEN=`, `12345678901234`, `567890/1234567890`, `1234567890`), `TOKEN=${ASSIGNED}`],
++    [j(`API_KEY=`, `123.`, `4567890`, `[sample-id]`), `API_KEY=${ASSIGNED}`],
++    // A thousands-grouped value of more than 15 characters, with or without a fraction, is a key, not a literal (the cap in isNumericLiteral).
++    [j(`TOKEN=`, `123_456_789`, `_012_345_678`), `TOKEN=${ASSIGNED}`],
++    [j(`TOKEN=`, `123_456_789`, `_012_345_678`, `.5`), `TOKEN=${ASSIGNED}`],
++  ]
++  for (const [line, want] of hidden) {
++    test(`hidden: ${want}`, () => {
++      expect(redact(line).text).toBe(want)
++    })
++  }
++})
+ 
+ // False-positive fixes for the name rules (TRDD-Q6LPJTPO). The values are made at run time, as above.
+ describe('a STRONG_NAME needs a mixed-case base64 key; a spaced connection-string pair needs a secret-looking value', () => {
