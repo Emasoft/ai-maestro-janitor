@@ -120,7 +120,8 @@ def test_the_findings_of_an_ended_session_go_to_the_next_one(fire: Fire) -> None
         folder = fire.folder(name)
         folder.mkdir(parents=True)
         (folder / "out-1.txt").write_text(f"[janitor-reload]\nfound by {name}\n")
-        os.utime(folder / "out-1.txt", (time.time() - age_h * 3600,) * 2)
+        then = time.time() - age_h * 3600
+        os.utime(folder / "out-1.txt", (then, then))
     assert fire("") == ["[janitor-quiet]", "found by ended"]
     assert (fire.folder("alive") / "out-1.txt").exists()
 

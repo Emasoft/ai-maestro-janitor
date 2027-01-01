@@ -18,6 +18,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import TextIO
 
 try:
     import fcntl
@@ -126,12 +127,21 @@ def _tidy(lines: list[str]) -> list[str]:
     return [_QUIET, *(line for line in lines if line != _QUIET)]
 
 
+def _hold(lock: TextIO) -> bool:
+    """True when this process now holds the lock; False when another run holds it, or where there is no such lock (Windows)."""
+    if fcntl is None:
+        return False
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
 def _start(dispatch: Path, folder: Path) -> None:
     """Start the chores unless a run of this session is still at work."""
     with open(folder / "lock", "a", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+        if not _hold(lock):
             return
     # Its own session, so that the end of this fire, or of the turn, does not take it along.
     subprocess.Popen(
@@ -148,9 +158,7 @@ def chores(whole_fire: Callable[[], int]) -> int:
     folder = _folder()
     folder.mkdir(parents=True, exist_ok=True)
     lock = open(folder / "lock", "a", encoding="utf-8")  # noqa: SIM115 - held until this process ends
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    if not _hold(lock):
         return 0
     for left in folder.glob("run-*.tmp"):
         left.unlink(missing_ok=True)  # of a run that was killed: half a result is no result
