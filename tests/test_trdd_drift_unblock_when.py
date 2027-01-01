@@ -479,7 +479,7 @@ def test_try_unblock_leaves_a_card_with_depends_on_to_the_3_pillars_tool(drift, 
         seen=tmp_path / "seen.txt",
     )
     out = f.read_text(encoding="utf-8")
-    assert ("column: dev" in out) is restored
+    assert ("\ncolumn: dev" in out) is restored  # from the line start: pre-block-column holds the same words
     if not restored:
         assert out == text
 

@@ -255,6 +255,7 @@ def test_an_unreadable_cpu_is_never_taken_as_calm(monkeypatch: pytest.MonkeyPatc
     assert info.value.code == rg.EXIT_LOAD
 
 
+@pytest.mark.real_subprocess("top", "sysctl")
 def test_busy_percent_reads_this_computer() -> None:
     assert 0 <= rg.busy_percent() <= 100
 
