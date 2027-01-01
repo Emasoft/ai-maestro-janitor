@@ -4,7 +4,7 @@ title: Hand over the unfinished work of the old machine and sort its saved branc
 column: todo
 status: tasked
 created: 2027-01-01T21:17:28+0100
-updated: 2027-01-01T21:52:42+0100
+updated: 2027-01-01T22:50:19+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -35,6 +35,7 @@ Owner orders, verbatim:
 - One thing was worth keeping: the patch for issue 410. It loosens secret patterns, so it waits for the owner's decision. It is `docs_dev/issue-410-numeric-literals.patch` on the branch `dev-files`. WARNING: masking changed four comment lines and four test values in it (`[REDACTED]`, `[REDACTED-BY-SECRET-SHIELD...]`, `[sample-id]`), so its tests must get their sample values back before it is used. The unaltered change is `refs/keep/stash-3` in the old bundle. The tests for TRDD-ZYX8B2RA are there too, in `tests_dev/`.
 - Branch `dev-files`: the 157 files of the gitignored `*_dev` folders that an open card, a spec, the memory or the code still names, at their original paths, private paths and secrets masked. The rest of those folders was judged obsolete by name and by this rule, not read. Left out although an open card names them: raw logs, corpora, caches and folders of copies, and files that hold private text. Five of the private ones, and the notes that were left out by hand, are in the private repository under `kept-private/`. Never merge that branch into a release branch: the plugin validator fails a tracked file that is also gitignored.
 - The bundle and the archives of old reports are deleted from the private repository, which now holds only what may not be public. They stay in its git history: `git show 0a9e7c4:git/local-only.bundle`.
+- The memory mod is unfinished too: branch `feat/memory-mod-udqlnmwp`, its design report is in the private repository under `kept-private/memory-mod/`.
 
 ## Where things are
 
