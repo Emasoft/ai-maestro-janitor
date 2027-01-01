@@ -36,8 +36,8 @@ restore behaviour.
   the rename (the per-file time limit is one way), the file keeps its original
   text and its values stay in the vault as rows that no marker points at;
   restore never reads them. A later run on the same file reuses those rows (one
-  row per file and value). `bun vault.ts list` shows them by origin (never the
-  value) and `bun vault.ts delete <uuid>` removes one. After a successful delete,
+  row per file and value). `bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/vault.ts" list` shows them by origin (never the
+  value) and `bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/vault.ts" delete <uuid>` removes one. After a successful delete,
   the deleted row's value is in neither vault.db nor vault.db-wal. Values deleted by earlier versions may remain in the files.
   A busy WAL checkpoint fails the delete (exit 2): run it again.
 - Never written, still scanned and counted in `findings_not_redacted`; each is
@@ -113,7 +113,7 @@ Run `--redact` on a copy or a sample of the tree first.
 
 ## Restore
 
-`bun run <plugin root>/scripts/shield_scan/restore.ts [--any-origin] [--max-large-mb N] <file|root>` puts the value kept in the vault back in place of each marker. It is for a person at a terminal only: agents never run it. With the real vault it refuses to run unless stdin is a terminal; that stops an accidental run, it is not a boundary.
+`bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/restore.ts" [--any-origin] [--max-large-mb N] <absolute file|root>` puts the value kept in the vault back in place of each marker. It is for a person at a terminal only: agents never run it. With the real vault it refuses to run unless stdin is a terminal; that stops an accidental run, it is not a boundary. Never drop `--cwd` from this or the vault commands (TRDD-51IDZ4DB): bun runs the `preload` of the `bunfig.toml` and reads the `.env` of its working folder. With `--cwd` a relative path resolves against the plugin folder, so the file or root must be absolute.
 
 - It reads every file under the root, gitignored files too, but never the content of a `.git` folder or the vault folder. Home paths rewritten to `~` are not restored.
 - A marker is restored only in the file it was redacted in. A marker in a moved or copied file is left and reported as `moved`, unless `--any-origin` is given. Another hard-link name of a redacted file is reported as `moved`, because its path is not the origin recorded in the vault; with `--any-origin` it reaches the hardlink guard and is skipped as `hardlinked`.

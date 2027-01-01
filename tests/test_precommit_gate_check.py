@@ -41,6 +41,9 @@ def _write_managed(hook: Path, stub: Path) -> None:
     """
     hook.write_text(pw.hook_text(stub, None), encoding="utf-8")
     hook.chmod(0o755)
+    second = hook.with_name(pw.SECOND_HOOK)  # the gate is present only with both hooks (janitor#470)
+    second.write_text(pw.hook_text(stub, None, pw.SECOND_HOOK), encoding="utf-8")
+    second.chmod(0o755)
 
 
 class Box:

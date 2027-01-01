@@ -3,7 +3,7 @@ trdd-id: V3BQT7QE
 title: Janitor churns live sessions -- clears, re-arms, resumes, heartbeat and chore cost, late compaction (owner complaint 2026-09-15)
 column: testing
 created: 2026-09-15T18:47:30+0200
-updated: 2026-10-09T23:50:54+0200
+updated: 2026-12-26T18:54:30+0100
 current-owner: janitor-main-session
 created-by: Emasoft
 task-type: audit
@@ -87,3 +87,15 @@ Column dev is true only while a session is actively dispatching workers on this 
 ## ⏵ STATE (authoritative — supersedes the body)
 
 2026-09-17T (CLOSER) — remaining gates on this hub: TRDD-PA9E2GJ1 box 1 (the live armed-vs-disarmed Esc reproduction — needs a human/live-session, not a sandboxed worker) and box 4 (candidates 4-5, tracked as TRDD-ECHOKVZC); TRDD-NEVQOHGS's own live observation is still outstanding. Column stays testing by the orchestrator's choice — the remaining work is live-session evidence, not code.
+
+## ⏵ STATE 2026-12-26 (supersedes every STATE above)
+
+The one remaining gate is TRDD-PA9E2GJ1 box 1: the live Esc reproduction, armed and disarmed, three runs each. NEVQOHGS, ECHOKVZC, 7ZMQSXO6, I8AAJ3PG and 0KOIJ3SK are complete and archived. The reproduction no longer needs a person: a script plays it in a throwaway session of its own; no run has taken place yet.
+
+## CORRECTION 2026-12-26 18:47 to the STATE of the same day
+
+That the reproduction no longer needs a person is not proven: the script is untried. It answers no question by itself, so when Claude Code asks whether it trusts the test folder, the owner has to accept that folder once.
+
+## CORRECTION 2026-12-26 18:54 to the correction before
+
+The script now uses one fixed folder, tests_dev/janitor-esc-probe/project, for all runs. If the trust question comes up there, the script stops without answering, and the owner accepts that folder in a session of their own.

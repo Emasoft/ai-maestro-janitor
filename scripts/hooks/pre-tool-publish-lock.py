@@ -15,15 +15,18 @@ writes `.janitor/state/publish-in-progress.json` for the duration of its run (se
 NotebookEdit on that repo while the lock is live.
 
 LESSON (same one every janitor hook here re-learns): an unreadable payload, an
-unresolvable path, or ANY exception MUST allow — a hook that blocks editing
-because IT crashed is worse than the bug it exists to prevent. Every failure path
-below returns 0 (allow).
+unresolvable path, or any error of this hook's own MUST allow — a hook that blocks
+editing because IT crashed is worse than the bug it exists to prevent. Every such
+path below returns 0 (allow). One exception: a disk that did not answer (_NO_ANSWER) means
+nothing was checked; it leaves as InterruptedError and pre-tool-dispatch.py refuses the call.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import stat
 import sys
 import time
 from pathlib import Path
@@ -31,6 +34,17 @@ from pathlib import Path
 _COVERED_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 _MAX_AGE_ENV = "CLAUDE_PLUGIN_OPTION_PUBLISH_LOCK_MAX_AGE_S"
 _DEFAULT_MAX_AGE_S = 3600
+
+
+# WHY these three: they mean the disk did not answer (an external or network disk that stalls or drops), so the file was
+# not read. Any other error (no permission, a loop of links) is an answer.
+_NO_ANSWER = frozenset({errno.EINTR, errno.EIO, errno.ETIMEDOUT})
+
+
+def _raise_if_no_answer(exc: OSError) -> None:
+    """Pass a disk that did not answer on as InterruptedError, which pre-tool-dispatch.py turns into a refusal."""
+    if exc.errno in _NO_ANSWER:
+        raise InterruptedError(exc.errno, "the disk did not answer") from exc
 
 
 def _target_path(tool_input: dict) -> str:
@@ -41,16 +55,29 @@ def _target_path(tool_input: dict) -> str:
     return path if isinstance(path, str) else ""
 
 
+def _mode(path: Path) -> int:
+    """st_mode of `path`, 0 when nothing is there.
+
+    WHY not is_dir/exists/is_file: from Python 3.14 they answer False on ANY OSError, so a disk that does
+    not answer would read as "no repo, no lock" and the edit would pass.
+    """
+    try:
+        return os.stat(path).st_mode
+    except (FileNotFoundError, NotADirectoryError, ValueError):
+        return 0
+
+
 def _repo_root_for(path: Path) -> Path | None:
     """Walk up from `path` (or its parent, if `path` is a file that may not exist
     yet) to the nearest dir containing a `.git` entry. None if none is found."""
-    start = path if path.is_dir() else path.parent
+    start = path if stat.S_ISDIR(_mode(path)) else path.parent
     try:
         start = start.resolve()
-    except OSError:
+    except OSError as exc:
+        _raise_if_no_answer(exc)
         return None
     for candidate in (start, *start.parents):
-        if (candidate / ".git").exists():
+        if _mode(candidate / ".git"):
             return candidate
     return None
 
@@ -102,21 +129,26 @@ def main() -> int:
         return 0
 
     try:
-        target = Path(raw_path)
+        # WHY the payload's cwd: hook-run.sh may have retried from /, where a relative path would find no repo.
+        target = Path(data.get("cwd") or "") / raw_path
     except (TypeError, ValueError):
         return 0
 
-    repo_root = _repo_root_for(target)
-    if repo_root is None:
-        return 0  # path outside any repo — allow
-
-    lock_file = repo_root / ".janitor" / "state" / "publish-in-progress.json"
+    # A disk that did not answer is not "no lock": _raise_if_no_answer passes it on.
     try:
-        if not lock_file.is_file():
+        repo_root = _repo_root_for(target)
+        if repo_root is None:
+            return 0  # path outside any repo — allow
+
+        lock_file = repo_root / ".janitor" / "state" / "publish-in-progress.json"
+        if not stat.S_ISREG(_mode(lock_file)):
             return 0
         lock = json.loads(lock_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, ValueError):
-        return 0  # unparseable/missing lock → allow
+    except OSError as exc:
+        _raise_if_no_answer(exc)
+        return 0  # missing or unreadable lock → allow
+    except (json.JSONDecodeError, ValueError):
+        return 0  # unparseable lock → allow
     if not isinstance(lock, dict):
         return 0
 

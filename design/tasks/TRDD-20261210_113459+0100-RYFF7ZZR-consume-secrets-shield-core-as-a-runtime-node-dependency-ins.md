@@ -4,7 +4,7 @@ title: Consume secrets-shield-core as a runtime Node dependency instead of a ven
 column: todo
 status: tasked
 created: 2026-12-10T11:34:59+0100
-updated: 2026-12-24T01:18:09+0100
+updated: 2026-12-27T17:32:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -43,6 +43,7 @@ approval-datetime: 2026-12-10T11:34:59+0100
 2026-12-22, by the library session, unreleased and unchecked: both rc2 blockers are reproduced and fixed for rc3 (a value more than half masked is left only when no visible piece could be a whole secret), as are the line-spanning over-hides, the mysql port and find cases, --password-stdin and --verbose, quoted netrc and URL query passwords, and the cut key beside 30 dots. The issue 17 code therefore changes. Not planned for 0.5.0: the glued provider key (its card TAZDN7T1, ours NT83M6Y0). The lost opening quote was not reproduced there; our worker is reducing a case. The SOME_SECRET and PASSWORD shapes are intended and not new since v0.4.0.
 2026-12-22 rc3 answer is NO, report reports/sonnet-worker/20261222_182815+0100-v050-rc3-consumer-checks.md (local, ignored by git): both rc2 blockers closed, but a complete provider key with a run of x glued before it stays readable, also in the janitor copy and v0.4.0. Shapes sent to the library session; rc4 is coming.
 - 2026-12-23T08:46:01+0100: the library session says rc6 comes after one more fix, and asks not to test rc5. The defect, checked here with made-up tokens on this branch: a colour code inside a provider token leaves the rest readable at 34 of 39 cut places (GitHub form) and 50 of 55 (OpenAI project form), through redact, redactText and redactJsonLine; whole tokens are hidden. So text printed with colour marks inside a key leaks today in the shipped janitor. It is fixed by adopting the library, not by a second fix here. Answered: hiding the union of both readings is accepted; a URL password that becomes visible when a cut token is glued to the URL is not accepted silently (keep the old reading in the union, or pin it as a known miss for the owner to decide at adoption).
+- 2026-12-27T17:32:38+0100 by main-agent@ai-maestro-janitor: before the switch, compare the masked-value rule of the library with the four acceptance lines of TRDD-LAANID8O. By the report of a reading agent it covers assignment values only, not provider tokens and not keys cut with an ellipsis.
 
 ## Owner order
 
@@ -142,6 +143,7 @@ OWNER 2026-12-19, verbatim, typed to the ai-maestro-janitor main agent: make sur
 ## Open obligation: library issue 7 consumer question
 
 2026-12-19: the library session asked whether any of its eight tool-context shapes (URL query token, netrc password, config set of a secret name, sshpass -p, docker login -p, curl -u/--user, openssl -k/-K/-pass, glued mysql -p) must stay visible for janitor consumers, and which output change would break the janitor. Not checked. It plans one design card and no code until the owner approves. Also open: the per-label J1 to J7 answers for issue 16; the fixtures are probably in the 410 stash, whose read the guard refused twice (both without a stated reason; narrower read forms not yet tried). Nothing here is owner approval.
+2026-12-26: when a library release that hides shapes of its issue 7 is adopted, the changelog names those shapes (asked for in janitor#383), and TRDD-BP80UFAD is checked against it.
 
 ## Release candidates of v0.5.0
 

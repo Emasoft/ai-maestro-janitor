@@ -4,7 +4,7 @@ title: A daemon task ran for 731 seconds against a 30 second foreground budget
 column: backburner
 status: tasked
 created: 2026-10-05T22:11:20+0200
-updated: 2026-10-07T15:02:30+0200
+updated: 2026-12-26T20:38:49+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -40,3 +40,7 @@ session-liveness took 731 s and a rotator tick 717 s on 2026-10-05. The budget i
 2026-10-07: parked until the watchdog's first 'still running' line: grep daemon.log in the janitor global state dir for "still running after"; when it appears, return this card to todo and apply the stamp test above.
 2026-10-07T15:00:29+0200: CORRECTION to the park trigger written at 14:59: the first 'still running after' line is not a stall signal. The 3.8.7 watchdog logged four short overruns between 14:53 and 14:56 (oauth-rotator-tick 32 s, oauth-rotator-supervisor 33 s, cold-cache-clear 39 s, session-liveness 34 s), which is the predicted normal noise. The real trigger is a NEW 'foreground budget 30s exceeded (NNNs used this pass)' line with NNN of 100 or more after 2026-10-07T15:00; the probe counts such lines (16 at that time). When the count rises, read the watchdog's 'still running' lines and task-overrun stamps for that window and apply the stamp test above.
 2026-10-07T15:02:30+0200: probe threshold raised to 300 s (count 2 at 15:05): the 100 s version counted whole-pass sums that load spikes reach without a stall (157-162 s on 2026-10-07). Known limits: the line sums a whole pass, not one task; daemon.log rotates about daily, so the count can drop and read 'cleared' early (fails open: reassess, nothing lost); a daemon killed mid-stall never writes the line, so a never-ending freeze is NOT caught by this probe (the session-liveness guardian and daemon restarts in daemon.log are the evidence there). review-after 2026-10-21 still applies: whichever comes first, reassess. The stamp test above can only be seen live (the stamp is removed when the task ends or at the next daemon start). The post-hoc test is the LOG GAP: was a 'task X still running after N s' line written for the stalled task (watch thread alive), and do other threads' lines (rotator-tick thread, process-size-watch, overrun-watch) appear inside the gap? Lines inside the gap mean the process was alive and one call blocked; a silent gap means the process or host froze; check `pmset -g log` for sleep first. Note: on 2026-10-05 the rotator tick (own thread) stalled together with session-liveness and the log was silent 9 min 57 s, which fits a whole-process or host freeze better than one blocked subprocess.
+
+## Open after the build of 2026-12-26
+
+- Code on feat/issues-next-b, untested. The place where a cut liveness pass goes on is held in the memory of the daemon. The backup path, peer-freeze-recovery, starts at the first instance every time, so instances behind slow ones can wait for as long as the daemon is down.

@@ -85,3 +85,15 @@ def test_an_orphan_report_skips_an_escaping_symlink(roots) -> None:
     assert lib._parse_orphans(stdout, user, "USER", corpus) == [
         "local_note.md: orphan page (no inbound [[links]]) (advisory)"
     ]
+
+
+def test_a_reciprocated_link_to_an_escaping_symlink_is_not_reported_one_sided(roots) -> None:
+    """janitor#424: the back-link out of the symlinked page is dropped (another scope owns it), so the forward
+    link into it must be dropped too, or every link to such a page reads as one-sided."""
+    lib, _project, user = roots
+    stdout = (
+        str(user / "local_note.md") + ":5 -> linked [" + str(user / "linked.md") + "]\n"
+        + str(user / "linked.md") + ":3 -> local_note [" + str(user / "local_note.md") + "]\n"
+        + str(user / "local_note.md") + ":6 -> other [" + str(user / "other.md") + "]\n"
+    )
+    assert lib._parse_links_directed(stdout, user) == {("local_note.md", "other.md")}

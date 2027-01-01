@@ -4,7 +4,7 @@ title: secret-shield recognises every format and secret-bearing context in its c
 column: todo
 status: tasked
 created: 2026-11-04T00:34:08+0100
-updated: 2026-12-19T03:07:58+0100
+updated: 2026-12-26T21:56:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -263,3 +263,4 @@ TRDD-M1218EMH, after the 2026-11-03 pm2 environment dump.
 ## Backlog
 
 2026-11-16 (from TRDD-NRF7OJ5H, commit 9dcaa0a3): shapes the new shield rules still miss, each needing a measured admission reason before it can be a KNOWN-MISSES entry or a rule: a Maven <password>/<passphrase> value with spaces or under 6 characters; npmrc `_auth=` lines (a base64 authentication string, per the npm docs page npmrc, Auth related configuration); npmrc `_password=` lines.
+2026-12-26 (from TRDD-9RCOIION, janitor#383, with the decisions of the 2026-11-29 comment on that issue): seven shapes and the names that were on no card. (1) openssl -k, -K and -pass pass: followed by a value. (2) config set of a secret name and its value (aws, npm, yarn), for example aws configure set aws_secret_access_key. (3) Unlabeled tokens that are not 40 characters long, that is 32 or 64 hex, 44 characters of base64, 36 lowercase letters and digits, and one of these under a neutral name before a command: an opt-in rule set, applied last, with the default output byte-identical. (4) Names: a name that ends in password, passwd or passphrase with no separator (PGPASSWORD), and SSHPASS and REDISCLI_AUTH, are secret names; session is one inside Cookie, Set-Cookie and curl -b values, while a line with only session= is hidden for a long key-shaped value. (5) URL query values stop at &, #, a quote, a backslash or whitespace; mysql -p counts only when glued to the value. All are listed in KNOWN-MISSES.md with tests that expect the miss. The rules belong in secrets-shield-core (issue 7 there) and arrive through TRDD-RYFF7ZZR.

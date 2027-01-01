@@ -1,10 +1,10 @@
 ---
 trdd-id: F6LC853D
 title: Sessions freeze for hours waiting on a model request and the idle nudge never fires for them
-column: blocked
+column: todo
 status: tasked
 created: 2026-12-22T18:13:21+0100
-updated: 2026-12-26T07:41:14+0100
+updated: 2026-12-27T15:19:37+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,8 +18,8 @@ approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-22T18:13:21+0100
 pre-block-column: dev
-unblock-when: [date:>=2027-01-26]
-review-after: 2027-01-26
+unblock-when: []
+review-after: 2026-12-27
 ---
 
 # Sessions freeze for hours waiting on a model request and the idle nudge never fires for them
@@ -43,7 +43,14 @@ PLAN: a. settings_ensurer adds CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS
 2026-12-22 owner (verbatim): 'the most important nudge is the one that happens as soon as the agent becomes idle.' Then: 'no, let's just wait some 20 seconds of time after it becomes idle, before nudging it. sometimes a main agent resume the work by itself.' And: 'of course if it has resumed working, the nudging will not necessary anymore.' Done in 4aa8f4152 and corrected in 7b97fd7da (work is the length of the turn, not the time since the last nudge); both are in the 3.13.3 release run. Two edge cases of missed or doubled idle events are fixed on release/next-3.13.4.
 2026-12-23: the checks that remove one safety condition at a time from the Herdr recovery are PAUSED at 5 of 32 confirmed (agent and live tonight, 3 before). They were stopped by the main agent to leave the CPU to release 3.13.3 and nothing restarts them by itself. Restart after the release: python3 reports_dev/sonnet-worker/herdr_runs.py mutations, with no release running. The recovery stays in report mode until they are done.
 - 2026-12-26T07:41:14+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:17:41+0100 — column → todo by main-agent@ai-maestro-janitor. the awaited event happened on 2026-12-27; the remaining checks can be worked
 
 ## Parked 2026-12-26
 
 No work is left here; one real event is missing: A real frozen session is logged by the chore as a usage-limit wait with 'would press the stop key and send continue'. Check: rg 'herdr-recovery: .*usage-limit wait' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log. Read the whole card before acting on this verdict. Also look at the one screen rejected on 2026-12-25T06:11:52 as a possible detection miss. Look again on 2027-01-26, or earlier when the event is seen.
+
+## Event seen 2026-12-27
+
+The event this card waited for happened on 2026-12-27, in report mode. From 09:46 to 09:56 the chore logged a usage-limit wait on 16 Herdr terminals. At 10:06:31 it logged that the signed-in account had changed, and by 10:06:34 it had named 12 of the 16 with "would press the stop key and send continue". In mode `on` it would have started to free them then. In the janitor session a person interrupted by hand at 10:06:30 and typed resume at 10:16. So the detection, the account test and the choice of terminals work on real frozen sessions; the key press and the send have still never run on one.
+To explain: at 10:04:15 one pass saw the retry text on 16 screens and accepted none, while the passes before and after it accepted them, so the status row must have read differently for a moment. Four of the 16 were not named after the change (t8, t3n, t2f, t2y); t3n is the session that a person had just interrupted. At 10:08 two terminals (t15, t52) were in a wait again with a request sent after the change.
+NEXT ACTION: finish the 27 of 32 checks that remove one safety condition at a time (python3 reports_dev/sonnet-worker/herdr_runs.py mutations, through the CPU gate), then one real run in mode on, then make `on` the default. The mode is the setting CLAUDE_PLUGIN_OPTION_HERDR_RECOVERY_MODE; no key for it stands in plugin.json, so a user cannot find it. This is the work with the most value for the owner, who had to wake 16 sessions by hand on 2026-12-22.

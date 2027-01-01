@@ -1162,6 +1162,7 @@ mod tests {
     fn cache_hit_skips_network() {
         let _env = env_lock();
         let tmp = std::env::temp_dir().join(format!("memgrep-jev-cache-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&tmp);
         let _ = std::fs::remove_dir_all(&tmp);
         let cfg = JevConfig {
             provider: Provider::Typesafe,
@@ -1205,6 +1206,7 @@ mod tests {
     fn no_cache_skips_read_and_write() {
         let _env = env_lock();
         let tmp = std::env::temp_dir().join(format!("memgrep-jev-nocache-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&tmp);
         let _ = std::fs::remove_dir_all(&tmp);
         let mut scorer = JevScorer::new(JevConfig {
             provider: Provider::Typesafe,

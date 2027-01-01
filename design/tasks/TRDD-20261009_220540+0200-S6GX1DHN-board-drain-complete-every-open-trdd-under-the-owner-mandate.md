@@ -4,7 +4,7 @@ title: Board drain — complete every open TRDD under the owner mandate of 2026-
 column: todo
 status: tasked
 created: 2026-10-09T22:05:40+0200
-updated: 2026-12-19T01:31:54+0100
+updated: 2026-12-27T10:38:58+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -153,6 +153,7 @@ CORRECTION, written at 2026-10-10 23:37 by the clock: the times that head this s
 2026-12-17 owner order (verbatim): "nothing to act on? there are hundreds of tickets opened by the various claude code instances, and the janitor daemon is supposed to handle them using background claude --bg agents. then why the daemon is so inefficient and even send messages to the various claudes that those tickets require my intervention or decision? i already told you that the janitor is the one responsible to ensure work continuity even in my absence. so those tickets must be solved by the janitor itself without any main claude or user involved!". Verified facts: (1) the installed plugin 3.11.1 has no triage_needs_human and its ticket-dispatch.py still prints NEED A HUMAN; the branch has the 2026-12-04 retirement of needs_human (TRDD-JM1U649N) but it is unreleased, 180 commits past v3.11.1. (2) In this project's store 4 tickets are still needs_human (ages 167 to 298 h, recurrences 12 to 53) and 1 is open; the hundreds the owner mentions are not in this store and are not yet counted. (3) The branch still prints a standing reminder that janitor proposals await the owner approval (scripts/detectors/ticket-dispatch.py _proposal_reminder), which contradicts the order. (4) bg_launch caps are MAX_CONCURRENT 1 and MAX_LAUNCHES_PER_DAY 8, memory chores take part of the 8. Conclusions: release the branch first, then remove the owner-approval reminder and let bounded proposals be worked by the janitor, then measure the real backlog across projects and size the caps to it.
 2026-12-17 owner orders (verbatim): "rise the cpu load treshold from 40% to 70%." and "isn't the cpu core % more indicative?". Decision: the gate for heartbeat chores, single test files and builds is CPU busy percent (100 minus idle, second sample of top -l 2 -n 0 -s 1), limit 70, replacing the 1-minute load average limit 40. Evidence: at load average 17.86 top showed 85 percent busy (14.78 percent idle) on 14 cores. 70 percent busy needs the owner to confirm the per-core reading: busy over all cores is used. The 40 lived only in the main agent working rules, not in the repo rules or plugin.json; the user rules folder holds no 40 either (searched).
 - 2026-12-18T14:42:24+0100 — column → todo. not being worked while the release is in progress; returns to dev when picked up
+2026-12-26, main-agent@ai-maestro-janitor, correction of commit 8b6202a46: its title says that all ten proposals were checked by two reviewers. That holds for eight. GBYXNZ6Y and HOA31CUR had one reviewer and my own reading.
 
 ## Rules added by the review of 4de85716
 
@@ -257,3 +258,7 @@ Correction 2026-12-13 (read: scripts/shield_hook.py lines 53-69 import precommit
 2026-12-18 still open after the 3.12.0 release, listed here so none is lost: janitor lines that ask the main agent for approval (PMCQ2765); nudge of idle main agents; issues-watch limit above 50 issues; drain the open GitHub issues; privacy-scan false-positive issue; temp sweep (MX696QSX); LAANID8O rewrite; the unexplained 20-40 s UML viewer rhythm.
 2026-12-18 todo for the next session under CPU 70: check that each item of the open list above has its own card and create the missing ones (the list alone does not track them; their order after 3.12.0 is the main agent's choice, not an owner ruling); check whether 0Y3UW1NF and D3R3DVFV are closed and, if so, remove them from 2V7OAUPE blocked-by and its blocker-probe count.
 2026-12-19 owner items still open: rotate the GitHub tokens in reports_dev/jev-scores-cache/4eb7bf5d.pkl line 18080 (never print them); issue 418; the issue 410 loosening is not approved; live-secret cards N7IR67DX Q84TTKZI EQFTLUV3; tickets needing a human T-JO0XG4X6 T-0NP72GFD T-54JH5YR6 T-NM0Y56KE T-UN1P9JCD; issue 430 stays open until PA4MNRQR.
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: TRDD-WFYJX2XU held a question for the owner (an exception in the linter). The main agent decided it, no exception, the warning stays, and the owner was told in chat. The owner can reverse it.

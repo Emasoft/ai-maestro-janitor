@@ -23,13 +23,14 @@ paid on every turn; see [[janitor-architecture]] for the architecture hub.
   `scripts/lib/` sibling-import class mypy structurally cannot (TRDD-BMDZK4RA), and CI's Lint
   job rejected 3.4.14 on 7 of them. Pyright joined the gate 2026-09-04 (TRDD-MYQGMAQZ) and
   FAILS CLOSED — a pyright that cannot be launched blocks the publish rather than warning.
-- Release pipeline: `uv run scripts/publish.py`
+- Release: `uv run scripts/release_guarded.py --patch` (or `--minor`/`--major`; `--dry-run` runs the checks only). It checks branch, clean tree,
+  commit identities and leaks, waits until at most 70% of the CPU is in use, then runs `scripts/publish.py`. Do not start publish.py by hand.
 - Bundled wiki-search crate (memgrep): `cargo install --path scripts/memgrep`
 
 ## Working rules (USER, 2026-08-14 — not optional)
 
 - **NEVER `git push`. Publishing and pushing to GitHub go through `scripts/publish.py`
-  ONLY** (`--patch` / `--minor` / `--major`). The pre-push hook is BRANCH-AWARE: a push of
+  ONLY** (`--patch` / `--minor` / `--major`), started by `scripts/release_guarded.py`. The pre-push hook is BRANCH-AWARE: a push of
   the default branch or any tag runs the full release gate, refused by process ancestry
   unless `publish.py` started it — it re-runs lint, tests and CPV `--strict`
   immediately before the push, which is the point. A FEATURE-branch push is allowed without
@@ -123,7 +124,7 @@ failed — use the wikimem index below and `memgrep recall "<symptom>"`. Recall
 BEFORE acting: it is the cheapest call in this repo and the corpus has repeatedly
 turned out to already hold the answer.
 
-<+-+-JANITOR-WIKIMEM-INDEX-START-(do-not-modify)-+-+> v1 digest=134cc4ec27d4 generated=2026-11-16T13:38:54+0100
+<+-+-JANITOR-WIKIMEM-INDEX-START-(do-not-modify)-+-+> v1 digest=c26f16308301 generated=2026-12-26T20:16:16+0100
 ## Wikimem index (PROJECT scope) — recall by symptom, read on demand
 
 Root topics only; pages beneath them are not listed. Entry point: `memgrep overview .claude/project/memory`. Search: `memgrep recall "<symptom>" .claude/project/memory`.
@@ -134,7 +135,7 @@ Root topics only; pages beneath them are not listed. Entry point: `memgrep overv
 - [janitor-architecture](.claude/project/memory/janitor-architecture.md) — how does the ai-maestro-janitor work
 - [janitor-compaction-floor-gate](.claude/project/memory/janitor-compaction-floor-gate.md) — the janitor compacted my context over and over
 - [janitor-detector-and-hook-roster](.claude/project/memory/janitor-detector-and-hook-roster.md) — the janitor detector and hook roster split into parts
-- [janitor-detector-and-hook-roster-list](.claude/project/memory/janitor-detector-and-hook-roster-list.md) — full list of the janitor detectors by group (79 registered, marketplace-refresh retired 2026-09-17)
+- [janitor-detector-and-hook-roster-list](.claude/project/memory/janitor-detector-and-hook-roster-list.md) — full list of the janitor detectors by group (80 registered, marketplace-refresh retired 2026-09-17)
 - [janitor-publish-pipeline](.claude/project/memory/janitor-publish-pipeline.md) — publish blocked
 - [memory-system](.claude/project/memory/memory-system.md) — how does the wiki-memory system work
 - [oauth-rotation-renew-reauth](.claude/project/memory/oauth-rotation-renew-reauth.md) — How the janitor OAuth account rotator keeps a Claude Code session alive across N paid subscriptions — the ROT…

@@ -1,6 +1,7 @@
 // secrets-shield vault, increment 3 step 3a-1 (TRDD-BAQB9SYO; vault design TRDD-QM8YRCZ5): every redacted value is kept in plain text in one SQLite file, keyed by the uuid that goes into the redaction marker.
 // Library: openVault() -> { lookupOrInsert(origin, entries), lookup(origin, entries), insertPlanned(origin, entries, uuids), byUuid(uuid), list(), remove(uuid), close() }. The caller (the redact step) plans the uuids with lookup(), runs every check of the file, then commits all rows of the file with insertPlanned() and only then replaces the file; a skipped file leaves no row (TRDD-JYZAL6HW).
-// CLI (human and agent safe, never prints a value): bun vault.ts list  (TAB-separated, one row per line: uuid, type, origin, first_seen, last_seen, count) · bun vault.ts delete <uuid>  (exit 0 deleted, 1 not found, 2 error such as a busy WAL checkpoint; after exit 0 the deleted row's value is in neither vault.db nor vault.db-wal; values removed by earlier versions may remain).
+// CLI (human and agent safe, never prints a value): bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/vault.ts" list  (TAB-separated, one row per line: uuid, type, origin, first_seen, last_seen, count) · bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/vault.ts" delete <uuid>  (exit 0 deleted, 1 not found, 2 error such as a busy WAL checkpoint; after exit 0 the deleted row's value is in neither vault.db nor vault.db-wal; values removed by earlier versions may remain).
+// Never drop --cwd (TRDD-51IDZ4DB): bun runs the bunfig.toml preload of its working folder.
 // There is no restore command here: restore.ts (step 3a-4) is human-only and is the only reader of a value besides byUuid().
 // A value never reaches argv, stdout, stderr or an error message: every error is fixed text (plus a SQLITE_* code, which is fixed text of SQLite itself).
 // Exit: 0 ok · 1 delete found no such row · 2 usage or fatal error.
@@ -299,7 +300,7 @@ function main(argv: string[]): void {
   process.on('uncaughtException', () => fatal('the vault command stopped on an internal error'))
   process.on('unhandledRejection', () => fatal('the vault command stopped on an internal error'))
   const [command, uuid, ...rest] = argv
-  const usage = 'usage: bun vault.ts list | bun vault.ts delete <uuid>'
+  const usage = 'usage: bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/vault.ts" list | bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/vault.ts" delete <uuid>'
   if (command === 'list' && uuid === undefined) {
     const vault = openOrFatal()
     for (const row of vault.list()) process.stdout.write([row.uuid, field(row.type), field(row.origin), row.first_seen, row.last_seen, String(row.count)].join('\t') + '\n')

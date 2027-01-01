@@ -78,6 +78,10 @@ def main() -> int:
         if name == "cancel":
             p.add_argument("--why", default="cancelled by the user")
 
+    p = sub.add_parser("progress", help="working agent: note what is done and what comes next, for a resume after a crash")
+    p.add_argument("ticket")
+    p.add_argument("note")
+
     p = sub.add_parser("close")
     p.add_argument("ticket")
     p.add_argument(
@@ -199,6 +203,10 @@ def main() -> int:
             print("\nreports:")
             for r in t.reports:
                 print(f"  - {r}")
+        if t.progress:
+            print("\nprogress (notes of the agents that worked on it, oldest first):")
+            for note in t.progress:
+                print(f"  - {note}")
         if t.resolution:
             print(f"\nresolution: {t.resolution}")
         print(f"\nattempts: {t.attempts}/{t.max_attempts}   agent: {t.agent or '(none)'}")
@@ -216,6 +224,16 @@ def main() -> int:
         t.updated_at = now
         tickets.save(t)
         print(f"{t.id} in_progress")
+        return 0
+
+    if args.cmd == "progress":
+        t = _load_or_die(args.ticket)
+        if t.status != tickets.IN_PROGRESS or not args.note.strip():
+            print(f"REFUSED: {t.id} is `{t.status}`: a note needs a claimed ticket and some text")
+            return 1
+        tickets.add_progress(t, args.note, now=now)
+        tickets.save(t)
+        print(f"{t.id} noted ({len(t.progress)})")
         return 0
 
     if args.cmd == "close":

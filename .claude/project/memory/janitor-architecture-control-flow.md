@@ -2,7 +2,7 @@
 name: janitor-architecture-control-flow
 description: "how does the janitor heartbeat vs daemon control flow work / what does dispatch.py do each fire / full/maintenance/stop heartbeat modes / what is the scope invariant / which ops go to the daemon vs per-session detectors / what does self-healing across respawn paths mean / does the C3 quarantine cover both the stub and the keepalive path / what is the janitor-renew marker for / does the janitor cron survive a claude restart / what is the SessionStart re-arm nudge / what is the two-tier architecture (verbatim historical)"
 ocd: 2026-06-13
-lmd: 2026-09-24
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -82,7 +82,7 @@ only per-marketplace refreshes remain (`plugin-updates.py`'s single-name refresh
 `version-update`'s own by-name refresh). The daemon's task set now includes:
 `version-update` (janitor self-update, ~21600s, sets the reload flag), plus the
 opt-in OAuth-rotator beats and the Tier-1 memory guard (below). For the FULL beat schedule — every daemon `Task` with its exact
-cadence, the dynamic per-session heartbeat tiers, and the single-writer /
+cadence, the one fixed heartbeat schedule of a project, and the single-writer /
 fleet-exclusion **limitations** that put a whole class of work on the slow clock
 — see [[janitor-beat-tasks-and-limitations]].
 
@@ -144,7 +144,7 @@ A Claude Code plugin that keeps the dev environment tidy & secure. Two tiers:
 
 ^ATOM-N9XA-YR3U [desc:"The scope invariant bullets verbatim: user/global-scope ops go to the daemon only, project/local-scope ops stay per-session, atomic file writes are the one exception", keywords: scope_invariant_hard_rule_issue_7 user_global_scope_ops_daemon_only project_local_scope_ops_per_session_detectors atomic_file_writes_user_scope_rules why_must_a_bulk_marketplace_update_go_through_the_daemon what_stops_N_sessions_from_stampeding_the_same_command what_is_the_tmp_plus_os_replace_pattern which_ops_are_user-scope_vs_project-scope what_is_issue_7 does_a_cheap_idempotent_file_write_need_the_daemon, type: project, ocd: 2026-08-02, lmd: 2026-08-02]
 
-### Scope invariant (HARD RULE — issue #7)
+**Scope invariant (HARD RULE — issue #7)**
 
 - **user/global-scope ops → daemon ONLY.** Bulk `claude plugin marketplace
   update` (argless), `claude plugin update --scope user`, janitor self-update.

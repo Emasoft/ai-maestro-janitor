@@ -1,9 +1,9 @@
 ---
 trdd-id: E8DRTDC6
 title: trddgrep append matches the wrong STATE heading and no verb deletes a frontmatter field
-column: blocked
+column: backburner
 created: 2026-09-22T21:59:52+0200
-updated: 2026-12-26T07:40:38+0100
+updated: 2026-12-27T15:14:15+0100
 current-owner: ai-maestro-janitor main session
 created-by: ai-maestro-janitor main session
 task-type: bugfix
@@ -28,6 +28,7 @@ Observed 2026-09-22 while editing L32WC0H7. trddgrep append <id> "## STATE — R
 
 - 2026-09-22T21:59:52+0200 — MANDATE issued by ai-maestro-janitor main session (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-26T07:40:38+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:15+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Parked 2026-12-26
 

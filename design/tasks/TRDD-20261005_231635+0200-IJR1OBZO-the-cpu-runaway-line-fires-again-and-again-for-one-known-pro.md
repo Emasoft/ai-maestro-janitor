@@ -1,10 +1,10 @@
 ---
 trdd-id: IJR1OBZO
 title: The CPU runaway line fires again and again for one known program
-column: blocked
+column: backburner
 status: tasked
 created: 2026-10-05T23:16:35+0200
-updated: 2026-12-26T07:42:00+0100
+updated: 2026-12-27T15:14:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -30,6 +30,7 @@ Goal: investigate, verify and decide. MEASURED 2026-10-05: drift-lines-seen.txt 
 - 2026-10-05T23:16:35+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-10T20:26:55+0200 — column → testing. built; the field check needs a release
 - 2026-12-26T07:42:00+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:18+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Corrections
 

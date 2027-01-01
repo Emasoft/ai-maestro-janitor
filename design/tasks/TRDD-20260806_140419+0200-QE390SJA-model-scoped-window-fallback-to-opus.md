@@ -1,10 +1,10 @@
 ---
 trdd-id: QE390SJA
 title: A model-scoped window limit stops the session while the account has headroom — fall back to another model instead of rotating or stalling
-column: blocked
+column: backburner
 review-after: 2027-01-26
 created: 2026-08-06T14:04:19+0200
-updated: 2026-12-26T07:43:32+0100
+updated: 2026-12-27T15:02:09+0100
 current-owner: claude-ai-maestro-janitor
 task-type: feature
 scope: project
@@ -96,7 +96,7 @@ own 7d sat at 47%) is a real-world instance of the exact divergence both halves 
 
 The owner hit a wall at ~14:00 and typed `/model opus` BY HAND — the second manual
 intervention of the day, after the manual account rotation. The wall was NOT an
-exhausted account: `fmuaddib` had 5h=42% and 7d=60% free, and only the **Fable
+exhausted account: `account B` had 5h=42% and 7d=60% free, and only the **Fable
 model-scoped** window was spent (~98%). The correct remedy was one keystroke sequence
 (`ESC`, `/model opus`); instead the rotator EVICTED the fleet off the healthiest account
 at 12:33 (`5h=35% 7d=59% Fable=97% -> rotate`) and then could not return to it, because
@@ -111,7 +111,7 @@ Wire the EXISTING detector to the EXISTING injector.
    the account's 5h + 7d still have headroom. Firing on ACCOUNT pressure would switch
    models when the remedy is rotate-or-wait — the mirror of the rotator's mistake.
    Detection already exists and fired verbatim today:
-   `[window-burn-rate] ⚠ fmuaddib (live) 7d/Fable window 98% at 26% elapsed` —
+   `[window-burn-rate] ⚠ account B (live) 7d/Fable window 98% at 26% elapsed` —
    `token_burn.model_windows_from_usage` already parses the scoped `limits[]` entries
    separately from 5h/7d. Nothing new to measure.
 2. **Actuation:** ESC first (the pane may be mid-render or in a menu), then
@@ -132,7 +132,7 @@ Wire the EXISTING detector to the EXISTING injector.
    Verified first-hand across three copies (working tree, cached 2.3.0, cached 2.4.1):
    the janitor's `rotator.is_safe_alternate(bfh, bsd)` takes ONLY the 5h and 7d windows —
    there is no scoped term anywhere in the janitor's selection path, and the string
-   `live <account-fmuaddib> 5h=35% 7d=59% Fable=97% -> rotate` sitting in `state.json`
+   `live <account-B> 5h=35% 7d=59% Fable=97% -> rotate` sitting in `state.json`
    CANNOT have been produced by any janitor version (all three build `live_desc` as
    `"5h=%s 7d=%s%s"`, no scoped clause). The `oauth-rotator-tick` chore was yielded to the
    ai-maestro server that morning (daemon log, `chore-coordination`), and the server's
@@ -185,3 +185,4 @@ No work is left here; one real event is missing: A session still on a model whos
 ## Approval log
 
 - 2026-12-26T07:43:32+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:02:09+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26

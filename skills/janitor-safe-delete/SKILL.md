@@ -63,8 +63,11 @@ fresh clones.
 
 The script silently refuses paths that are: outside the project root
 (canonically resolved — symlink tricks are caught), the project root
-itself, or anywhere inside `.git/`, `.claude/`, `.claude-plugin/`, or
-`.trashcan/`.
+itself, anywhere inside `.trashcan/`, or a `.git`, `.claude` or
+`.claude-plugin` folder or file — or anything inside one — at any depth
+below the root and in any letter case. So files of a nested clone's `.git/`,
+or of a plugin's nested `.claude-plugin/`, are refused too; moving the whole
+enclosing folder stays allowed.
 
 A run that refuses every path exits non-zero. Mixed runs still move
 the safe paths and report refusals on stderr.

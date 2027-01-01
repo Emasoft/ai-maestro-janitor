@@ -4,7 +4,7 @@ title: Remove the janitor compaction, clear, resume, handoff and cache-expiry ma
 column: todo
 status: tasked
 created: 2026-11-27T10:39:43+0100
-updated: 2026-12-26T05:46:20+0100
+updated: 2026-12-27T16:05:29+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -60,3 +60,4 @@ Step D defect found 2026-11-29 (verified at HEAD): claudemd_queue.drain_if_queue
 ## Leftovers taken over 2026-12-26
 
 2026-12-26 more leftovers for step D, found while closing the replaced cards: scripts/lib/session_title.py:110-123 still reads the newest .janitor/state/agent-handoff*.md of any session to build a title, and nothing writes those files any more (the mods branch has the same reader in hooks/turns/presence.ts); stale comments about the removed clear in scripts/lib/terminal_trigger.py, scripts/lib/user_intent.py:178-181 and tests/conftest.py:104-108.
+2026-12-27, taken over from 1BF2XSHM: the old state files that nothing writes or reads any more join the machine leftovers of step D: late-summary-noted-*.txt (15 in .janitor/state of this project today), clear-successor-*.txt, late-summary-skip files, and the late-summary-held keys in the seen file of the drift lines. From VZT4MY0T: its open question about the context-usage and token-spike warnings before a tool call was never answered by the owner; those warnings stay as they are.

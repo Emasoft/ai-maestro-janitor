@@ -811,8 +811,7 @@ fn broken_pipe_dies_quietly_not_panics() {
     // panic with a backtrace. Use a large input so the write-after-close (which triggers EPIPE)
     // definitely happens past the OS pipe buffer.
     let bin = env!("CARGO_BIN_EXE_memgrep");
-    let dir = std::env::temp_dir().join(format!("memgrep_bp_{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new("bp"); // drop guard: removed even when a step below panics (janitor#420)
     let big = dir.join("big.md");
     std::fs::write(&big, "match this line\n".repeat(40_000)).unwrap(); // ~640 KB ≫ pipe buffer
     let out = Command::new("sh")
@@ -821,7 +820,6 @@ fn broken_pipe_dies_quietly_not_panics() {
         .output()
         .expect("run pipeline");
     let stderr = String::from_utf8_lossy(&out.stderr);
-    std::fs::remove_dir_all(&dir).ok();
     assert!(
         !stderr.contains("panicked"),
         "memgrep panicked on a broken pipe:\n{stderr}"
@@ -1037,27 +1035,25 @@ fn oversized_file_is_skipped_normal_file_works() {
     );
 
     // Oversized file: 8 KiB of real UTF-8 text (needle included) then a sparse extension to 65 MiB.
-    let path =
-        std::env::temp_dir().join(format!("memgrep-test-{}-oversized.md", std::process::id()));
+    // TempFixture removes the file on drop, so a failing assert leaves no 65 MiB file behind (janitor#420).
+    let head = format!("CAP_NEEDLE {}\n", "x".repeat(8 * 1024));
+    let fixture = TempFixture::new("oversized.md", &head);
     {
-        let head = format!("CAP_NEEDLE {}\n", "x".repeat(8 * 1024));
-        std::fs::write(&path, head.as_bytes()).expect("write head");
         let f = std::fs::OpenOptions::new()
             .write(true)
-            .open(&path)
+            .open(&fixture.path)
             .expect("reopen");
         // 65 MiB > the 64 MiB cap. set_len extends with sparse zeros (no real disk/RAM cost).
         f.set_len(65 * 1024 * 1024).expect("set_len");
     }
     // run() asserts exit 0 — the oversized file is skipped gracefully, not an OOM/crash, and the
     // needle in its (unread) head produces NO output.
-    let out = run(&["CAP_NEEDLE", path.to_str().unwrap()]);
+    let out = run(&["CAP_NEEDLE", fixture.as_str()]);
     assert_eq!(
         out.lines().count(),
         0,
         "oversized file must be skipped (no match emitted):\n{out}"
     );
-    let _ = std::fs::remove_file(&path);
 }
 
 const NOTES_DIR: &str = "tests/fixtures/notes";
@@ -7481,15 +7477,17 @@ fn migrate_leave_link_out_of_a_symlink_published_page_is_refused() {
     ]);
 }
 
-/// #371: `[[link]]` in prose shows the syntax; every other missing target is still broken.
+/// #371: `[[link]]` and `[[TRDD-id]]` in prose show the syntax; every other missing target is still broken.
 #[test]
 fn links_broken_ignores_the_placeholder_word_link() {
     let d = TempDir::new("placeholder-371");
-    d.write("a.md", "---\nname: a\n---\neach leaving a [[link]] back, `[[code]]`, [[Link]]\n\n[[links]]\n");
+    d.write("a.md", "---\nname: a\n---\neach leaving a [[link]] back, `[[code]]`, [[Link]]\n\n[[links]]\n\ncite it as [[TRDD-id]], see [[TRDD-ZZZZ0000]]\n");
 
     let broken = run(&["links", "--broken", d.as_str()]);
     assert!(!broken.contains("-> link ") && !broken.contains("-> Link "), "{broken}");
     assert!(broken.contains("-> links "), "a real target stays checked: {broken}");
+    assert!(!broken.contains("-> TRDD-id "), "{broken}");
+    assert!(broken.contains("-> TRDD-ZZZZ0000 "), "a dangling card reference stays checked: {broken}");
     assert!(!broken.contains("code"), "{broken}");
 
     // A page that is really called `link` is a real target again.

@@ -15,6 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 _ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_ROOT / "scripts"))
 sys.path.insert(0, str(_ROOT / "scripts" / "lib"))
@@ -1461,18 +1463,18 @@ def test_report_path_prints_the_recorded_report(tmp_path):
     )
     expected = report_line[len("REPORT_FILE="):]
 
-    proc = _run_cli(["report-path", "--state-dir", str(state_dir)])
+    proc = _run_cli(["report-path", "--state-dir", str(state_dir), "--claim-id", "1000000-abcd1234"])
     assert proc.returncode == 0, proc.stderr
     assert proc.stdout == expected + "\n"
 
 
 def test_report_path_on_empty_state_dir_exits_1_with_empty_stdout(tmp_path):
-    """(n) No claim in flight -> exit 1, empty stdout, one diagnostic line on stderr."""
+    """(n) No such claim -> exit 1, empty stdout, one diagnostic line on stderr."""
     project = tmp_path / "proj"
     state_dir = project / ".janitor" / "state"
     state_dir.mkdir(parents=True)
 
-    proc = _run_cli(["report-path", "--state-dir", str(state_dir)])
+    proc = _run_cli(["report-path", "--state-dir", str(state_dir), "--claim-id", "1000000-abcd1234"])
     assert proc.returncode == 1
     assert proc.stdout == ""
     assert proc.stderr.strip() != ""
@@ -1497,7 +1499,7 @@ def test_report_path_stdout_is_exactly_one_line_under_uv_run(tmp_path):
 
     proc = subprocess.run(
         [exe("uv"), "run", "--script", "--quiet", str(_SCRIPT),
-         "report-path", "--state-dir", str(state_dir)],
+         "report-path", "--state-dir", str(state_dir), "--claim-id", "1000000-abcd1234"],
         capture_output=True, text=True,
     )
     assert proc.returncode == 0, proc.stderr
@@ -1505,48 +1507,22 @@ def test_report_path_stdout_is_exactly_one_line_under_uv_run(tmp_path):
     assert proc.stdout.splitlines()[0] == proc.stdout.strip()
 
 
-def test_report_path_with_chore_picks_that_claim_among_several(tmp_path):
-    """(p) 2026-09-16 follow-up: two simultaneous curators (repair + consolidate) hold
-    CLAIMED records on the SAME project at once. `report-path --chore repair` must
-    print the repair claim's own report path, never the consolidate claim's — the
-    exact ambiguity `_resolve_claim` would otherwise refuse with "multiple claims"."""
-    project = tmp_path / "proj"
-    state_dir = project / ".janitor" / "state"
+@pytest.mark.parametrize("extra", [[], ["--chore", "repair"], ["--chore", "repair", "--scope", "LOCAL"], ["--claim-id", ""]])
+def test_report_path_without_a_claim_id_is_refused(tmp_path, extra):
+    """(p) janitor#385: the only claim in flight may belong to another pass, whose report this
+    one would then write into."""
+    state_dir = tmp_path / "proj" / ".janitor" / "state"
     state_dir.mkdir(parents=True)
-    _claimed(state_dir, 1_000_000, "repair", scope="LOCAL")
-    _claimed(state_dir, 2_000_000, "consolidate", scope="LOCAL")
-    (state_dir / f"{mdc.CLAIMED_PREFIX}1000000-abcd1234.json").write_text(
-        json.dumps({
-            "marker": "[janitor-memory-repair]", "intervention": "repair",
-            "scope": "LOCAL", "root": str(project / "local-memory"), "stamped_at": 1_000_000,
-            "dispatch_id": "1000000-abcd1234", "report": str(project / "repair-report.md"),
-        }), encoding="utf-8",
-    )
-    (state_dir / f"{mdc.CLAIMED_PREFIX}2000000-abcd1234.json").write_text(
-        json.dumps({
-            "marker": "[janitor-memory-consolidate]", "intervention": "consolidate",
-            "scope": "LOCAL", "root": str(project / "local-memory"), "stamped_at": 2_000_000,
-            "dispatch_id": "2000000-abcd1234", "report": str(project / "consolidate-report.md"),
-        }), encoding="utf-8",
-    )
+    record = _claimed(state_dir, 1_000_000, "repair", scope="LOCAL")
+    data = json.loads(record.read_text(encoding="utf-8"))
+    data["report"] = str(tmp_path / "theirs.md")
+    record.write_text(json.dumps(data), encoding="utf-8")
 
-    proc = _run_cli(["report-path", "--state-dir", str(state_dir), "--chore", "repair"])
-    assert proc.returncode == 0, proc.stderr
-    assert proc.stdout == str(project / "repair-report.md") + "\n"
+    proc = _run_cli(["report-path", "--state-dir", str(state_dir), *extra])
 
-
-def test_report_path_with_chore_naming_no_claim_exits_1_empty_stdout(tmp_path):
-    """(q) 2026-09-16 follow-up: `--chore` naming a chore with no in-flight claim at all
-    must exit 1 with empty stdout — never fall back to some other chore's claim."""
-    project = tmp_path / "proj"
-    state_dir = project / ".janitor" / "state"
-    state_dir.mkdir(parents=True)
-    _claimed(state_dir, 1_000_000, "repair", scope="LOCAL")
-
-    proc = _run_cli(["report-path", "--state-dir", str(state_dir), "--chore", "consolidate"])
-    assert proc.returncode == 1
+    assert proc.returncode == 2
     assert proc.stdout == ""
-    assert proc.stderr.strip() != ""
+    assert "refused without a claim id" in proc.stderr
 
 
 def test_find_completion_report_dedupes_a_symlinked_project_root(tmp_path, monkeypatch):

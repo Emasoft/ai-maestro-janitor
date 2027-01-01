@@ -4,7 +4,7 @@ title: env-secret-on-disk still cuts the agent-folder listing at 30 s and reads 
 column: todo
 status: tasked
 created: 2026-11-20T00:23:46+0100
-updated: 2026-12-23T04:31:44+0100
+updated: 2026-12-27T17:33:17+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -27,3 +27,14 @@ approval-datetime: 2026-11-20T00:23:46+0100
 
 - 2026-11-20T00:23:46+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-23T04:31:39+0100: same defect as TRDD-GX6HUNGB, which carries the fix and its evidence; close both once its tests pass.
+
+## Remaining work
+
+- 2026-12-27T17:32:50+0100 by main-agent@ai-maestro-janitor: stays open. TRDD-GX6HUNGB (complete, bf3add2d0) made a cut pass read what it did list; it did not solve what this card asks for. Measured in the log of this project: the last three passes, all on 2026-12-26 (02:13, 03:35, 11:02), were each cut at 30.0 s, read 272, 132 and 59 files and left 51,424, 56,501 and 52,195 for later. A cut pass reads the newest files first and moves no edge, so later passes can read the same files again.
+
+## Acceptance
+
+- [ ] The log says, for each agent folder, how many files were listed and how long it took
+- [ ] A cut pass remembers what it has read, so the next one reads other files; a test with a listing that is always cut reads every file within a known number of passes
+- [ ] From those numbers it is decided, folder by folder, whether files that can be made again (build output, copies of repositories) are left out, and the finding text says what is left out
+- [ ] Seen live: the number of files left goes down over five passes

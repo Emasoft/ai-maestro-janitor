@@ -1375,7 +1375,8 @@ def harvest_has_work(
     basenames; a CURATED page (`is_curated_wiki_page` True — the coexistence
     discriminator) is never buffer material; a raw note already watermarked with
     unchanged content (`harvest_note_is_mirrored`) is already mirrored. Anything
-    else is exactly one un-mirrored buffer note = real work. Unreadable notes and
+    else is exactly one un-mirrored buffer note = real work. A note that is not UTF-8 is
+    skipped, because no harvest can mirror it. Notes the system refuses to open and
     watermark-read failures fail OPEN (harvest re-mirroring is additive and safe,
     so a wrong dispatch is a no-op; a wrong suppress silently breaks the chore).
 
@@ -1395,6 +1396,8 @@ def harvest_has_work(
             continue  # MEMORY.md, memory-index.md, every *-proposed.md detector report (janitor#378)
         try:
             text = p.read_text(encoding="utf-8")
+        except UnicodeError:
+            continue  # not UTF-8: no harvest can mirror it, so it is never work; it used to raise here (janitor#403)
         except OSError:
             return True  # FAIL-OPEN (libs audit L-11): unreadable → not provably idle
         if memory_scopes.is_curated_wiki_page(text):

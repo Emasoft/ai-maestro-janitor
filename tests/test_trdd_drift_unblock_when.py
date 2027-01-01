@@ -452,6 +452,38 @@ def test_try_unblock_holds_when_blocked_by_is_unresolvable(drift, tmp_path):
     assert f.read_text(encoding="utf-8") == text  # unresolvable blocked-by — held
 
 
+@pytest.mark.parametrize(
+    ("depends_on", "restored"),
+    [("[some-other-project]", False), ("[TRDD-ZZZZZZZZ]", False), ("[]", True), ("null", True), ("~", True)],
+    ids=["whole-project", "completed-trdd", "empty", "null", "tilde"],
+)
+def test_try_unblock_leaves_a_card_with_depends_on_to_the_3_pillars_tool(drift, tmp_path, depends_on, restored):
+    """janitor#471: that tool releases such a card itself, and a whole project in `depends-on:` has no completed state.
+    An empty list is no dependency, so the card is restored as before."""
+    f = tmp_path / "TRDD-20260101_000000+0000-ABCDEFGH-x.md"
+    text = _blocked_card_with(
+        "unblock-when: [trdd:ZZZZZZZZ terminal]",
+        f"depends-on: {depends_on}",
+        f"blocked-by: {depends_on}",
+        "pre-block-column: dev",
+    )
+    f.write_text(text, encoding="utf-8")
+    drift._try_unblock(
+        f,
+        text,
+        column_by_uid={"ZZZZZZZZ": "complete"},
+        project_repo_slug=None,
+        open_issue_numbers=set(),
+        project_root=tmp_path,
+        now=int(time.time()),
+        seen=tmp_path / "seen.txt",
+    )
+    out = f.read_text(encoding="utf-8")
+    assert ("\ncolumn: dev" in out) is restored  # from the line start: pre-block-column holds the same words
+    if not restored:
+        assert out == text
+
+
 def test_try_unblock_restores_when_blocked_by_is_terminal(drift, tmp_path):
     """Same shape, but the named blocker has reached a terminal column — restore proceeds."""
     f = tmp_path / "TRDD-20260101_000000+0000-ABCDEFGH-x.md"

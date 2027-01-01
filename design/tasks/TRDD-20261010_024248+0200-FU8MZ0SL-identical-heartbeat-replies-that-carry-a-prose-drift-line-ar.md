@@ -4,7 +4,7 @@ title: Identical heartbeat replies that carry a prose drift line are never cappe
 column: complete
 status: tasked
 created: 2026-10-10T02:42:48+0200
-updated: 2026-10-16T19:40:13+0200
+updated: 2026-12-27T15:27:18+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -35,7 +35,14 @@ Found by the adversarial review of 8d1b205e (TRDD-U119W52S) on 2026-10-10 and th
 ## Approval log
 
 - 2026-10-10T02:42:48+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T15:27:01+0100 — column → testing by main-agent@ai-maestro-janitor. reopened only to write the missing checklist
+- 2026-12-27T15:27:18+0100 — column → complete by main-agent@ai-maestro-janitor. checklist written; the work shipped in October
 
 ## Implementation notes
 
 2026-10-16: merged into main as 48cf05f4 (local, not pushed). FULL GATE GREEN on 48cf05f4: 18407 passed, 2 skipped (56 min), ruff, mypy, pyright exit 0 (reports/board/gate-48cf05f4.txt). Closed to complete, release-via publish, FIELD CASE UNOBSERVED (needs a release; the card's pinning tests pass in that run).
+
+## Acceptance
+
+- [x] Identical heartbeat replies that carry a drift line keep only the newest two of each run (ec87ab69, in origin/main; tests in tests/test_transcript_roles.py, green in the full gate of 2026-10-16)
+- [~] ~~The cap is seen in a real pre-compact tail or injected block~~ obsolete: the owner removed the compaction, clear and handoff of the janitor on 2026-11-27 (TRDD-5AFVXQKS), so no view uses the cap any more; `cap_status_runs` and `heartbeat_run_key` have no caller outside their tests and can go

@@ -33,17 +33,17 @@ external-refs: []
 3. _switch_blob merges (preserves live mcpOAuth) ✓  4. cmd_capture read-back-verify fails loud ✓
 5. tests: real-keychain regression round-trips 130B/600B/9000B byte-for-byte; +strip/merge/verify
 unit tests; 47 rotator tests pass; ruff clean. PROVEN LIVE: re-captured the live account →
-read_slot round-trips (471B claudeAiOauth-only, real 7.6h expiry, fp matches). **fmuaddib is now a
-healthy refreshable slot.** REMAINING: user must `/login` to the 2nd account (emanuele) → capture
+read_slot round-trips (471B claudeAiOauth-only, real 7.6h expiry, fp matches). **account B is now a
+healthy refreshable slot.** REMAINING: user must `/login` to the 2nd account (account A) → capture
 it (now round-trips) → 2 healthy slots → rotation can fire. THEN watch a real switch (#142).
 
 ### ✅ RE-VERIFIED post-compaction — 2026-06-06T03:59 (do NOT re-run every heartbeat)
 After a context compaction the resume marker pointed back here. Re-checked, NOT assumed:
-`rotator.py list` → fmuaddib slot round-trips, captured 02:39, token-expiry **~6.3h** (real future
-expiry — healthy). emanuele slot token-expiry **~-121.4h** (expired ~5d ago; the legacy 471 B
+`rotator.py list` → account B slot round-trips, captured 02:39, token-expiry **~6.3h** (real future
+expiry — healthy). account A slot token-expiry **~-121.4h** (expired ~5d ago; the legacy 471 B
 argv-path slot — DEAD, needs a fresh human `/login`, can't refresh). `pytest test_oauth_rotator.py`
 → **47 passed**. Tree clean, 13 commits ahead of origin (UNPUSHED per user). The fix is solid;
-nothing further is actionable until the user logs into emanuele. This re-verification need not
+nothing further is actionable until the user logs into account A. This re-verification need not
 repeat on every heartbeat — only if the rotator code or keychain helper changes again.
 
 ---
@@ -65,7 +65,7 @@ OAuth blobs are 400–8900 bytes, so **every capture stored a 128-byte corrupt f
 reported "captured: … (expires ~Xh)" (computed from the in-hand LIVE blob) while persisting
 garbage. The bug has silently broken ALL slot storage since the stdin-prompt change.
 
-Why emanuele's old slot (471B) still reads: it was written by the OLDER `-w DATA` (argv)
+Why account A's old slot (471B) still reads: it was written by the OLDER `-w DATA` (argv)
 path, before the stdin-prompt "hardening". Its access token is now expired anyway.
 
 ### Second issue (bloat): live blob is 8884 bytes
@@ -101,8 +101,8 @@ running `security find …`. The "hardening" was security-theater that broke the
    store; switch preserves mcpOAuth. Full rotator suite + ruff.
 
 ### NEXT ACTION
-Apply 1–5, run tests, then **capture fmuaddib (live now) and VERIFY round-trip** (proves the
-fix). Then user logs into emanuele → capture + verify → two healthy slots. THIS finally
+Apply 1–5, run tests, then **capture account B (live now) and VERIFY round-trip** (proves the
+fix). Then user logs into account A → capture + verify → two healthy slots. THIS finally
 exercises #142 (loop end-to-end) for real. The two backup tokens cannot be "captured" until
 this lands — a capture today still truncates.
 

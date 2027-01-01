@@ -367,7 +367,7 @@ def test_rarity_gate_falsified_without_it_common_words_pair_everything():
     }
 
     # GREEN — guarded: "gateway"/"cluster" have document frequency 5, well above the
-    # rarity threshold (2 for a 5-card board), so they are filtered and x/y do not pair.
+    # rarity threshold (3), so they are filtered and x/y do not pair.
     guarded = mod._find_content_similarity_pairs(cards)
     assert frozenset({"x", "y"}) not in guarded
 
@@ -412,6 +412,26 @@ def test_min_shared_words_gate_falsified_single_rare_word_would_pair_without_it(
         mod._MIN_SHARED_CONTENT_WORDS = original  # restore — GREEN again
 
     assert frozenset({"a", "b"}) not in mod._find_content_similarity_pairs(cards)
+
+
+def test_rarity_threshold_does_not_grow_with_the_board():
+    """janitor#456: on a 500-card board, words on 10 cards are common vocabulary and pair
+    nothing, while a cluster of exactly three cards still gets all of its pairs."""
+    mod = _load_blindspot_module()
+    Card = mod._Card
+    bodies = {f"ten{i}": "gateway cluster" for i in range(10)}
+    bodies.update({f"trio{i}": "quasar nebula" for i in range(3)})
+    # Filler so the board is large; each word is unique to its card and pairs nothing.
+    letters = "abcdefghij"
+    for i in range(487):
+        bodies[f"f{i}"] = "filler" + "".join(letters[int(d)] for d in f"{i:03d}")
+    cards = {uid: Card(uid=uid, scope="project", ext_refs=[], body=body, title="") for uid, body in bodies.items()}
+
+    assert set(mod._find_content_similarity_pairs(cards)) == {
+        frozenset({"trio0", "trio1"}),
+        frozenset({"trio0", "trio2"}),
+        frozenset({"trio1", "trio2"}),
+    }
 
 
 

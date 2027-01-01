@@ -16,7 +16,8 @@
 #
 # The distinction that makes it safe: "the script is not there" and "the script decided to
 # deny" must not collapse into the same exit code. So this wrapper answers 0 (no opinion)
-# ONLY for the absent case, and `exec`s otherwise — a hook that is present keeps its full
+# for the absent case and passes the script's own exit code through otherwise (the one other 0
+# is the janitor#449 case below, never for PreToolUse) — a hook that is present keeps its full
 # ability to exit 2 and block, which is exactly what pre-bash-safety and the publish lock
 # depend on. A blanket `|| exit 0` would have masked real denials; that is the trap here.
 #
@@ -41,10 +42,14 @@ shift
 # ran DROPPED the user's UserPromptSubmit prompt. It is not the script's verdict, so it is
 # retried (max 3 launches). The match is exit 2 AND the anchored text "Interrupted system call
 # (os error 4)" on stderr; any other exit-2 message passes through untouched. A real deny that
-# quotes that exact text is also retried. When the retries are used up the hook answers 0 (no
-# opinion, like the missing-file case above) ONLY if the buffered payload names the
-# UserPromptSubmit event; for every other event (PreToolUse, Stop, ...) the original exit 2
-# and stderr are kept, so a failing safety guard is never skipped.
+# quotes that exact text is also retried. The retries start from / when CLAUDE_PROJECT_DIR is
+# set and the script and temp paths are absolute: getcwd of the project folder is what fails,
+# so a retry from the same folder fails too. JANITOR_HOOK_FROM_ROOT tells pre-tool-dispatch.py
+# that part of its hook timeout is already spent. When the retries are used up, the exit 2 stays
+# for a payload that names PreToolUse, or no event at all, with a message saying that nothing was
+# checked: a safety guard is never skipped. Every other event answers 0 (no opinion, like the
+# missing-file case above), because exit 2 there drops a prompt, forces a Stop to continue, or
+# blocks a config change over a fault that lasts minutes.
 # stdin, stdout and stderr go through temp files so the retry can replay the payload and a
 # failed attempt's output is never emitted. If the temp dir cannot be made, behave as before.
 tmp=$(mktemp -d 2>/dev/null) || exec uv run --script --quiet "$script" "$@"
@@ -60,12 +65,26 @@ while :; do
   rc=$?
   if [ "$rc" -eq 2 ] && grep -q 'Interrupted system call (os error 4)' "$tmp/err" 2>/dev/null; then
     if [ "$attempt" -lt 3 ]; then
+      # WHY the two conditions: without CLAUDE_PROJECT_DIR the hooks fall back to the process
+      # folder, which must then stay the project; a relative path would not resolve from /.
+      if [ -n "${CLAUDE_PROJECT_DIR:-}" ]; then
+        case "$script:$tmp" in
+        /*:/*) cd / 2>/dev/null && export JANITOR_HOOK_FROM_ROOT=1 ;;
+        esac
+      fi
       continue
     fi
-    if grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"UserPromptSubmit"' "$tmp/in" 2>/dev/null; then
+    # WHY PreToolUse is tested first: it must block even if the payload also holds another event name.
+    if ! grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"PreToolUse"' "$tmp/in" 2>/dev/null &&
+      grep -q '"hook_event_name"[[:space:]]*:[[:space:]]*"' "$tmp/in" 2>/dev/null; then
       echo "janitor hook-run.sh: uv failed with EINTR (os error 4) on 3 attempts; failing open: $script" >&2
       exit 0
     fi
+    # WHY: the bare uv error reads like a denial, so an agent stops instead of retrying the call.
+    # The dialog is named because one was open during a lockout of over an hour reported on janitor#449; not reproduced.
+    hint=""
+    [ "$(uname -s 2>/dev/null)" != Darwin ] || hint=" One possible cause: macOS shows an open dialog that asks to allow access to a disk or folder; report it, so that the user can look for one."
+    echo "janitor: the hook could not start (uv: interrupted system call, 3 attempts). Nothing was checked; this is not a decision about your call. The disk of the working folder may not be answering.$hint Wait a few minutes and retry the same call, do not work around it." >>"$tmp/err"
   fi
   break
 done

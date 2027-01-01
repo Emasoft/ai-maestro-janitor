@@ -443,6 +443,8 @@ FM_COLUMN_RE = re.compile(r"^column:[ \t]*(.+)$", re.MULTILINE)
 FM_CREATED_RE = re.compile(r"^created:[ \t]*(.+)$", re.MULTILINE)
 FM_UPDATED_RE = re.compile(r"^updated:[ \t]*(.+)$", re.MULTILINE)
 FM_BLOCKED_BY_RE = re.compile(r"^blocked-by:[ \t]*(.+)$", re.MULTILINE)
+# `depends-on:` belongs to the 3-pillars plugin: its tool computes `blocked-by:` and the `blocked` column from it (janitor#471).
+FM_DEPENDS_ON_RE = re.compile(r"^depends-on:[ \t]*(.+)$", re.MULTILINE)
 FM_IMPL_COMMITS_RE = re.compile(r"^implementation-commits:[ \t]*(.+)$", re.MULTILINE)
 # `superseded-by:` — the replacement TRDD(s) a `column: superseded` card names
 # (trdd-approval-tiers.md). Read by `_blocked_reason`'s depth-1 chase: a blocker that was
@@ -795,12 +797,15 @@ _TRDD_REF_TOKEN_RE = re.compile(r"TRDD-([0-9A-Za-z]{8})")
 def parse_flow_list(raw: str) -> list[str]:
     """Parse a YAML flow-style list value into its raw element strings.
 
-    `[a, b, c]` → ['a', 'b', 'c']; `[]` → []; a bare scalar `x` → ['x'].
+    `[a, b, c]` → ['a', 'b', 'c']; `[]`, `null` and `~` → []; a bare scalar `x` → ['x'].
     Quotes and surrounding whitespace are stripped from each element. This is
     the grep-first flow-list the TRDD frontmatter invariants guarantee (one
     field per line, flow-style lists), so a tiny splitter beats a YAML dep.
     """
     s = raw.strip().rstrip("\r")
+    # WHY: YAML spells an empty field this way; read as one entry, `depends-on: null` kept a card blocked for good (janitor#471).
+    if s in ("null", "Null", "NULL", "~"):
+        return []
     if s.startswith("[") and s.endswith("]"):
         s = s[1:-1]
     out: list[str] = []

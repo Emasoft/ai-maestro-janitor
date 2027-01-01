@@ -49,3 +49,13 @@ def test_exit_codes_section_names_every_exit_code() -> None:
     body = _section(_SKILL.read_text(encoding="utf-8"), "## Exit codes")
     named = set(re.findall(r"^- (\d):", body, flags=re.MULTILINE))
     assert named == {"0", "1", "2", "3"}, f"exit codes named in the skill: {sorted(named)}"
+
+
+def test_every_documented_shield_command_pins_the_folder_of_bun() -> None:
+    """Every documented scan, restore and vault command starts with `bun --cwd` (TRDD-51IDZ4DB): without it bun runs the bunfig.toml preload of the folder it is typed in."""
+    files = [_SKILL, *sorted((_SKILL.parent / "references").glob("*.md")), *(_SCAN.parent / name for name in ("scan.ts", "restore.ts", "vault.ts"))]
+    command = re.compile(r"\bbun\b[^`\n]*?\b(?:scan|restore|vault)\.ts\b")
+    found = [(path.name, match) for path in files for match in command.findall(path.read_text(encoding="utf-8"))]
+    assert {"SKILL.md", "redact-and-restore.md", "scan.ts", "restore.ts", "vault.ts"} <= {name for name, _ in found}, "the pattern of this test is stale"
+    bare = [(name, match) for name, match in found if not match.startswith("bun --cwd ")]
+    assert not bare, f"documented commands that do not pin the folder of bun: {bare}"

@@ -47,8 +47,8 @@ proofs live in `scripts/claudemd_slim.py` (TRDD-H12K9JYX). You never lose conten
 3. **Write the pages.** Use the memgrep write verbs (`new-mem-topic` (was: `new-page`) /
    `new-mem-atom` (was: `add-atom`) / `update-mem-atom --lesson` (was: `add-lesson`)) —
    never hand-author wikimem markdown. Descriptions carry the SYMPTOM a
-   future session will search with, not the jargon of the content. Run
-   `memgrep validate <page> && memgrep lint <page>` after each edit.
+   future session will search with, not the jargon of the content. After each edit run
+   `memgrep lint <page> --no-fix` and `memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix --select link-downward-cross-scope`.
 
 4. **Assemble the slim CLAUDE.md.** Keep: description, urls, build/test/publish
    instructions, the `JANITOR-WIKIMEM-INDEX` fence. Delete the moved narrative. The

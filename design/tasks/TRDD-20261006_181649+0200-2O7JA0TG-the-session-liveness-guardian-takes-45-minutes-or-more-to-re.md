@@ -1,10 +1,10 @@
 ---
 trdd-id: 2O7JA0TG
 title: The session-liveness guardian waits three heartbeat intervals before re-arming a session left with no heartbeat after a clear
-column: blocked
+column: backburner
 status: tasked
 created: 2026-10-06T18:16:49+0200
-updated: 2026-12-26T07:37:25+0100
+updated: 2026-12-27T15:14:20+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: lean-worker#cd372946-645f-4e16-a8a0-7013e0d8c5b6
 task-type: bugfix
@@ -43,6 +43,7 @@ A session left with no live heartbeat cron after a clear (failed startup arm, th
 
 - 2026-10-06T18:16:49+0200 — MANDATE issued by lean-worker#cd372946-645f-4e16-a8a0-7013e0d8c5b6 (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-12-26T07:37:25+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:20+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## STATE
 

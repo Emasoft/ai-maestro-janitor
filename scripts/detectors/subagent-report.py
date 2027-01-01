@@ -191,10 +191,12 @@ def main() -> int:
             "findings if needed, but no commit is required.",
         )
         if summary is not None:
-            print(summary)
+            # WHY the log and not stdout (janitor#370): the line asks for nothing, yet a printed advisory is
+            # recorded in the findings ledger, and two such rows an hour apart opened a repair ticket for it.
+            state.log_line("subagent-report", summary)
 
     # TRDD-V57FEWSK: reports that declare ISSUES: <n> (n > 0) become todo cards; count-only nudge lines.
-    # Separate pass from the legacy scan above (it keeps its own dirs and dedupe keys); both only print.
+    # Separate pass from the legacy scan above (it keeps its own dirs and dedupe keys).
     # The intake is a no-op outside a project that has design/tasks/.
     for intake_line in subagent_report_intake.intake_lines(root, now, seen):
         print(intake_line)

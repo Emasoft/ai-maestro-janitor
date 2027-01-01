@@ -345,7 +345,7 @@ jobs:
           # fire, which a first fire is not. 240 s is ~2x the local figure — chosen,
           # not derived; the job's timeout-minutes (15) covers it. Making the detector
           # cheap per fire is still open on the same card; this only keeps the smoke honest.
-          timeout 240 ./scripts/dispatch.py || rc=$?
+          timeout 240 ./scripts/dispatch.py --sync || rc=$?
           # rc=0 → silent (no drift); rc=124 → hit the 240s wall clock,
           # which is a CI failure signal worth surfacing.
           [ "${rc:-0}" -eq 124 ] && { echo "::error::dispatch.py exceeded 240s wall clock"; exit 1; } || true

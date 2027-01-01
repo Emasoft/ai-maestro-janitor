@@ -1,20 +1,24 @@
 ---
 trdd-id: 2C8XFOW9
 title: Restart Claude sessions after the janitor changes ~/.claude/settings.json (apply-on-restart)
-column: blocked
-pre-block-column: backburner
-blocked-by: [gh:ai-maestro#75]
+column: todo
+pre-block-column: 
+blocked-by: []
 created: 2026-07-17T02:21:39+0200
-updated: 2026-10-08T19:01:33+0200
+updated: 2026-12-26T19:51:01+0100
 current-owner: claude-ai-maestro-janitor
 task-type: feature
 scope: project
 release-via: publish
 relevant-rules: [7]
 implementation-commits: []
-unblock-when: [issue:Emasoft/ai-maestro#75 closed]
+unblock-when: []
 blocker-probe: [gh, issue, view, 75, --repo, Emasoft/ai-maestro, --json, state]
 blocker-holds-if: not-match:OPEN
+approved: true
+approval-judge: main-agent@ai-maestro-janitor
+approval-datetime: 2026-12-26T19:35:29+0100
+status: tasked
 ---
 
 ## ⏵ ARCHITECTURE CORRECTION (2026-07-17, AUTHORITATIVE — supersedes the per-session framing below)
@@ -190,3 +194,12 @@ REPLACE a corrupt settings file with a minimal object. Checked `settings_ensurer
 NOT have that shape (`_load_settings` returns `None` for malformed/non-object/unreadable and both
 call sites abort, including the re-read under the lock). Recorded because THIS card is the one that
 would add a second settings-writing path, and that is the shape it must not grow.
+- 2026-12-26T19:35:29+0100 — column → todo by main-agent@ai-maestro-janitor. the open upstream issue does not concern the part that is left Cleared blocked-by (--clear-blocker override).
+
+## Decision 2026-12-26 (board check)
+
+ai-maestro issue 75 concerns only agents that the ai-maestro server runs, and the server owns their settings. The part for ordinary sessions needs nothing from it, so the card is no longer blocked. No permission setting may be changed by it.
+
+## Why the open issue no longer holds this card
+
+ai-maestro issue 75 is still open. It asks for a sanctioned way to edit the settings of agents that the ai-maestro server runs. Ordinary sessions, the part left here, do not depend on it; the agents of the server stay out of scope until it closes.

@@ -124,7 +124,8 @@ truth assumed the page belonged to someone else.**
 
 So: correct in place, supersede rather than delete, extend the `description:` with the new
 symptoms (recall ranks on it, never the body), and wire both ends of any new link. Then run
-`memgrep validate` + `memgrep lint`. Those checks — not authorship — are what protect the page.
+`memgrep lint <page> --no-fix` and `memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix
+--select link-downward-cross-scope`. Those checks — not authorship — are what protect the page.
 
 ## 0. STAY ON TOPIC — is this a CASE fact, or a METHODOLOGY lesson?
 
@@ -194,7 +195,8 @@ it when you know which one you are doing; THE UPDATE INVARIANT above decides tha
 - `memgrep links --broken` over the scope shows no new dangling `[[link]]` you
   introduced (an intentional link to a yet-to-write page is fine; note it).
 - One-component-one-page still holds (you didn't fragment an element).
-- **`memgrep validate <page> && memgrep lint <page>` BEFORE *and* AFTER** every page you
+- **`memgrep lint <page> --no-fix` and `memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix
+  --select link-downward-cross-scope` BEFORE *and* AFTER** every page you
   touch. The BEFORE run is what makes "fix YOURS, leave pre-existing ones to the memory
   agent's backlog" a decidable rule instead of a guess — without a baseline you cannot tell
   which findings you introduced, and your own damage hides inside the pile of old ones.

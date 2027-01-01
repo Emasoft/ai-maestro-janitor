@@ -1,10 +1,10 @@
 ---
 trdd-id: GX5169YH
 title: Memory claim ages from the claim time and the close step is bound to its dispatch id
-column: todo
+column: testing
 status: tasked
 created: 2026-11-29T17:51:44+0100
-updated: 2026-11-29T17:51:44+0100
+updated: 2026-12-26T21:31:02+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -26,3 +26,5 @@ Source: janitor#385. Defects: (1) scripts/memory_dispatch_claim.py claim_thresho
 ## Approval log
 
 - 2026-11-29T17:51:44+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+2026-12-26, main-agent@ai-maestro-janitor: claim time, set-report and complete are in v3.13.4. The last open point, report-path without an id, is fixed on feat/issues-next-b (the release after 3.13.6); its test has not run yet.
+- 2026-12-26T21:31:02+0100 — column → testing by main-agent@ai-maestro-janitor. written, waits for its test run

@@ -361,6 +361,9 @@ def _norm_page_blob(text: str) -> str:
     return re.sub(r"\s+", " ", _strip_frontmatter(text)).strip().lower()
 
 
+_CODE_SPANNED_LINK_RE = re.compile(r"`(\[\[[^\]`\n]+\]\])`")
+
+
 def _substantive_body_lines(text: str, min_len: int = 24) -> list[str]:
     """The substantive FACT lines of a body (normalized, lowercased, leading list
     marker stripped): non-blank, non-heading lines whose normalized length ≥ min_len.
@@ -608,15 +611,118 @@ def mirror_preservation_ok(buffer_notes, wiki_corpus: str, min_len: int = 24) ->
     The haystack is the whole-page blob (audit 2026-07-13): `wiki_corpus` is a
     CONCATENATION of every curated page, and the old body-only blob truncated it at the
     first page's mandatory `## Notes and lessons learned` heading — so the gate saw only
-    page #1 and ABSTAINed on any note mirrored into a later page, forever."""
-    haystack = _norm_page_blob(wiki_corpus)
+    page #1 and ABSTAINed on any note mirrored into a later page, forever.
+
+    A code-spanned wikilink and a bare one compare equal (janitor#362): the write gate
+    accepts a link to a harness note only inside a code span, so the mirror cannot repeat
+    the note's bare link."""
+    haystack = _CODE_SPANNED_LINK_RE.sub(r"\1", _norm_page_blob(wiki_corpus))
     unmirrored: list[str] = []
     for name, text in buffer_notes:
         for fact in _substantive_body_lines(text, min_len):
-            if fact not in haystack:
+            if _CODE_SPANNED_LINK_RE.sub(r"\1", fact) not in haystack:
                 unmirrored.append(f"{name}: {fact}")
                 break  # one missing fact is enough to flag the note; mirror the whole note
     return (not unmirrored, unmirrored[:8])
+
+
+# A Markdown heading: `#42 retry twice` is none, it is a line about number 42.
+_MD_HEADING_RE = re.compile(r"\s*#{1,6}(?:\s|$)")
+# A description written as a YAML block (`description: >-` and indented lines), which `parse_frontmatter` reads as `>-`.
+_BLOCK_DESCRIPTION_RE = re.compile(r"^description:[ \t]*[|>][0-9+-]*[ \t]*\n((?:(?:[ \t][^\n]*)?\n)+)", re.MULTILINE)
+
+
+def _description_of(text: str) -> str:
+    block = _BLOCK_DESCRIPTION_RE.search(text[: len(text) - len(_strip_frontmatter(text))])
+    return block.group(1) if block else str(parse_frontmatter(text).get("description") or "")
+
+
+def _short_note_gaps(text: str, pages: list[tuple[str, str]]) -> tuple[str, list[str]]:
+    """The check for a note with no body line long enough for `mirror_preservation_ok`: every line of it that is no
+    heading, or its headings and its description when there is none, stands on ONE curated page as whole words.
+    `pages` are (name, text). Returns the name of the page that holds the most of them and the lines it still lacks:
+    none when the note is mirrored. The name matters, because the lines count only when they stand on the same page.
+    When no page holds any of them it is "every page", so that no unrelated page is named.
+
+    One page and whole words, because a few letters are found somewhere in a whole wiki by chance ("port 80" in
+    "port 8080" or "port 80.5"). Links compare as in `mirror_preservation_ok`. A note with no words has nothing to mirror."""
+
+    def lines_of(part: str, *, headings: bool = False) -> list[str]:
+        lines = [line for line in part.splitlines() if bool(_MD_HEADING_RE.match(line)) is headings]
+        facts = [re.sub(r"^(?:[-*+]|\d+[.)]|#{1,6})\s+", "", _norm_page_blob(line)) for line in lines]
+        return [_CODE_SPANNED_LINK_RE.sub(r"\1", fact) for fact in facts if re.search(r"\w", fact)]
+
+    body = _strip_frontmatter(text)
+    facts = lines_of(body) or lines_of(body, headings=True) + lines_of(_description_of(text))
+    wanted = {fact: re.compile(rf"(?<![\w-])(?<!\d\.){re.escape(fact)}(?![\w-]|\.\d)") for fact in facts}
+    found: list[tuple[str, list[str]]] = []
+    for name, page in pages:
+        shown = _CODE_SPANNED_LINK_RE.sub(r"\1", _norm_page_blob(page) + " " + _norm_page_blob(_description_of(page)))
+        found.append((name, [fact for fact, rx in wanted.items() if not rx.search(shown)]))
+    closest = min(found, key=lambda entry: len(entry[1]), default=("", list(wanted)))
+    return closest if len(closest[1]) < len(wanted) else ("every page", closest[1])
+
+
+def harvest_verify_and_stamp(scope: str, root) -> tuple[list[str], list[str]]:
+    """Check each NOT-YET-WATERMARKED raw note of one scope on its own, stamp the ones that
+    are mirrored, and return ``(stamped names, unmirrored reports)``.
+
+    Per note, because one all-or-nothing check let a single unmirrorable note keep every
+    other note unstamped, and checking watermarked notes too let a later reworded mirror
+    block new ones (janitor#403)."""
+    # Lazy: hooks import this module on a hot path (see _memory_md_name).
+    import memory_content_precheck  # noqa: PLC0415
+    import memory_scopes  # noqa: PLC0415
+    import memory_settings  # noqa: PLC0415
+
+    notes: list[tuple[str, str]] = []
+    pages: list[tuple[str, str]] = []
+    stamped: list[str] = []
+    unmirrored: list[str] = []
+    for p in sorted(root.glob("*.md")):
+        if not memory_scopes.is_note_file(p.name):
+            continue
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            # One bad file must not leave every later note unstamped (janitor#403).
+            unmirrored.append(f"{p.name}: not verified (unreadable)")
+            continue
+        if memory_scopes.is_curated_wiki_page(text):
+            pages.append((p.name, text))
+        elif not memory_content_precheck.is_merge_tombstone(text) and not (
+            memory_settings.harvest_note_is_mirrored(scope, str(root), p.name, text)
+        ):
+            notes.append((p.name, text))
+    # Legacy pages in wikimem/ (janitor#349).
+    for p in sorted(memory_scopes.resolve_wiki_dir(root).glob("*.md")):
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeError):
+            continue  # a page left out of the corpus only makes the check stricter
+        if memory_scopes.is_curated_wiki_page(text):
+            pages.append((p.name, text))
+    corpus = "\n".join(page for _, page in pages)
+
+    for name, text in notes:
+        try:
+            if _substantive_body_lines(text):
+                ok, missing = mirror_preservation_ok([(name, text)], corpus)
+            else:
+                # With no line long enough, that gate passes vacuously, and a note that is never stamped calls the
+                # harvest agent again and again: so a short note has a check of its own (janitor#403).
+                page, gaps = _short_note_gaps(text, pages)
+                ok, missing = not gaps, [f"{name}: its short text must stand on one page; {page} still lacks: {' | '.join(gaps)}"]
+        except ValueError:
+            unmirrored.append(f"{name}: not verified (more than one lessons heading)")
+            continue
+        if ok:
+            # Stamp the text that was checked, not a re-read of the file.
+            memory_settings.harvest_mark_mirrored(scope, str(root), name, text)
+            stamped.append(name)
+        else:
+            unmirrored.extend(missing)
+    return stamped, unmirrored
 
 
 # --------------------------------------------------------------------------- #

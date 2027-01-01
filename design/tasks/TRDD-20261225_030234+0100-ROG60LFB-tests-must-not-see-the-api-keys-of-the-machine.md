@@ -4,7 +4,7 @@ title: Tests must not see the API keys of the machine
 column: todo
 status: tasked
 created: 2026-12-25T03:02:34+0100
-updated: 2026-12-25T11:54:23+0100
+updated: 2026-12-26T19:32:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -39,3 +39,7 @@ Fix once for all: tests/conftest.py drops every variable whose name marks a secr
 ## State 2026-12-25
 
 Not started. Starts after the release, because it changes the environment of every test.
+
+## Two exceptions that the acceptance must name
+
+The builder kept JANITOR_TEST_GH_TOKEN (one test reads it) and GIT_CONFIG_KEY_<n> (git settings, which can hold a credential inside a URL in rare setups). Both reach every test and child process. The code is on feat/issues-next-b, untested.

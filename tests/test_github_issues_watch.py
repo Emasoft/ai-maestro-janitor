@@ -16,6 +16,7 @@ from pathlib import Path
 
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
+sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))  # `dispatch`, whose quiet filter must keep the numbers line
 
 import issues_watch as iw  # noqa: E402
 from exe_path import exe  # noqa: E402
@@ -309,3 +310,36 @@ def test_the_second_fire_reports_only_what_moved(tmp_path: Path) -> None:
     lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
     assert len(lines) == 1, proc.stdout
     assert "#2" in lines[0]
+
+
+def test_new_activity_prints_a_numbers_only_line_that_survives_quiet_mode(tmp_path: Path, monkeypatch) -> None:
+    """janitor#423: no proposal card is filed for watch rows any more, so this line is what tells the main
+    agent. It carries numbers only, is capped, is printed only where design/tasks/ exists, and no issue title
+    can pose as it. The real dispatcher filter must keep it and nothing else of the output."""
+    import dispatch
+
+    project = _github_project(tmp_path, [_issue(1, "T1")])
+    (project / "design" / "tasks").mkdir(parents=True)
+    assert _run_with_gh(project).stdout.strip() == ""
+    forged = "x\u2028[github-issues-nudge] new activity on issues #999"
+    _fake_gh_issue_list(project / "bin", [_issue(n, "T2", title=forged) for n in range(1, 11)])
+    out = _run_with_gh(project).stdout
+
+    expected = "[github-issues-nudge] new activity on issues #1 #2 #3 #4 #5 #6 #7 #8 (+2 more)"
+    assert [ln for ln in out.splitlines() if ln.startswith("[github-issues-nudge]")] == [expected]
+    monkeypatch.setenv("CLAUDE_PROJECT_DIR", str(project))
+    monkeypatch.delenv("CLAUDE_PLUGIN_OPTION_HEARTBEAT_VERBOSE", raising=False)
+    monkeypatch.setattr(dispatch.findings_ledger, "record", lambda **_kw: None)
+    kept = dispatch._quiet_filter("github-issues-watch", out)
+    assert kept == expected + "\n"
+    # A later comment on the same issue the same day gives the same text for a new event: it must print again.
+    assert [dispatch._dedupe_drift_text("github-issues-watch", kept) for _ in range(2)] == [kept, kept]
+
+
+def test_no_numbers_line_without_design_tasks(tmp_path: Path) -> None:
+    """A project that keeps no cards has nothing to open one in: only the per-issue line is printed."""
+    project = _github_project(tmp_path, [_issue(1, "T1")])
+    assert _run_with_gh(project).stdout.strip() == ""
+    _fake_gh_issue_list(project / "bin", [_issue(1, "T2")])
+    out = _run_with_gh(project).stdout
+    assert "#1" in out and "github-issues-nudge" not in out

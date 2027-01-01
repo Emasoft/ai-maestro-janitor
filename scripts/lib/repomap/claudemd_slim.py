@@ -251,10 +251,7 @@ def slim_violations(text: str) -> list[str]:
 
     There is deliberately NO map check (TRDD-FADYLSQB, PRRD G7.3): the project map lives in
     the git-excluded PROJECT_MAP.md, so CLAUDE.md has no map element, and a violation about
-    the map would be unfixable by a CLAUDE.md edit. Worse, `claudemd_queue` queues a CLAUDE.md
-    write on ANY violation while its drain only rewrites the wikimem index — a map violation
-    would owe a write after every compaction that the drain can never discharge. Map problems
-    are the detector's own nudges (project-map-drift.py), which never queue anything.
+    the map would be unfixable by a CLAUDE.md edit. Map problems are the nudges of project-map-drift.py.
     """
     violations: list[str] = []
     if _fence_span(text, WIKIMEM_FENCE_START, WIKIMEM_FENCE_END) is None:

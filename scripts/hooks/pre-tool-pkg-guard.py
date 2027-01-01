@@ -48,9 +48,11 @@ file read + one parse for Class B.
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import re
+import stat
 import sys
 import time
 from collections.abc import Callable
@@ -386,6 +388,17 @@ def check_bash(command: str) -> str | None:
 
 # --- Class B driver -------------------------------------------------------
 
+# WHY these three: they mean the disk did not answer (an external or network disk that stalls or drops), so the file was
+# not read. Any other error (no permission, a loop of links) is an answer.
+_NO_ANSWER = frozenset({errno.EINTR, errno.EIO, errno.ETIMEDOUT})
+
+
+def _raise_if_no_answer(exc: OSError) -> None:
+    """Pass a disk that did not answer on as InterruptedError, which pre-tool-dispatch.py turns into a refusal."""
+    if exc.errno in _NO_ANSWER:
+        raise InterruptedError(exc.errno, "the disk did not answer") from exc
+
+
 def _resolve_file_path(file_path: str, cwd: str) -> Path:
     p = Path(file_path)
     if not p.is_absolute() and cwd:
@@ -403,8 +416,11 @@ def check_edit(tool: str, tool_input: dict[str, Any], cwd: str) -> str | None:
         return None
     abs_path = _resolve_file_path(file_path, cwd)
     try:
-        before = abs_path.read_text(encoding="utf-8") if abs_path.is_file() else ""
-    except OSError:
+        # WHY os.stat and not is_file(): from Python 3.14 is_file() answers False on ANY OSError, so a disk
+        # that does not answer would read as "no config yet".
+        before = abs_path.read_text(encoding="utf-8") if stat.S_ISREG(os.stat(abs_path).st_mode) else ""
+    except OSError as exc:
+        _raise_if_no_answer(exc)  # not an empty config: nothing was checked, so the call is refused
         before = ""
     if tool == "Edit":
         old_s = tool_input.get("old_string", "") or ""
@@ -492,7 +508,17 @@ def _cli_entry() -> None:
     """CLI shim — the sys.exit call lives inside a function (not at module
     top level) so an accidental `import pre_tool_pkg_guard` from a test or
     introspection path never kills the importer's process."""
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except InterruptedError:
+        # WHY: pre-tool-dispatch.py runs this file on its own when its process lacks yaml. An escaped
+        # error is exit 1 there, which allows the edit; the file was not checked, so refuse it.
+        print(
+            "janitor: pkg-manager-guard could not read the disk. Nothing was decided about your call. "
+            "Wait a few minutes and retry the same call, do not work around it.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
 
 if __name__ == "__main__":

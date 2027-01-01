@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import pytest
@@ -65,7 +65,7 @@ def _slow_probe(pid: int) -> str:
 
 
 @contextmanager
-def _fake_claude_session(tmp_path: Path, project: Path) -> Iterator[int]:
+def _fake_claude_session(tmp_path: Path, project: Path) -> Iterator[subprocess.Popen[bytes]]:
     """A live process the fleet scan reads as a claude session (a `/share/claude/versions/` launcher path) with cwd `project`.
 
     Not named `claude`: the suite sandbox denies that binary name by default."""
@@ -73,9 +73,16 @@ def _fake_claude_session(tmp_path: Path, project: Path) -> Iterator[int]:
     link_dir.mkdir(parents=True)
     link = link_dir / "2.0.0"
     shutil.copy("/bin/sleep", link)  # a tmp-resolved binary: the suite sandbox auto-allows it, a symlink to /bin/sleep it denies
+    if sys.platform == "darwin":
+        # janitor#466: macOS 27 kills a copied system program at launch (launch constraint); an ad hoc signature of its own lifts that.
+        signed = subprocess.run(["/usr/bin/codesign", "-f", "-s", "-", str(link)], check=False, capture_output=True, text=True, timeout=60)
+        assert signed.returncode == 0, f"codesign could not sign the fake claude session: {signed.stderr}"
     proc = subprocess.Popen([str(link), "900"], cwd=project)  # longer than all the scans: at 300 s it could end before the last one
     try:
-        yield proc.pid
+        # A fake session that died at launch must not be read as a busy host by the scans that then miss it.
+        with suppress(subprocess.TimeoutExpired):
+            pytest.fail(f"the fake claude session ended at launch with status {proc.wait(timeout=2)}")
+        yield proc
     finally:
         proc.kill()
         proc.wait()
@@ -106,6 +113,7 @@ def test_ticket_cli_proposals_reports_git_failure_in_one_line(tmp_path: Path, fa
 # scripts/publish.py _PYTEST_CMD, thread method), which kills the whole xdist worker ("node
 # down"). 450 s covers 300 s + 90 s with headroom; the kill is inferred, not observed.
 @pytest.mark.timeout(450)
+@pytest.mark.real_subprocess("codesign")  # signs one throwaway file in tmp_path, see _fake_claude_session
 @pytest.mark.skipif(
     sys.platform != "darwin" or shutil.which("lsof", path="/usr/bin:/bin:/usr/sbin:/sbin") is None,
     reason="fleet_status end to end is checked on macOS only: its fleet probes (ps, lsof, osascript, tmux) were never run on Linux and the test asserts exactly one stderr line",
@@ -125,7 +133,7 @@ def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_wo
     # loop: `_fake_claude_session` mkdirs without exist_ok, so re-entering it would raise.
     scan_missed = True
     proc: subprocess.CompletedProcess[str] | None = None
-    with _fake_claude_session(tmp_path, project) as fake_pid:
+    with _fake_claude_session(tmp_path, project) as fake:
         # Up to 6 scans, none started after 300 s: on 2026-12-22 a host at 100% CPU missed both of the 2 allowed before and blocked
         # a release. A missed scan only means the check could not start; the check itself is unchanged and runs once.
         give_up = time.monotonic() + 300
@@ -140,7 +148,8 @@ def test_fleet_status_reports_git_failure_in_one_line(tmp_path: Path, failing_wo
             scan_missed = proc.returncode == 0 and "running claude instance(s)" not in proc.stdout
             if not scan_missed:
                 break
-            slow_probe = _slow_probe(fake_pid)  # the last reading decides: one slow moment must not excuse a broken scan
+            assert fake.poll() is None, f"the fake claude session died with status {fake.returncode}, so no scan can see it"
+            slow_probe = _slow_probe(fake.pid)  # the last reading decides: one slow moment must not excuse a broken scan
     assert proc is not None
     if scan_missed and slow_probe:
         # Every scan missed and the probe it depends on is measurably too slow here: the check cannot start on this host now.

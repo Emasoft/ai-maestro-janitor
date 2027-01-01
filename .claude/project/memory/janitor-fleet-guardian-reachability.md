@@ -2,7 +2,7 @@
 name: janitor-fleet-guardian-reachability
 description: "the status table says a project is NOT armed but I armed it myself / did the plugin update reset the arming / daemon.log says UNREACHABLE ({}) — would rearm; skipped (no keystroke channel) / the guardian never rescues my frozen sessions / can the janitor send commands to other claude instances / I disarmed a project and the janitor re-armed it anyway / after a global disarm the other sessions keep firing at a missing file / every project's heartbeat broke after I disarmed one / iTerm Automation channel denied vs empty how to tell them apart / channel-blocked-not-empty vs consistent-empty verdict / claude agents --json as a grant-free second view / does osascript returning zero mean blocked or truly idle / cwd-keyed roster instead of session name matching / the alarm guessed wrong about why the channel was empty / does the fleet guardian actually reach a frozen session / what does the armed column in the status table mean / the daemon.log line says would rearm but skipped why / iTerm alert says the daemon enumerated ZERO iTerm sessions / alert tells me to enable the Automation toggle for python / HUMAN-ONLY iTerm alert prints on every heartbeat / osascript fails only inside the daemon / do not restart iTerm yourself — owner action only"
 ocd: 2026-07-09
-lmd: 2026-10-05
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -13,8 +13,7 @@ publish-globally: false
 
 ## Governed by
 
-`[[janitor-architecture]]` (the hub). See also `[[macos-keychain]]` — the iTerm half
-of this page fails for the SAME unstable-binary-identity reason as the keychain flood.
+- [[janitor-architecture]] — the hub.
 
 ## The `armed` column does not mean "the heartbeat is running"
 
@@ -232,6 +231,7 @@ into a pane. [^6] [^7] [^8]
 ## See also
 
 - [[janitor-daemon-process-identity]] — which interpreter the daemon runs under (the TCC-grantable identity), the restart gate that evicted our own version-less daemons, and the breaker that quarantined a healthy version for it.
+- [[macos-keychain]] — the iTerm half of this page fails for the SAME unstable-binary-identity reason as the keychain flood.
 
 ## Notes and lessons learned
 

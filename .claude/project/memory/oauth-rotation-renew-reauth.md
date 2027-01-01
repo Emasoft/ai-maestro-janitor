@@ -2,7 +2,7 @@
 name: oauth-rotation-renew-reauth
 description: "How the janitor OAuth account rotator keeps a Claude Code session alive across N paid subscriptions — the ROTATE → RENEW → REAUTHENTICATE cascade, the keychain storage, the exact commands, and what to check when 'the rotator failed / a 429 landed instead of rotating / accounts won't switch / had to log in manually / the reauth login-nudge is SILENT though the daemon logs reauth-nudge / renew shows the login page not Authorize / token exchange 403 / error code 1010 / keychain secret truncated or came back as hex / tests wrote fake @x lines to rotator.log / what is the ROTATE RENEW REAUTHENTICATE cascade / why do two callers of cascade.classify disagree / how does the rotator drain-first select a target account / why is the 7-day window threshold different from the 5-hour threshold / is the reauth step ever fully hands-free without a human'. The component overview page; don't conflate the three layers."
 ocd: 2026-06-13
-lmd: 2026-10-21
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -62,6 +62,7 @@ its own lessons-learned section and links back here.
   symptom): the rotator three-layer architecture, the keychain-architecture diagnostic
   entry points, the renew browser-transport solution, the CF-1010 User-Agent reference, the
   macOS keychain gotchas, the rotator design directives, and the rotator resume protocol.
+- [[janitor-architecture-control-flow]]
 
 ## Notes and lessons learned
 

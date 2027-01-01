@@ -1,9 +1,9 @@
 ---
 trdd-id: GBYXNZ6Y
 title: ADVISORY-REPO-STATE from repo-state keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-27T00:46:57+0100
-updated: 2026-11-27T07:14:32+0100
+updated: 2026-12-26T22:11:47+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-REPO-STATE, repo-state]
 ticket-dedupe-key: LEDGER:ADVISORY-REPO-STATE:repo-state
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-REPO-STATE from repo-state keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -60,3 +61,7 @@ path, and closes the ticket with an explicit status.
 ## Main-agent triage 2026-11-27
 
 Do not approve. main is ahead of origin because every release goes through scripts/publish.py; the next janitor publish (pending, gated on the open TRDDs) clears it. Refuse after that publish if the advisory still recurs between releases, since that is the intended workflow.
+
+## Approval log
+
+- 2026-12-26T22:11:47+0100 — REFUSED by main-agent@ai-maestro-janitor. Commits that wait for the next release are the intended way of working. The condition of the triage note is met: v3.13.4 is out and the notice still comes between releases. The finding stays in the ledger; the card stays in proposals/, so that it is not filed again..

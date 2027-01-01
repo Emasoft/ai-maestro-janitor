@@ -1,5 +1,5 @@
 // secrets-shield restore, increment 3 step 3a-4b (TRDD-BAQB9SYO; spec design/specs/TRDD-BAQB9SYO-increment-3-redact.md R9): puts the vaulted value back in place of each [REDACTED-BY-SECRET-SHIELD. Type: <kind>. ID: <uuid>] marker of one file or of every file under a folder. For a person at a terminal only: the skill tells agents never to run it.
-// CLI: bun restore.ts [--any-origin] [--max-large-mb N] <file|root>   (--max-large-mb: a text file over N MB is not read, default 1024)
+// CLI: bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/restore.ts" [--any-origin] [--max-large-mb N] <absolute file|root>   (--max-large-mb: a text file over N MB is not read, default 1024; never without --cwd, TRDD-51IDZ4DB: bun runs the bunfig.toml preload of its working folder; with it a relative path resolves against the plugin folder)
 // Output, stdout only, JSON lines, a value never, paths relative to the root: {"type":"left","path","uuid","reason":"unknown"|"moved"|"unknown-encoding"} · {"type":"note","path","uuid","reason":"type-mismatch"} · {"type":"skip","path","reason"} · last {"type":"summary", files_with_markers, files_restored, markers_restored, markers_moved_restored, markers_left, type_mismatch, skipped, complete}. markers_moved_restored is part of markers_restored.
 // Exit: 3 incomplete (a read-error, unreadable-dir or too-large skip) · else 1 a marker was left or a file with markers was skipped · else 0 every marker found was restored (a binary file, or a changed file whose bytes held no marker, is skipped and keeps 0) · 2 usage, guard, missing or broken vault, or a fatal error.
 // A value never reaches argv, stderr or an error message: every error is fixed text. restore writes no vault row (the setup of openVault may still switch the journal of the vault file to WAL).
@@ -11,7 +11,7 @@ import { SHIELD_MARKER } from './redact.ts'
 import { VAULT_DIR_ENV, VAULT_FILE, VaultError, openVault, resolveVaultDir, type Vault } from './vault.ts'
 import { checkWriteTarget, gitOperation, writeAtomic } from './writeguard.ts'
 
-const USAGE = 'usage: bun restore.ts [--any-origin] [--max-large-mb N] <file|root>'
+const USAGE = 'usage: bun --cwd "<plugin root>" "<plugin root>/scripts/shield_scan/restore.ts" [--any-origin] [--max-large-mb N] <absolute file|root>'
 const GUARD_TEXT = 'restore.ts is for a person at a terminal: stdin is not a terminal; agents never run it'
 const NO_VAULT = 'no vault: nothing to restore from'
 const MARKER_PREFIX = Buffer.from('[REDACTED-BY-SECRET-SHIELD. ')

@@ -50,7 +50,7 @@ are restart-gated cleanup.
   keychain helpers parametrized by `service`, write_slot mirrors to both, read_slot
   primary→backup(re-heal)→legacy-file. macOS test proves recovery after primary deletion.
 - F3 (index self-heal): VERIFIED ALREADY DONE — cmd_capture compares live fp vs index fp
-  and rewrites fp/expires_at on mismatch every tick; the observed stale fmuaddib fp is just
+  and rewrites fp/expires_at on mismatch every tick; the observed stale account B fp is just
   "no tick has run yet" (pre-publish), NOT a code gap. No new F3 code needed.
 
 **PHASE 2 COMPLETE (2026-06-01, commit pending). Remainder landed:**
@@ -189,10 +189,10 @@ Six independent blockers, each verified against live runtime + source:
    reaped. Test-hygiene bug (resource not closed). Different state namespace, so the
    singleton flock didn't catch it.
 5. **No expiry/refresh trigger** — `cmd_auto` is usage-only; a non-200/429 status (e.g.
-   401 from an expired token) → `else` branch → "staying put" (no rotate). fmuaddib's live
+   401 from an expired token) → `else` branch → "staying put" (no rotate). account B's live
    token expired ~16.5h ago per the index. Violates the user's "must work even if the API
    is not reachable" requirement.
-6. **Stale index** — `emanuele` index entry `via=setup-token` fp `b73edc1d`; keychain holds
+6. **Stale index** — `account A` index entry `via=setup-token` fp `b73edc1d`; keychain holds
    the reauth'd full-OAuth fp `0e87a842`. `reauth.py` writes the token but not the index.
 
 **What is SOLID (do not re-litigate):** daemon process alive + heartbeat fresh; P4a keychain

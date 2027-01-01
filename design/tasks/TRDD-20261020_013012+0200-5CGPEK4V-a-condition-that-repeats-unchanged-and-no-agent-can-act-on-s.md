@@ -4,7 +4,7 @@ title: A condition that repeats unchanged and no agent can act on should escalat
 column: blocked
 status: tasked
 created: 2026-10-20T01:30:12+0200
-updated: 2026-10-20T01:41:50+0200
+updated: 2026-12-27T11:03:24+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -19,7 +19,7 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-20T01:30:12+0200
 blocked-by: [F3LVCQ39]
 pre-block-column: todo
-blocker-probe: trddgrep --design-dir /Volumes/EmaUITEK4TBSSD/Code/AI-MAESTRO-JANITOR/ai-maestro-janitor/design show F3LVCQ39 --porcelain | cut -f3
+blocker-probe: trddgrep --design-dir design show F3LVCQ39 --porcelain | cut -f3
 blocker-holds-if: not-match:^(complete|completed|cancelled|superseded|published|live|failed|live_auditing)$
 ---
 
@@ -47,3 +47,4 @@ NEXT ACTION: this card is blocked by TRDD-F3LVCQ39 (the census), and it unblocks
 
 - 2026-10-20T01:30:12+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-20T01:41:50+0200 — column → blocked. waits on TRDD-F3LVCQ39: the census of the drift conditions that can reach a model turn
+- 2026-12-27T11:03:23+0100 — main-agent@ai-maestro-janitor: the blocker probe now uses a relative design folder; run it from the project root. The same query with the full folder path answered todo today, so the block holds.

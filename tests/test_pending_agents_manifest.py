@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import time
@@ -1229,3 +1230,43 @@ def test_a_stopped_entry_is_never_charged_by_the_count_path(iso) -> None:
     before = [e["nudges"] for e in pa.pending()]
     assert pa.spend_nudges() == 0
     assert [e["nudges"] for e in pa.pending()] == before
+
+
+def _agent_with_transcript(pa, root: Path, agent_id: str, now: int, *, spawned_ago: int, silent_s: int, tool_call: bool = False) -> None:
+    """Add an agent whose transcript was last written `silent_s` ago."""
+    block = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}} if tool_call else {"type": "text", "text": "done"}
+    path = root / f"agent-{agent_id}.jsonl"
+    path.write_text(json.dumps({"type": "assistant", "message": {"content": [block]}}) + "\n")
+    os.utime(path, (now - silent_s, now - silent_s))
+    pa.add(agent_id, now=now - spawned_ago, transcript=str(path))
+
+
+def test_a_working_agent_is_not_swept_by_the_unnudged_age(iso, tmp_path: Path) -> None:
+    """#461: the reload gate counts the manifest, so a working agent must stay in it. A silent one still goes, and so
+    does a tool call older than the ceiling."""
+    pa, now = iso["pa"], int(time.time())
+    _agent_with_transcript(pa, tmp_path, "writing", now, spawned_ago=7200, silent_s=60)
+    _agent_with_transcript(pa, tmp_path, "testing", now, spawned_ago=7200, silent_s=1800, tool_call=True)
+    _agent_with_transcript(pa, tmp_path, "silent", now, spawned_ago=7200, silent_s=1800)
+    _agent_with_transcript(pa, tmp_path, "hung", now, spawned_ago=14400, silent_s=pa.TOOL_CALL_CEILING_S + 60, tool_call=True)
+
+    assert sorted(e["agentId"] for e in pa.pending(now=now)) == ["testing", "writing"]
+
+
+def test_a_working_agent_past_its_budget_is_kept_but_no_longer_listed(iso, tmp_path: Path) -> None:
+    """#461 keeps the entry; #75 still holds: at most MAX_NUDGES listings, also for an agent that keeps writing."""
+    pa, now = iso["pa"], int(time.time())
+    _agent_with_transcript(pa, tmp_path, "busy", now, spawned_ago=60, silent_s=10)
+
+    listed = [bool(pa.directive_lines(now=now)) for _ in range(pa.MAX_NUDGES + 2)]
+    assert listed == [True] * pa.MAX_NUDGES + [False, False]
+    assert [e["agentId"] for e in pa.pending(now=now)] == ["busy"]
+
+def test_a_working_agent_kept_past_the_unnudged_age_is_neither_counted_nor_charged(iso, tmp_path: Path) -> None:
+    """A charge would move it from `nudges == 0` to 1, which is no longer "spent", and put it back in the count."""
+    pa, now = iso["pa"], int(time.time())
+    _agent_with_transcript(pa, tmp_path, "writing", now, spawned_ago=7200, silent_s=60)
+
+    assert pa.spend_nudges(now=now) == 0
+    assert pa.load_pending(now=now) == []
+    assert [e["agentId"] for e in pa.pending(now=now)] == ["writing"]

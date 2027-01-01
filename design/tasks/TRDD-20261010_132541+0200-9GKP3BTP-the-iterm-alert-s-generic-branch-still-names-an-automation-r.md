@@ -1,10 +1,10 @@
 ---
 trdd-id: 9GKP3BTP
 title: The iTerm alert's generic branch still names an Automation remedy and the fast probe error of 2026-10-05 is unexplained
-column: blocked
+column: todo
 status: tasked
 created: 2026-10-10T13:25:41+0200
-updated: 2026-12-26T07:38:39+0100
+updated: 2026-12-27T15:19:46+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -18,8 +18,8 @@ approval-datetime: 2026-10-10T13:25:41+0200
 implementation-commits: [eac434749c1d5e09db58a1108423a353e67ddc25]
 release-via: publish
 pre-block-column: testing
-unblock-when: [date:>=2027-01-26]
-review-after: 2027-01-26
+unblock-when: []
+review-after: 2026-12-27
 ---
 
 # The iTerm alert's generic branch still names an Automation remedy and the fast probe error of 2026-10-05 is unexplained
@@ -29,6 +29,7 @@ review-after: 2027-01-26
 - 2026-10-10T13:25:41+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-13T13:04:53+0200 — column → testing. part(a) built; named non-timeout field failure remains open
 - 2026-12-26T07:38:39+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:18:01+0100 — column → todo by main-agent@ai-maestro-janitor. the awaited probe line was logged on 2026-12-27; the fix it points to can be built
 
 ## Task
 
@@ -41,3 +42,8 @@ review-after: 2027-01-26
 ## Parked 2026-12-26
 
 No work is left here; one real event is missing: The first iterm-probe line that is not a timeout: grep -a 'iterm-probe:' ~/.claude/plugins/data/ai-maestro-janitor-ai-maestro-plugins/global-state/daemon.log* | grep -v -e timeout -e 'ok after failures' Look again on 2027-01-26, or earlier when the event is seen.
+
+## Event seen 2026-12-27
+
+The first probe line that is not a timeout: 2026-12-27 12:38:42, exit=1 code=-1728, "Can not get application iTerm2" at 44:246. That is no refusal of Automation (-1743): macOS could not find an application by the NAME iTerm2 at that moment. Two projects got the alert "iTerm channel unreachable" at 12:40 and 12:42, and it cleared at 12:55. iTerm is installed in the Applications folder of the user as iTerm.app and was not running at 15:20. That the fast error of 2026-10-05 had the same cause is likely, not shown: no error code was logged then.
+NEXT ACTION: address iTerm by its identifier (application id "com.googlecode.iterm2") instead of by name in the scripts of scripts/lib/fleet_scan.py, and treat -1728 as "iTerm is not there now", with no alert, unless a second scan 120 s later still sees an iTerm process. Check first with a running iTerm that the identifier form enumerates the same sessions; a test with a fake osascript that answers -1728 once shows that no alert is written.

@@ -68,6 +68,9 @@ STORE_DIR_ENV = "JANITOR_AUTO_COMMIT_DIR"
 # The repo-root marker autocommit@claude-autocommit honours: a repo already opted out of that
 # plugin stays opted out here.
 OPT_OUT_FILE = ".no-auto-commit"
+# janitor#460: that plugin is a mod, and a mod's git commands run with the repository hooks off (its README says so).
+HOOKLESS_AUTOCOMMITTER = "autocommit@claude-autocommit"
+HOOKLESS_NOTE = "this repository's git hooks, including any janitor secret and UBS gate, do not run on its commits"
 CLI_PATH = _LIB.parent / "auto_commit_cli.py"
 SCANNER_PATH = _LIB / "staged_secret_scan.py"
 
@@ -1001,7 +1004,8 @@ def _commit(root: Path, git_dir: Path, settings: dict[str, Any], t: float, now: 
 
 def other_autocommitters(root: Path) -> list[str]:
     """Enabled plugins named autocommit (autocommit@claude-autocommit): both would commit at turn end."""
-    found: set[str] = set()
+    found: dict[str, bool] = {}
+    # janitor#460: later files win (user, then project, then local), so a local false turns off a user true.
     for path in (Path.home() / ".claude" / "settings.json", root / ".claude" / "settings.json", root / ".claude" / "settings.local.json"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
@@ -1009,8 +1013,8 @@ def other_autocommitters(root: Path) -> list[str]:
             continue
         enabled = data.get("enabledPlugins") if isinstance(data, dict) else None
         if isinstance(enabled, dict):
-            found.update(str(name) for name, on in enabled.items() if on is True and str(name).split("@")[0] == "autocommit")
-    return sorted(found)
+            found.update({str(name): on is True for name, on in enabled.items() if str(name).split("@")[0] == "autocommit"})
+    return sorted(name for name, on in found.items() if on)
 
 
 def status_lines(root: Path, *, now: float | None = None, directory: Path | None = None, tail: int = 5) -> list[str]:
@@ -1035,9 +1039,12 @@ def status_lines(root: Path, *, now: float | None = None, directory: Path | None
         + "; excluded: " + (", ".join(settings["exclude_globs"]) or "none")
         + f"; max files {settings['max_files']}; pause default {settings['pause_default_ttl_s'] // 60} min, max {settings['pause_max_ttl_s'] // 60} min"
     )
-    others = other_autocommitters(root)
+    # janitor#460: with the opt-out file nobody here commits at turn end, so neither warning holds.
+    others = [] if (Path(root) / OPT_OUT_FILE).exists() else other_autocommitters(root)
     if others:
         lines.append(f"Warning: {', '.join(others)} is enabled too: both commit at turn end.")
+    if HOOKLESS_AUTOCOMMITTER in others:
+        lines.append(f"{HOOKLESS_AUTOCOMMITTER}: {HOOKLESS_NOTE}.")
     if run_in_progress(root):
         lines.append("A run is in progress now.")
     recent = log_tail(root, tail)

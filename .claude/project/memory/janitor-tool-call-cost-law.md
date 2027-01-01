@@ -2,7 +2,7 @@
 name: janitor-tool-call-cost-law
 description: "why did the re-arm/arm cost so many tokens / is the dynamic cadence actually saving anything or is it wasting more than it saves / how much does one tool call cost / the heartbeat keeps re-arming itself / why did one ordinary turn cost 500k cache_creation tokens / a cache break I cannot explain / an msg[N] block-changed fingerprint blames the wrong message / should I disarm the janitor to save tokens / does disarming save money or does it backfire / is a config change to the cron actually free / why does a cadence tier flap between fast and slow / what does turn_cost equal in terms of tool calls / how many tool calls does janitor-arm actually cost / a cache_creation spike appeared out of nowhere / distrust an absolute-index cache-break diff / why did one turn cost 500k cache_creation tokens / is there a re-arm cooldown"
 ocd: 2026-07-14
-lmd: 2026-11-14
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -51,7 +51,8 @@ to tune per session. That is the load-bearing fact.
 janitor commits a demotion ~4.5× sooner than it can pay for it, and any activity inside the next
 35 min re-promotes it. Observed live 2026-07-14: `*/15 → */5 → */15` in **25 minutes** — two renews,
 ~620k weighted, saving nothing. There is **no re-arm cooldown** anywhere. Raising the hysteresis to
-match the payback is the open fix (deferred, not yet approved — see TRDD-DLI76AUC §Deferred).
+match the payback was the open fix (TRDD-DLI76AUC §Deferred). Instead TRDD-BRHJHWW0 removed the tiers in
+August 2026: the heartbeat has one fixed schedule now. What stays true is the price of a re-arm.
 
 ^arming-is-not-the-cost [desc: killing_the_churn_never_means_disarming_the_cron_always_exists, keywords: do_not_disarm_to_save_tokens_the_heartbeat_is_a_cache_keepalive a_renew_is_delete_plus_create_the_janitor_stays_armed_throughout always_on_always_armed should_I_disarm_the_janitor_to_save_tokens disarming_backfires_and_forces_full-price_rebuilds the_cron_never_ceases_to_exist_only_its_period_changes killing_the_churn_never_means_disarming what_churns_is_how_often_the_period_is_rewritten a_renew_is_delete_then_create_never_a_gap_in_arming disarming_kills_the_cache_keep-alive_and_forces_full-price_rebuilds a_local-scope_note_records_a_session_that_made_this_mistake disarming_is_the_recurring_misdiagnosis, type: project, ocd: 2026-07-14, lmd: 2026-07-14]
 **Killing the churn NEVER means disarming.** A renew is a `CronDelete` immediately followed by a

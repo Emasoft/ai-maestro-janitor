@@ -94,9 +94,20 @@ KIND_REGISTRY: dict[str, Kind] = {
     "ledger-finding-project": Kind(PROJECT, "janitor-repair-agent", "medium", "a recurring ledger finding about the project's repo or board"),
 }
 
-# Ledger codes NO agent can fix (a macOS permission only the owner can grant): they file no ticket and stay in
-# the findings ledger, so they cost nothing (TRDD-JM1U649N).
-UNFIXABLE_LEDGER_CODES = frozenset({"ITERM-AUTOMATION-TCC"})
+# Ledger codes that file no ticket and stay in the findings ledger, so they cost nothing (TRDD-JM1U649N): no repair
+# agent can fix them. ITERM-AUTOMATION-TCC is a macOS permission only the owner can grant.
+# WHY the two ADVISORY codes: the librarian advisory only counts findings about wiki pages, whose repair
+# belongs to the memory-maintenance pipeline, and a repair ticket for that summary could not be executed
+# (janitor#424); wikimem-syntax already files one MEMCORP record per finding, so a LEDGER ticket on top was a
+# second ticket for the same thing (janitor#422). findings_ledger cuts a code to 24 characters, hence
+# MEMORY-LIBRARIA. Only the ADVISORY codes are exempt: a detector that keeps failing is still carded.
+# WHY the CLAUDEMD-MIGRAT and PROJECT-MAP-DRI codes (janitor#374): their rows are about rewriting CLAUDE.md, and
+# the proposal made from them would dispatch that rewrite. The queue detector is retired, but its old rows stay in
+# the ledger for the 7-day window, and project-map-drift still nudges a person about a stale index or map.
+UNFIXABLE_LEDGER_CODES = frozenset({
+    "ITERM-AUTOMATION-TCC", "ADVISORY-MEMORY-LIBRARIA", "ADVISORY-WIKIMEM-SYNTAX",
+    "ADVISORY-CLAUDEMD-MIGRAT", "ADVISORY-PROJECT-MAP-DRI",
+})
 
 SEVERITY_RANK = {"critical": 3, "high": 2, "medium": 1, "low": 0}
 
@@ -225,6 +236,8 @@ class Ticket:
     updated_at: int = 0
     dispatched_at: int = 0
     claimed_at: int = 0  # when an agent ran `ticket_cli start`
+    resumed_at: int = 0  # when its interrupted agent was last continued (TRDD-2880UP74)
+    progress: list[str] = field(default_factory=list)  # the agent's own notes, see add_progress
     launch_uncertain: bool = False  # the launch timed out: a stale `dispatched` then costs no attempt (TRDD-JM1U649N)
     trdd: str = ""  # the approving TRDD id (PROJECT domain only)
     reports: list[str] = field(default_factory=list)
@@ -283,7 +296,7 @@ def reclaim_stale(tickets: list[Ticket], *, now: int, stale_s: int) -> list[Tick
         # Measured from the dispatch or the claim, NOT from updated_at: open_ticket bumps that on every re-raise, so a
         # detector that kept finding the defect kept a dead agent looking alive forever (TRDD-JM1U649N). A file written
         # before claimed_at existed falls back to its dispatch time, then to updated_at.
-        if now - (max(t.dispatched_at, t.claimed_at) or t.updated_at) < stale_s:
+        if now - (max(t.dispatched_at, t.claimed_at, t.resumed_at) or t.updated_at) < stale_s:
             continue
         # WHY two wordings: the resolution is the only record of what happened, so it must name the observed
         # state. A never-claimed dispatch and a claimed-then-silent ticket need different fixes, and one shared
@@ -553,6 +566,19 @@ def save(t: Ticket, state_dir: Path | None = None) -> None:
         (other / f"{t.id}.json").unlink()
     except OSError:
         pass
+
+
+MAX_PROGRESS = 20
+
+
+def add_progress(t: Ticket, note: str, *, now: int) -> None:
+    """Append one note of the working agent: what is done, what comes next (TRDD-2880UP74).
+
+    It is what survives when the agent's conversation does not: a compacted context, or a new agent after a crash.
+    Cleaned like every free text of a ticket, because the next agent reads it. Bounded: the newest are kept."""
+    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(now))
+    t.progress = [*t.progress, f"{stamp} {_clean(note, 400)}"][-MAX_PROGRESS:]
+    t.updated_at = now
 
 
 def migrate_needs_human(state_dir: Path | None = None) -> int:

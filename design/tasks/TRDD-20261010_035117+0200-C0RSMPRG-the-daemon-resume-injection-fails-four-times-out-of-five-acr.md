@@ -1,10 +1,10 @@
 ---
 trdd-id: C0RSMPRG
 title: The daemon resume injection is not done four times out of five across ten projects
-column: blocked
+column: backburner
 status: tasked
 created: 2026-10-10T03:51:17+0200
-updated: 2026-12-26T07:38:58+0100
+updated: 2026-12-27T15:14:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -32,6 +32,7 @@ Goal: investigate, verify and fix the root cause. Found on 2026-10-10 by the boa
 - 2026-10-11T01:24:07+0200 — column → dev. status-word logging fix being built by one worker
 - 2026-10-11T01:41:20+0200 — column → testing. logging fix committed in 92300b07; root-cause split waits on a release
 - 2026-12-26T07:38:58+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for a live event, see Parked 2026-12-26; re-check 2027-01-26
+- 2026-12-27T15:14:21+0100 — column → backburner by main-agent@ai-maestro-janitor. waits for a date and a live event, not for a blocker; see Parked 2026-12-26, look again on 2027-01-26
 
 ## Findings
 

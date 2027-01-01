@@ -4,7 +4,7 @@ title: Automatic memory recording must store one fact per atom
 column: todo
 status: tasked
 created: 2026-11-29T23:37:42+0100
-updated: 2026-11-30T00:04:27+0100
+updated: 2026-12-27T11:37:04+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -78,3 +78,7 @@ No script calls the write verbs; atoms are written by LLM agents following skill
 ## Owner directive (verbatim, 2026-11-29) — every atom states a current fact and its reason
 
 > one additional clarification: atoms must contain facts about the current state of the project and not the history about how such state was reached. but this does not exclude the reasons of the changes. every atom must report a fact about the state of the project, but it should be always accompanied by the reason why. the most common reason would end be of course "reason: user requirements". but if the decision that was behind the choice of that project property/element/state/attribute/module/rule/algorithm/etc. was not just the arbitrary decision of the user but a necessary consequence of some logical or technical or aesthetical constraint, then such reason should be explained and the explanation must be included in the atom text body as "reason: <explanation>".
+
+## Notes
+
+2026-12-27, main-agent@ai-maestro-janitor: the sizes in STATE are out of date. 19 empty entries got their text back today (TRDD-755JDVHG), so memgrep lint now reports 39 PROJECT entries over 1500 characters and 6 over 3000, the largest 14382 (ATOM-UWO2-0TIH). The text was on the pages before, but belonged to no entry.

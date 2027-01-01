@@ -298,6 +298,14 @@ def _try_unblock(
         )
     if not satisfied:
         return
+    fm = trdd_common.FRONTMATTER_RE.match(head)
+    # WHY leave such a card alone (janitor#471): with `depends-on:` the 3-pillars tool owns the column and releases the card
+    # itself. It also names whole projects there, which never count as completed and carry no TRDD id, so the check below
+    # does not see them: a card waiting for another project was released although it was still blocked.
+    depends_on = trdd_common.FM_DEPENDS_ON_RE.search(fm.group(1)) if fm else None
+    if depends_on and trdd_common.parse_flow_list(depends_on.group(1)):
+        state.log_line("trdd-drift", f"TRDD-{uid[:8]} unblock-when satisfied but the card has depends-on — left to the 3-pillars tool.")
+        return
     # `unblock-when:` predicates can all hold while `blocked-by:` still names a live blocker
     # (the two fields are authored independently) — restoring past that would unblock a card
     # whose actual dependency has not resolved. `blocked_by_ids` extracts only TRDD-SHAPED
@@ -309,7 +317,6 @@ def _try_unblock(
     # to clear the hold — `failed`/`refused`/`cancelled`/`superseded` are terminal but NOT
     # done, so they stay a hold too, mirroring dispatch.py's `_blocked_reason`, which
     # classifies both an unresolvable id and a non-shipped terminal blocker as decision-needed.
-    fm = trdd_common.FRONTMATTER_RE.match(head)
     blocked_by_raw = trdd_common.FM_BLOCKED_BY_RE.search(fm.group(1)) if fm else None
     if blocked_by_raw:
         for blocker_id in trdd_common.blocked_by_ids(blocked_by_raw.group(1)):

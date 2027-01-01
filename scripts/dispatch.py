@@ -48,6 +48,15 @@ from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE / "lib"))
+
+# TRDD-W6519LJV: a plain fire answers here, before the heavy imports below, and leaves the chores to a process of its own.
+# None means that this fire must be done whole, right now.
+if __name__ == "__main__" and len(sys.argv) == 1:
+    import heartbeat_front
+
+    _front_code = heartbeat_front.run(Path(__file__).resolve())
+    if _front_code is not None:
+        sys.exit(_front_code)
 # `_HERE` itself (scripts/) for a sibling of this file that is not under lib/. Explicit, not
 # relying on Python's "script's own dir" auto-insert (this file is always run as __main__ today,
 # but an import must not depend on that staying true).
@@ -196,12 +205,6 @@ _DETECTORS: list[tuple[str, int, str]] = [
     ("settings-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_SETTINGS_SCOPE_DRIFT_INTERVAL"),
     ("subagent-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_SUBAGENT_SCOPE_DRIFT_INTERVAL"),
     ("claude-md-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_CLAUDE_MD_SCOPE_DRIFT_INTERVAL"),
-    # claudemd-migration-queue (TRDD-LFSWY0C6): READ-ONLY. Detects CLAUDE.md wikimem-index
-    # drift and QUEUES the write (a marker file) — never writes CLAUDE.md itself, because
-    # any write invalidates the prompt-cache prefix for every session on the machine. The
-    # queued write drains in scripts/hooks/post-compact-resume.py, a moment that already
-    # pays the invalidation.
-    ("claudemd-migration-queue", 3600, "CLAUDE_PLUGIN_OPTION_CLAUDEMD_MIGRATION_QUEUE_INTERVAL"),
     ("cross-scope-reference-drift", 3600, "CLAUDE_PLUGIN_OPTION_CROSS_SCOPE_REFERENCE_DRIFT_INTERVAL"),
     # v0.5.1 additions — security monitoring (CI/CD + repo hardening). Both
     # are READ-ONLY: they surface findings, they never mutate the repo.
@@ -515,6 +518,13 @@ _DETECTORS: list[tuple[str, int, str]] = [
     # few `ps`/`statvfs` reads. Default ON — a host-crashing runaway is a safety concern,
     # not a hygiene nag; opt-out CLAUDE_PLUGIN_OPTION_SYSTEM_DAEMON_RUNAWAY_ENABLED=false.
     ("system-daemon-runaway", 600, "CLAUDE_PLUGIN_OPTION_SYSTEM_DAEMON_RUNAWAY_INTERVAL"),
+    # second-autocommit (janitor#460): another autocommit plugin commits with the repository hooks off,
+    # so the secret and UBS gate never see its commits. Read-only; prints once a day while it is enabled.
+    ("second-autocommit", 3600, "CLAUDE_PLUGIN_OPTION_SECOND_AUTOCOMMIT_INTERVAL"),
+    # bloodwork-disk (janitor#463): disk report from the Bloodwork CLI, macOS only. Hourly for the session part; the
+    # detector itself holds the disk part to once a day. Silent unless the CLI exists and a threshold is crossed;
+    # it reports and never deletes.
+    ("bloodwork-disk", 3600, "CLAUDE_PLUGIN_OPTION_BLOODWORK_SESSION_INTERVAL"),
 ]
 
 # #J THIN MODE (TRDD-PZLVT2RN): detectors that must NOT run inside an ai-maestro
@@ -790,11 +800,6 @@ _ADVISORY_DETECTORS = frozenset({
     # line carrying the word HIGH, which `_URGENT_LINE_RE` keeps on stdout, and the entry is exempt from
     # the once-a-day dedupe (`_REPEAT_EVERY_FIRE_DETECTORS`).
     "gitignore-coverage",
-    # Deferred by construction: `queue_if_stale` only records that a CLAUDE.md write is owed and
-    # the marker is drained by the next compaction, so the detector reports the SAME stale index
-    # on every hourly fire until then — a line no reader can act on, repeating for as long as the
-    # deferral lasts. That is the janitor#276 shape exactly, and this list is where it is cured.
-    "claudemd-migration-queue",
     "runaway-file-growth",
     # repo-state (TRDD-DG2V7D5P) is informational: ahead/behind counts and unreleased-commit
     # tallies are "consider pushing / consider publishing", never an incident.
@@ -1017,6 +1022,11 @@ def _quiet_filter(detector: str, text: str) -> str:
             # WHY: the intake count nudge must outlive quiet mode (see _INTAKE_NUDGE_PREFIX, TRDD-V57FEWSK).
             detector == _INTAKE_NUDGE_DETECTOR and stripped.startswith(_INTAKE_NUDGE_PREFIX)
         ) or (
+            # WHY (janitor#423): the numbers-only issue line is all that tells the main agent about tracker activity,
+            # since ledger-to-card files nothing for the watch. The prefix is duplicated from `_NUDGE_PREFIX` in
+            # detectors/github-issues-watch.py; its ASCII brackets cannot come from a title, which is defanged.
+            _is_issues_nudge(detector, stripped)
+        ) or (
             may_claim_urgent
             and _URGENT_LINE_RE.search(stripped)
             and not _NEGATED_SEVERITY_RE.search(stripped)
@@ -1121,6 +1131,11 @@ def _drift_dedupe_key(line: str) -> str:
 _DRIFT_SEEN_FILE_NAME = "drift-lines-seen.txt"
 
 
+def _is_issues_nudge(detector: str, stripped: str) -> bool:
+    """The numbers-only line of github-issues-watch, the one line of it that quiet mode and the daily dedupe must keep."""
+    return detector == "github-issues-watch" and stripped.startswith("[github-issues-nudge] ")
+
+
 def _dedupe_drift_line(name: str, line: str) -> str | None:
     """Return `line` the first time its normalized form is seen TODAY, else None (suppressed).
 
@@ -1144,6 +1159,10 @@ def _dedupe_drift_line(name: str, line: str) -> str | None:
     if _RESERVED_MARKER_RE.fullmatch(stripped):
         return line
     if name in _SELF_DEDUPING_DETECTORS or name in _REPEAT_EVERY_FIRE_DETECTORS:
+        return line
+    if _is_issues_nudge(name, stripped):
+        # WHY (janitor#423): the watch prints it once per change, so a second comment on the same issue on the same day
+        # gives the same text for a NEW event. Dropped here, nobody would hear of it again.
         return line
     seen_file = state.state_dir() / _DRIFT_SEEN_FILE_NAME
     key = f"{name}:{_local_day()}:{_drift_dedupe_key(stripped)}"
@@ -1195,6 +1214,8 @@ _SELF_DEDUPING_DETECTORS = frozenset({
     "stale-index-lock",
     "system-daemon-runaway",
     "trdd-cross-card-blindspot",
+    # janitor#460: its key carries the day, and it forgets the key when the other plugin is disabled.
+    "second-autocommit",
 })
 
 # TRDD-V4DQJ1NV: detectors whose urgent line must reach the agent on EVERY fire until the cause is
@@ -2316,6 +2337,64 @@ def _plugin_cache_is_settled(now: float | None = None) -> bool:
     return True
 
 
+# How long a reload may wait for running agents before the user is told (#461).
+_RELOAD_DEFER_NOTICE_AFTER_S = 3600
+
+
+def _agents_a_reload_could_stop(now: int) -> int:
+    """How many background agents `/reload-plugins` could stop right now (#461). Fail-open 0: like the cache
+    guard above, a check that cannot see must not silently stop reloads.
+
+    NOT `_worker_is_stalled`: its 25-minute tool-call ceiling calls a 30-minute test run dead. A just-spawned agent
+    counts too, because it has no transcript to prove anything with yet. Reads `pending()`, not `load_pending()`:
+    that one leaves out a working agent whose nudge budget is spent."""
+    try:
+        import pending_agents  # noqa: PLC0415 - lazy: fail-open when lib is absent
+
+        return sum(
+            1
+            for e in pending_agents.pending(now)
+            if not pending_agents.agent_is_finished(e)
+            and (now - e["ts"] < pending_agents.ACTIVE_WINDOW_S or pending_agents.agent_may_be_running(e, now))
+        )
+    except Exception as exc:  # noqa: BLE001 - a manifest bug must never break the heartbeat
+        state.log_line("dispatch", f"[reload-guard] running-agent check failed, falling open: {exc}")
+        return 0
+
+
+def _note_reload_deferred(gen: int, running: int, now: int) -> None:
+    """Log a reload held for running agents and, after an hour, say so once a day. WHY the line: a session that
+    always has agents would otherwise never load an update (a fixed guard hook included) without anyone knowing."""
+    since_path = state.state_dir() / "reload-deferred-since.ts"
+    since = state.read_int_state(since_path, 0)
+    if since <= 0:
+        since = now
+        state.atomic_write(since_path, str(now))
+    state.log_line(
+        "dispatch",
+        f"[reload-guard] generation {gen}: {running} background agent(s) running — [janitor-reload] deferred",
+    )
+    if now - since < _RELOAD_DEFER_NOTICE_AFTER_S:
+        return
+    today = datetime.now().astimezone().strftime("%Y%m%d")
+    line = dedupe.emit_once(
+        state.state_dir() / "reload-deferred-seen.txt",
+        f"reload-deferred@{today}",
+        "[reload-deferred] A plugin update is not loaded yet: the reload has waited over an hour for running "
+        "background agents, which it could stop. It is asked for when they finish.",
+    )
+    if line is not None:
+        print(line)
+
+
+def _forget_reload_deferral() -> None:
+    """The next deferral starts its own hour, not the one of an earlier, finished wait."""
+    try:
+        (state.state_dir() / "reload-deferred-since.ts").unlink(missing_ok=True)
+    except OSError as exc:  # a stale stamp only brings the notice early; it must not stop the reload
+        state.log_line("dispatch", f"[reload-guard] could not clear the deferral stamp: {exc}")
+
+
 def _phase_plugin_reload() -> None:
     """Emit a bare `[janitor-reload]` marker once-per-session when the daemon's
     reload GENERATION advances past what THIS project's heartbeat has acked.
@@ -2353,6 +2432,7 @@ def _phase_plugin_reload() -> None:
     # session (it would never emit, so never write the stamp, so never reload).
     acked = state.read_int_state(acked_path, 0)
     if acked >= gen:
+        _forget_reload_deferral()
         try:
             import plugin_versions  # noqa: PLC0415 -- lazy, as below
 
@@ -2381,6 +2461,7 @@ def _phase_plugin_reload() -> None:
                 snapshot, Path.home() / ".claude" / "settings.json"
             )
             if not changed:
+                _forget_reload_deferral()
                 state.atomic_write(acked_path, str(gen))
                 state.log_line(
                     "dispatch",
@@ -2403,6 +2484,15 @@ def _phase_plugin_reload() -> None:
             "(janitor#271: reloading now returns fewer plugins than before)",
         )
         return
+
+    # #461: a reload can end running agents and their work. Return BEFORE the ack and the snapshot are written,
+    # so a later fire asks again once they are done.
+    now = int(time.time())
+    running = _agents_a_reload_could_stop(now)
+    if running:
+        _note_reload_deferred(gen, running, now)
+        return
+    _forget_reload_deferral()
 
     state.atomic_write(acked_path, str(gen))
     # Re-snapshot to the CURRENT versions now, not just the ack. Without this, the emitted
@@ -4467,7 +4557,9 @@ def main() -> int:
     # fires. Bounded by log_line's structural rotation (S4); best-effort because
     # telemetry must never kill a fire.
     try:
-        state.log_line("heartbeat-fires", f"fire epoch={int(time.time())}")
+        # The chores run is no fire of its own: the front that started it has stamped it already (TRDD-W6519LJV).
+        if "--chores" not in sys.argv[1:]:
+            state.log_line("heartbeat-fires", f"fire epoch={int(time.time())}")
     except Exception as exc:  # noqa: BLE001 -- telemetry only; the fire must proceed
         # Fail-open is right here (telemetry must never block a fire), but silence
         # is not: an unlogged fire is indistinguishable from a stub that never ran.
@@ -4686,4 +4778,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--chores"]:
+        import heartbeat_front
+
+        sys.exit(heartbeat_front.chores(main))
     sys.exit(main())

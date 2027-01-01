@@ -2,7 +2,7 @@
 name: janitor-architecture
 description: "how does the ai-maestro-janitor work / what runs the drift detectors / where does janitor state live / why a daemon AND a heartbeat / how does it survive a freeze or crash / what makes it immortal (the L0-L3 keepalive + watchdog layers) / what is the scope invariant / which detector finds X / where are the pattern libs — the architecture overview hub / a session stayed dead after a compaction / resume-after-compact flag never consumed / why does CLAUDE_PLUGIN_ROOT get wiped on every update / where should persistent state be written / what is the ONE SANCTIONED EXCEPTION folder ~/.claude/janitor-control / why must user/global-scope operations go through the daemon only / what is the runtime installed tree layout / how does the janitor decide project-scope vs user-scope for a given operation / the kill-switch came back after janitor-global-arm / the janitor disarmed itself again for no reason / a cleared STOP was resurrected by the migration / which code still touches the legacy janitor-global-state dir / is the legacy janitor-global-state dir safe to delete / arm did not stick on an un-migrated host"
 ocd: 2026-06-13
-lmd: 2026-10-20
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -21,10 +21,10 @@ split-lineage: 959060b8fb99469c8afe79d502cf3dac
 The janitor is a Claude Code plugin **with no main agent** that keeps the dev
 environment tidy and secure. It runs as two cooperating tiers: a **per-session
 heartbeat** that surfaces project-scoped drift to the model, and **one
-machine-wide daemon** that owns every user/global-scope mutation. This page is
-the navigable prose layer over the auto-generated project map in `CLAUDE.md` —
-read this to understand *how the pieces fit*, then drop into `CLAUDE.md`'s
-fenced map for the exact file/symbol index. [^1]
+machine-wide daemon** that owns every user/global-scope mutation. This page says
+*how the pieces fit*. For the exact file or symbol use `tldr`: `CLAUDE.md` has held no
+project map since 2026-08-14, because it cost about 46,000 tokens on every turn. The
+project's golden and silver rules are in `design/requirements/PRRD.md`. [^1]
 
 ^ATOM-EXPB-DEFP [desc: "TRDD-ULEGRT01 retired the legacy global-state dir — no dual-read, no 4th ladder rung, migration gated by an explicit predicate", keywords: legacy_global-state_dir_still_read janitor-global-state_fallback kill-switch_at_legacy_path_ignored 4-rung_global_state_dir_ladder migration_self-neutered_after_retiring_rung_4 dual-read_legacy_for_version_skew TRDD-ULEGRT01 era-1_legacy_retired control-flag_readers_span_only_two_locations does_the_daemon_still_read_the_legacy_global-state_folder global_state_dir_3-rung_ladder legacy_global_state_dir_sole_caller_migration, ocd: 2026-08-28, lmd: 2026-08-28]
 
@@ -57,10 +57,6 @@ its own lessons-learned section and links back here.
   (including the idle gate), why every usage figure names its account and its
   sample age, and why the `usage_probe` cache retires entries the access-token
   rotation strands.
-- `CLAUDE.md` — the auto-generated, always-current project map (file → symbol
-  index) this hub narrates. When the structure changes, the map is the source
-  of truth; reconcile this prose to it.
-- `design/requirements/PRRD.md` — the project's golden/silver rules.
 - LOCAL scope — anything machine-specific (the host's actual global-state path,
   the OAuth rotator's account/keychain particulars, absolute home paths) lives
   in LOCAL-scope notes, NOT here. This page is git-tracked and host-global, so
@@ -110,16 +106,18 @@ its own lessons-learned section and links back here.
 - [[janitor-skills-and-agents-roster]] — the full skills control-surface +
   the two single-curator agents.
 - [[host-resource-pressure]]
+- [[agentlens-diagnostics-integration]]
+- [[janitor-beat-tasks-and-limitations]]
+- [[oauth-rotation-renew-reauth-operations]]
 
 
 ## Notes and lessons learned
 
-[^1]: [id:ATOM-MG07-0006, status:valid, keywords:"hub_is_prose_overlay_not_second_copy auto_map_wins_structural_disagreement fix_prose_not_map", ocd:2026-06-13, lmd:2026-06-13] This hub is the prose overlay of the
-  fenced `CLAUDE.md` repomap, not a second copy of it. The map enumerates files
-  and symbols and is regenerated automatically; this page explains the *why* and
-  the *flow* a contributor needs before reading the map. If the two ever
-  disagree on a structural fact, the auto-generated map wins and this prose is
-  the thing to fix.
+[^1]: [id:ATOM-MG07-0006, status:valid, desc:"CLAUDE.md holds no project map since 2026-08-14; this hub explains why, tldr answers where", keywords:"hub_is_prose_overlay_not_second_copy auto_map_wins_structural_disagreement fix_prose_not_map where_is_the_project_map_in_CLAUDE.md the_repomap_is_gone should_I_put_the_file_map_back_into_CLAUDE.md architecture_page_and_code_disagree which_file_holds_this_symbol", ocd:2026-06-13, lmd:2026-12-27] DO NOT look for a file and symbol map in `CLAUDE.md`, and do not put one back, BECAUSE it was
+  removed on 2026-08-14: it cost about 46,000 tokens on every turn and `tldr` answers the same questions
+  from the source. DO use `tldr` for the exact file or symbol, and read this page for the *why* and the
+  *flow*. If this page and the source disagree on a structural fact, the source wins and this prose is
+  the thing to fix. SUPERSEDED BODY (true until 2026-08-14): This hub is the prose overlay of the fenced `CLAUDE.md` repomap, not a second copy of it. The map enumerates files and symbols and is regenerated automatically; this page explains the *why* and the *flow* a contributor needs before reading the map. If the two ever disagree on a structural fact, the auto-generated map wins and this prose is the thing to fix.
 
 
 [^2]: [id:ATOM-MG07-0007, status:valid, keywords:"project_user_page_no_machine_private_data no_home_path_email_token_hostname memory_scope_leak_invariant", ocd:2026-06-13, lmd:2026-06-13] PRIVACY: a PROJECT/USER wikimem page is

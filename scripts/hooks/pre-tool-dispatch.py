@@ -16,6 +16,8 @@ deny wins over ask, ask over no opinion, and every additionalContext is kept.
 - A deny ends the run at once: nothing a later guard says could change it.
 - A guard that raises or cannot be loaded is reported and skipped; the others still run. One broken guard must not
   switch off the rest, which is what sharing a process would otherwise mean.
+- Two cases refuse the call instead, because nothing was judged: a guard that raises InterruptedError (the disk did
+  not answer), and a deadline that leaves a disk-reading gate of an edit unfinished (_DISK_GATES).
 - release-age is the only guard that uses the network, so it runs last, and DEADLINE_S ends it before the hook
   timeout of hooks.json does: a killed hook loses the answers the other guards already gave.
 - This file declares NO package. uv resolves the packages before the first line runs, so one that cannot be fetched
@@ -28,6 +30,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -54,7 +57,21 @@ GUARDS: tuple[tuple[str, frozenset[str] | None], ...] = (
 )
 # Under the 60 s of hooks.json by enough to write the answer on a loaded machine.
 DEADLINE_S = 45.0
+# WHY shorter: hook-run.sh retried from / because the disk did not answer, and the failed launch already spent part of the 60 s.
+FROM_ROOT_DEADLINE_S = 25.0
+# The guards that judge an edit by reading the disk: an edit they did not check is refused, not allowed.
+_DISK_GATES = frozenset({"pre-tool-publish-lock", "pre-tool-pkg-guard"})
+# WHY the wording avoids uv's error text: hook-run.sh retries an exit 2 that quotes it, and ask_alone runs through that wrapper.
+NOT_CHECKED = (
+    "janitor: a guard could not finish reading the disk. Nothing was decided about your call. "
+    "Wait a few minutes and retry the same call, do not work around it."
+)
 _RANK = {"allow": 1, "ask": 2, "deny": 3}
+
+
+def deadline_s() -> float:
+    """Seconds the guards get before the run is cut."""
+    return FROM_ROOT_DEADLINE_S if os.environ.get("JANITOR_HOOK_FROM_ROOT") else DEADLINE_S
 
 
 class OutOfTime(BaseException):
@@ -121,15 +138,21 @@ def run(raw: str, tool: str, runner: Callable[[str, str], tuple[int, str, str]] 
     """(exit code, stdout, problems) for one payload. Exit 2 is the other way a hook denies; its stderr is the reason."""
     answers: list[dict[str, Any]] = []
     problems: list[str] = []
-    for name, tools in GUARDS:
+    for position, (name, tools) in enumerate(GUARDS):
         if tools is not None and tool not in tools:
             continue
         try:
             code, out, err = runner(name, raw)
             answer = json.loads(out)["hookSpecificOutput"] if out.strip() else {}
         except OutOfTime:
-            problems.append(f"{name}: stopped after {DEADLINE_S:.0f} s, its check did not finish")
+            problems.append(f"{name}: stopped after {deadline_s():.0f} s, its check did not finish")
+            # WHY the rest of the list and not only `name`: a deadline spent on an earlier guard leaves the gates unrun.
+            left = [n for n, t in GUARDS[position:] if t is None or tool in t]
+            if tool in _EDITS and _DISK_GATES.intersection(left):
+                return 2, "", [NOT_CHECKED]
             break
+        except InterruptedError:  # the disk did not answer: nothing was judged, so this is not "no opinion"
+            return 2, "", [NOT_CHECKED]
         except Exception:  # noqa: BLE001 - one broken guard must not take the others down
             problems.append(f"{name}: {traceback.format_exc()}")
             continue
@@ -167,7 +190,7 @@ def main() -> int:
         return 0  # no guard can judge an unreadable payload; each of them allows it too
     if hasattr(signal, "setitimer"):
         signal.signal(signal.SIGALRM, _on_alarm)
-        signal.setitimer(signal.ITIMER_REAL, DEADLINE_S)
+        signal.setitimer(signal.ITIMER_REAL, deadline_s())
     try:
         code, out, problems = run(raw, tool)
     finally:

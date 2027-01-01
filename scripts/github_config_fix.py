@@ -46,9 +46,14 @@ import argparse
 import base64
 import binascii
 import json
+import os
+import re
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "lib"))
@@ -87,6 +92,9 @@ _MAX_WORKFLOW_BYTES = 512 * 1024
 # the staged files AFTER _project_root_for returns, so an eagerly-cleaned TemporaryDirectory
 # would hand it an empty root and silently regress to the no-contexts behavior.
 _STAGED_TMPDIRS: list[tempfile.TemporaryDirectory] = []
+
+_STAGE_FOLDER_RE = re.compile(r"janitor-ghcfg-wf-(\d+)-")
+_DEAD_STAGE_MIN_AGE_S = 86400
 
 
 def _fetch_remote_workflows(slug: str) -> dict[str, str]:
@@ -127,6 +135,33 @@ def _fetch_remote_workflows(slug: str) -> dict[str, str]:
         except (OSError, subprocess.SubprocessError, binascii.Error, UnicodeDecodeError):
             continue
     return out
+
+
+def _sweep_dead_stage_folders(root: Path) -> None:
+    """janitor#420: a killed run never cleans its TemporaryDirectory. Remove this user's
+    staged folders under `root` whose owner process is gone and that are over a day old.
+    Folders without a pid in the name are left: nothing says whether their run is alive."""
+    if os.name != "posix":
+        return  # os.kill(pid, 0) is not a harmless existence probe on Windows
+    try:
+        with os.scandir(root) as entries:
+            candidates = list(entries)
+    except OSError:
+        return
+    for entry in candidates:
+        owner = _STAGE_FOLDER_RE.match(entry.name)
+        if owner is None:
+            continue
+        try:
+            info = entry.stat(follow_symlinks=False)
+            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+                    or time.time() - info.st_mtime < _DEAD_STAGE_MIN_AGE_S):
+                continue
+            os.kill(int(owner[1]), 0)
+        except ProcessLookupError:
+            shutil.rmtree(entry.path, ignore_errors=True)
+        except (OSError, OverflowError):
+            continue  # alive under another user, or unreadable: not ours to judge
 
 
 def _stages_conservatively(content: str) -> bool:
@@ -182,7 +217,9 @@ def _project_root_for(slug: str, current_slug: str | None) -> Path:
     files = _fetch_remote_workflows(slug)
     if not files:
         return Path("/nonexistent-janitor-github-config-fix")
-    tmp = tempfile.TemporaryDirectory(prefix="janitor-ghcfg-wf-")
+    _sweep_dead_stage_folders(Path(tempfile.gettempdir()))
+    # The pid in the name is what lets a later run tell an abandoned folder from a live one.
+    tmp = tempfile.TemporaryDirectory(prefix=f"janitor-ghcfg-wf-{os.getpid()}-")
     _STAGED_TMPDIRS.append(tmp)  # keep alive past this call — see the list's comment
     wf_dir = Path(tmp.name) / ".github" / "workflows"
     wf_dir.mkdir(parents=True)

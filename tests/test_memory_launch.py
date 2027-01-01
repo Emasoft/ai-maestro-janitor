@@ -22,6 +22,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import global_state  # noqa: E402
 import memory_dispatch_claim as mdc  # noqa: E402
 import memory_launch  # noqa: E402
+import memory_settings  # noqa: E402
 import orphaned_memory_maint as omm  # noqa: E402
 import state  # noqa: E402
 import ticket_launch  # noqa: E402
@@ -131,6 +132,15 @@ def test_one_record_gives_one_launch(env: Env) -> None:
     assert _pending(root, dispatch_id).is_file(), "the agent claims, never the launcher"
     stamps = (global_state.global_state_dir() / "bg-launch-stamps.txt").read_text()
     assert stamps.split()[1:] == ["memory"]
+
+
+def test_a_record_of_a_switched_off_chore_is_not_launched(env: Env) -> None:
+    """#442: the record was written while the chore was on; a rate of 0 set later must still stop the launch."""
+    root = env.project("p")
+    env.record(root)
+    memory_settings.set_value("split_per_day", 0)
+    env.beat(root)
+    assert env.launches() == []
 
 
 def test_an_unclaimed_record_is_relaunched_once_after_an_hour(env: Env) -> None:

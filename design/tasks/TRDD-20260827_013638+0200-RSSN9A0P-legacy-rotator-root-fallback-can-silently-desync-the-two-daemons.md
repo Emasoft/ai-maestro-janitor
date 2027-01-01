@@ -223,7 +223,7 @@ no probe, because verdict 2 never un-parks.
 Measured, all three branches, 2026-08-27 01:39:
 
 ```
-real                 → CANARY roots-compared / DESYNC live 'ipazia…' vs 'fmuaddib…'; slots 3 vs 2
+real                 → CANARY roots-compared / DESYNC live 'account C…' vs 'account B…'; slots 3 vs 2
 legacy absent        → CANARY roots-compared / agree (no legacy root — the fallback cannot arm)
 canonical absent     → CANARY roots-compared / DESYNC canonical root missing …
 ruff + mypy          → clean
@@ -341,7 +341,7 @@ means stamping the beacon on every rotation (event-driven, in the rotator's own 
 reading the keychain on a cadence. That is janitor work, not detector work, and it is not tonight's.
 
 Verified by neuter, not by argument: beacon repointed at a disagreeing identity ⇒
-`SPLITBRAIN state says 'ipazia…'/f61bb0c7 but last observed live was 'other@example.com'/deadbeef`.
+`SPLITBRAIN state says 'account C…'/f61bb0c7 but last observed live was 'other@example.com'/deadbeef`.
 It runs BEFORE the legacy-absent early return on purpose — retiring the legacy root is the goal,
 and a check placed after that return would silently stop executing at the exact moment the rest of
 the probe starts reporting "agree".

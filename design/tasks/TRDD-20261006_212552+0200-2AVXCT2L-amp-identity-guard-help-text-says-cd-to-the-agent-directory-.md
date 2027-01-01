@@ -4,7 +4,7 @@ title: amp identity guard help text says cd to the agent directory resolves iden
 column: blocked
 status: tasked
 created: 2026-10-06T21:25:52+0200
-updated: 2026-11-15T20:05:54+0100
+updated: 2026-12-27T10:41:09+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -19,7 +19,8 @@ blocked-by: [gh:Emasoft/ai-maestro#172]
 pre-block-column: todo
 unblock-when: [issue:Emasoft/ai-maestro#172 closed]
 blocker-probe: [gh, issue, view, 172, --repo, Emasoft/ai-maestro, --json, state]
-blocker-holds-if: not-match:OPEN
+blocker-holds-if: match:OPEN
+blocker-probe-canary: match:state
 ---
 
 # amp identity guard help text says cd to the agent directory resolves identity but it does not

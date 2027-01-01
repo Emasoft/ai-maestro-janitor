@@ -2,7 +2,7 @@
 name: janitor-has-no-off-switch-but-disarm
 description: "can I add a pause / quiet mode / temporary silence to the janitor / is there a way to suspend the heartbeat for a while without disarming / why did the janitor-pause command disappear / where did janitor-keep-going off go / is there a per-feature off switch / why does disarm delete the cron but pause did not / a suspended fleet looked exactly like a healthy one / keep-going-off flag found stale 14 days later / how to silence a noisy or expensive heartbeat / can I add a config knob that silences a guard / what are hard_restart_enabled fleet_stop_enabled issues-watch opt-in flags / does disarm survive being mistaken for a working session / why was maintenance mode removed in v0.67.0 / a guard that can be silenced invisibly is not a guard"
 ocd: 2026-07-31
-lmd: 2026-09-17
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -28,7 +28,7 @@ deletes the cron, so a disarmed session cannot be mistaken for a working one.
 per-feature `*-off`, or a config knob that silences a guard — refuse and offer `disarm`
 (or a cadence change, which slows fires without stopping work). A guard that can be
 silenced invisibly is not a guard. Cost pressure is answered by a drift line naming the
-spend and by the SLOW cadence tier, never by switching detectors off.
+spend and by a longer `heartbeat_cron` period, never by switching detectors off.
 
 ^ZMK6TA6B [desc:"opt-IN switches for genuinely dangerous extra capability are kept, distinct from an off-switch: hard_restart_enabled, fleet_stop_enabled, issues-watch ARM — they do not disable existing work", keywords:what_are_hard_restart_enabled_fleet_stop_enabled_issues_watch_flags do_opt_in_capability_flags_disable_existing_work kills_claude_processes_types_into_other_panes_notification_firehose, ocd:2026-07-31, lmd:2026-07-31]
 Opt-IN switches for genuinely dangerous EXTRA capability are a different thing and are

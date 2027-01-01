@@ -4,7 +4,7 @@ title: janitor-agent must clamp a child launch to its parent's permission and ke
 column: todo
 status: tasked
 created: 2026-11-29T23:55:47+0100
-updated: 2026-11-29T23:55:47+0100
+updated: 2026-12-26T20:22:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -28,3 +28,9 @@ hooks/janitor-agent/register.ts:226-236 and logic.ts:228-247 let a launch's own 
 ## Approval log
 
 - 2026-11-29T23:55:47+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+
+## Open after the build of 2026-12-26
+
+- The code is on feat/issues-next-b (last change 9e8c93618), untested. That commit has had no independent check yet.
+- The dontAsk ceiling does not reach agents that come from --agents, from managed settings or from an --add-dir folder: the mod has no file to read for them, so a looser mode in one of those still applies.
+- An agent that is started under a type name of its own is checked against the permission rules by its real name. A PreToolUse or SubagentStart hook sees only the generated name, so a hook that blocks or watches an agent by name misses it.

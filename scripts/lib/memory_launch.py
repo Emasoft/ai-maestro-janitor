@@ -12,6 +12,7 @@ settings it reads are machine-wide: `memory_txn.editor_enabled()` (the kill swit
 from __future__ import annotations
 
 import json
+import math
 import re
 import shlex
 import sys
@@ -67,6 +68,10 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     # Only these names: the chore reaches a prompt, and the record is a file in the project.
     for chore in memory_settings.INTERVENTIONS:
+        # A rate of 0 switches the chore off (#442). The detector then writes no new record, but one written before
+        # the user switched it off stays pending and would still cost a whole background session.
+        if memory_settings.interval_s_for(chore) == math.inf:
+            continue
         path = claim.peek_one(state_dir, chore, now)
         if path is None:
             continue
@@ -91,7 +96,7 @@ def due_records(state_dir: Path, now: int) -> list[tuple[str, str]]:
     return out
 
 
-def _mark(state_dir: Path, dispatch_id: str, value: tuple[int, int]) -> None:
+def set_launched(state_dir: Path, dispatch_id: str, value: tuple[int, int]) -> None:
     """Record the launches of `dispatch_id`; (0, 0) forgets them."""
     marks = omm.read_launched(state_dir)
     marks[dispatch_id] = value
@@ -105,7 +110,7 @@ def _launch(dispatch_id: str, chore: str, root: Path, now: int) -> bool:
     state_dir = root / ".janitor" / "state"
     before = omm.read_launched(state_dir).get(dispatch_id, (0, 0))
     # Marked BEFORE the launch: a crash in between costs one retry hour, never a second agent on the same record.
-    _mark(state_dir, dispatch_id, (before[0] + 1, now))
+    set_launched(state_dir, dispatch_id, (before[0] + 1, now))
     try:
         bg_launch.launch(
             root,
@@ -119,7 +124,7 @@ def _launch(dispatch_id: str, chore: str, root: Path, now: int) -> bool:
     except bg_launch.LaunchUncertain as exc:
         _log(f"{chore} {dispatch_id}: {exc.reason}")
     except Exception:
-        _mark(state_dir, dispatch_id, before)  # nothing started
+        set_launched(state_dir, dispatch_id, before)  # nothing started
         raise
     else:
         _log(f"launched {chore} {dispatch_id} of {root}")

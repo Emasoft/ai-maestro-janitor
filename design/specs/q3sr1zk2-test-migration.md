@@ -161,7 +161,7 @@ These test `cmd_probe` which STILL uses `make_client`. Leave them unchanged.
 ## Verification
 
 ```bash
-cd /Volumes/EmaUITEK4TBSSD/Code/AI-MAESTRO-JANITOR/ai-maestro-janitor
+cd <project root>
 uv run ruff check tests/test_jev_compact_cli.py
 uv run pytest tests/test_jev_compact_cli.py -q
 ```

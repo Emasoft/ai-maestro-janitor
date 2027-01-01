@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -682,7 +683,8 @@ def parse_tmux_panes(text: str) -> dict[str, str]:
 # What the last gather_fleet of this process could not place: claude processes seen, those whose folder lsof did not give,
 # and the folders the OS refused to show. Each was dropped in silence, so a daemon that may not read a project looked
 # exactly like a host with nothing to do (TRDD-UUAS4BOM).
-last_scan_gaps: dict[str, int | list[str]] = {"processes": 0, "no_folder": 0, "refused": []}
+# `ps_failed` is True when the process list itself could not be read: the counts above then mean nothing.
+last_scan_gaps: dict[str, int | list[str]] = {"processes": 0, "no_folder": 0, "refused": [], "ps_failed": False}
 
 
 def find_janitor_root(cwd: str | None, refused: list[str] | None = None) -> str | None:
@@ -1762,14 +1764,46 @@ def diagnose_root(
     return diagnosis, session_liveness.recovery_for_diagnosis(diagnosis), dispatch_age
 
 
+#: How long `_bounded_run` waits for the pipes to close after it killed the child's process group.
+_KILL_DRAIN_S = 5.0
+
+
+def _bounded_run(cmd: list[str], timeout: float) -> subprocess.CompletedProcess[str]:
+    """``subprocess.run`` with captured text output, except that it returns soon after its deadline.
+
+    WHY (TRDD-6CF3L7IJ): on timeout ``subprocess.run`` kills only the child, so its own children live on, and then
+    waits for it with NO deadline, which a child stuck in a kernel call can hold for a long time. Here the child gets
+    its own session, the whole group is killed, and the second read is bounded too. Raises like ``subprocess.run``.
+    """
+    proc = subprocess.Popen(  # noqa: S603 -- explicit args, no shell
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True
+    )
+    # No `with Popen`: its exit waits for the child without a deadline.
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except BaseException:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:  # the group is already gone, or holds something this user may not signal
+            proc.kill()
+        try:
+            proc.communicate(timeout=_KILL_DRAIN_S)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            # A descendant left the group and still holds a pipe: give up on its output and close our ends.
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
+        raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def _run(cmd: list[str], *, timeout: int = 10) -> str:
     """Run a read-only probe; never raise. Empty string on any failure/timeout."""
     try:
-        # WHY errors="replace": `ps` can cut a command line inside a multi-byte character. Strict decoding then raised, the
-        # except below turned that into "", and the scan saw no session at all while every one of them was running.
-        return subprocess.run(
-            cmd, capture_output=True, text=True, errors="replace", timeout=timeout
-        ).stdout
+        # WHY errors="replace" (in `_bounded_run`): `ps` can cut a command line inside a multi-byte character. Strict
+        # decoding then raised, the except below turned that into "", and the scan saw no session at all while every one
+        # of them was running.
+        return _bounded_run(cmd, timeout).stdout
     except Exception:  # noqa: BLE001 -- a probe failure must never break the scan
         return ""
 
@@ -1868,7 +1902,7 @@ def _run_probe_outcome(cmd: list[str], *, timeout: float = 10) -> tuple[str, str
     and returned with outcome ``"ok"`` when the exit code is 0.
     """
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
+        result = _bounded_run(cmd, timeout)
     except subprocess.TimeoutExpired as exc:
         _log_probe_failure(cmd, "timeout", None, exc.stderr, None)
         return "", "timeout"
@@ -2072,7 +2106,8 @@ def gather_fleet(
     peer-freeze detector, hooks) should ever trigger. It is also withheld per root that has more
     than one live claude instance (see the comment at the pre-pass below).
     """
-    ps_text = _run(["ps", "-eo", "pid=,tty=,command="])
+    # 60 s, not the default 10: `ps` took 5.7 s at load 101, and a cut `ps` blinds the whole scan (TRDD-UUAS4BOM).
+    ps_text = _run(["ps", "-eo", "pid=,tty=,command="], timeout=60)
     claude = parse_ps_claude(ps_text)
     tmux_by_tty = parse_tmux_panes(
         _run(["tmux", "list-panes", "-a", "-F", "#{pane_tty} #{pane_id}"])
@@ -2161,7 +2196,12 @@ def gather_fleet(
     cwd_of_pid = {pid: _cwd_of(pid) for pid, _tty, _cmd in claude}
     refused: list[str] = []
     root_of_pid = {pid: find_janitor_root(cwd, refused) for pid, cwd in cwd_of_pid.items()}
-    last_scan_gaps.update(processes=len(claude), no_folder=sum(not cwd for cwd in cwd_of_pid.values()), refused=sorted(set(refused)))
+    last_scan_gaps.update(
+        processes=len(claude), no_folder=sum(not cwd for cwd in cwd_of_pid.values()), refused=sorted(set(refused)),
+        # `ps` never prints nothing on success, so an empty answer is a failed probe and not an idle host (TRDD-UUAS4BOM).
+        # Windows has no `ps` at all: called a failure there, it would fail every ticket beat for good.
+        ps_failed=sys.platform != "win32" and not ps_text.strip(),
+    )
     instances_per_root = {
         r: sum(1 for other in root_of_pid.values() if other == r)
         for r in set(root_of_pid.values())

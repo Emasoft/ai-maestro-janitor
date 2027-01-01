@@ -2,7 +2,7 @@
 name: macos-keychain
 description: "macOS keychain dialog opened hundreds of times / 'Security wants to use the login keychain' with no Always Allow button / cannot type — a keychain prompt FLOOD, often right after rotating/re-logging a Claude account. Prompts KEEP coming even after I paused the rotator / iCloudNotificationAgent is ALSO asking for the login keychain / I typed my password (or ran `security unlock-keychain`) and it is NOT sticking / how do I stop the keychain popups and keep them from coming back. The safe `security` protocol every keychain interaction MUST follow so this is structurally impossible: single choke-point, hard timeout, headless fail-fast, one-shot denied-latch, opt-in gate on EVERY keychain-reading path (detectors included), temp-keychain test isolation; plus the user-side fix for a LOCKED login keychain: `security unlock-keychain` + `set-keychain-settings` no-auto-lock (in a real terminal — the Claude lean-ctx wrapper blocks `security`). / all Claude agents on the machine suddenly report Not logged in / security list-keychains says parameters not valid / does /login fix a dead security session / what is a dangling keychain entry from dotenclave unlock / why does the search list get replaced in my shell rc / SecKeychainItemSetAccess prompts on every write / add-generic-password -U with -A or -T on an existing item hangs / why did rotation die overnight after one transient keychain error / what is the denied-latch TTL half-open circuit breaker / does pausing the rotator opt-in stop every detector from reading the keychain / why did the flood come back days after I published the fix / what is a staged launchd keepalive closure and why does it revive the old flooder / keychain-health detector reachability check every heartbeat / where is the write-side ACL prompt fix / where is the dead security session gotcha / where is the keychain testing discipline"
 ocd: 2026-07-09
-lmd: 2026-09-23
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: reference
@@ -47,6 +47,11 @@ This page is a MAP — the safe protocol at a glance plus where the detail lives
 - [[macos-keychain-testing]] — the sibling storage-corruption gotchas (1 & 2) and the no-mocks,
   no-prompt discipline for testing keychain code.
 
+
+## See also
+
+- [[janitor-fleet-guardian-reachability]]
+
 ## Governed by
 
 - `[[debugging-methodology]]` (USER scope) — the general debugging discipline this page's
@@ -59,11 +64,11 @@ This page is a MAP — the safe protocol at a glance plus where the detail lives
 - The rotator's slot/mirror keychain layout is covered by a LOCAL-scope note, deliberately NOT
   linked from here: this page is pushed, so naming a machine-private page would publish that
   name. The relationship belongs on that note's own `## Governed by`, which may legally point UP.
-- `[[oauth-rotation-renew-reauth-keychain]]` — the ROTATE→RENEW→REAUTH component that reads
+- [[oauth-rotation-renew-reauth-keychain]] — the ROTATE→RENEW→REAUTH component that reads
   these items.
-- `[[reference_macos_security_keychain_gotchas]]` — the storage-corruption sibling (gotchas 1
+- [[reference_macos_security_keychain_gotchas]] — the storage-corruption sibling (gotchas 1
   & 2); see also [[macos-keychain-testing]].
-- `[[janitor-keepalive-test-isolation-fsevents]]` — the OS-keepalive staging mechanism; see
+- [[janitor-keepalive-test-isolation-fsevents]] — the OS-keepalive staging mechanism; see
   [[macos-keychain-incidents]] for the root-cause detail of the STALE staged closure that kept
   the pre-fix flooder alive, and the full byte-for-byte `## Applies to` edge list.
 

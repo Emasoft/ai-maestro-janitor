@@ -9,6 +9,7 @@ DATA dir. Every fake credential is generated at call time (tests/_fake_secrets.p
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import importlib.util
@@ -1117,6 +1118,47 @@ def test_the_timeout_kill_reaches_a_child_in_its_own_process_group(monkeypatch: 
         proc.communicate()
 
 
+def test_a_git_killed_during_the_secret_scan_never_starts_ubs(box: Box) -> None:
+    """janitor#438: a commit whose git died before UBS was reached must not start UBS, and the hook refuses."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    ubs_log = _fake_ubs(box)
+    started, go, hook_log = box.base / "scan-started", box.base / "scan-go", box.base / "commit.log"
+    # A bun that holds the secret scan until git is dead, then runs the real one. Its wait is bounded, so it cannot linger for ever.
+    bun = box.base / "fake-tools" / "bun"
+    bun.write_text(
+        f'#!/bin/sh\ntouch "{started}"\nn=0\nwhile [ ! -f "{go}" ] && [ $n -lt 1800 ]; do sleep 0.1; n=$((n+1)); done\nexec "{tr.resolve_bun()}" "$@"\n',
+        encoding="utf-8",
+    )
+    bun.chmod(0o755)
+    _stage(box, "a.py", GOOD_PY)
+    before = box.commits()
+    with hook_log.open("w", encoding="utf-8") as out:
+        git = subprocess.Popen([exe("git"), "-C", str(box.repo), "commit", "-q", "-m", "c"], env=box.env(), stdout=out, stderr=out, start_new_session=True)
+    try:
+        deadline = time.monotonic() + TIMEOUT_S
+        while not started.exists():
+            assert time.monotonic() < deadline, hook_log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        git.kill()
+        git.wait()  # reaped: a zombie still answers as alive
+        go.touch()
+        deadline = time.monotonic() + TIMEOUT_S
+        # The hook was re-parented, so nothing can wait for it: it is done when it names itself, or it has already reached UBS.
+        while "refused by the hook" not in hook_log.read_text(encoding="utf-8") and not ubs_log.exists():
+            assert time.monotonic() < deadline, hook_log.read_text(encoding="utf-8")
+            time.sleep(0.1)
+        assert not ubs_log.exists(), "UBS was started for a commit whose git was already gone"
+        assert "the git that started the hook is gone" in hook_log.read_text(encoding="utf-8")
+        assert box.commits() == before
+    finally:
+        go.touch()
+        # Only the process group of the git this test started.
+        with contextlib.suppress(OSError):
+            os.killpg(git.pid, signal.SIGKILL)
+        git.wait()
+
+
 def test_a_global_hooks_folder_is_announced_and_a_refusal_names_the_hook(box: Box) -> None:
     """janitor#395: ensure says the folder comes from the global core.hooksPath; a refused commit names the hook and repo."""
     box.init()
@@ -1143,3 +1185,169 @@ def test_a_hooks_folder_inside_the_work_tree_warns_until_it_is_ignored(box: Box)
         exclude.write("my-hooks/\n")
     ignored = box.hook("install")
     assert ignored.returncode == 0 and "do not commit" not in ignored.stderr, _out(ignored)
+
+
+# -- the second hook: commits git runs no pre-commit for (janitor#470, TRDD-DZCFY7X3) ------------
+
+
+def _counted_bun(box: Box) -> Path:
+    """Put a bun in front that logs each start of the secret scanner and then runs the real one; return the log."""
+    log = box.base / "scans.log"
+    folder = box.base / "counted"
+    folder.mkdir()
+    wrapper = folder / "bun"
+    wrapper.write_text(f'#!/bin/sh\ncase "$*" in *scan.ts*) echo scan >> "{log}";; esac\nexec "{box.bun_dir}/bun" "$@"\n', encoding="utf-8")
+    wrapper.chmod(0o755)
+    box.extra_env[NO_PATH_PREFIX] = str(folder)
+    return log
+
+
+def _scans(log: Path) -> int:
+    """How often the secret scanner has started so far."""
+    return len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
+
+
+def _two_branches(box: Box, *, published: bool) -> str:
+    """main and side with one commit each, the one on side holding TOKEN and made before the gate; return the branch main sits on."""
+    box.init()
+    main = box.git(box.repo, "branch", "--show-current").stdout.strip()
+    box.git(box.repo, "switch", "-q", "-c", "side")
+    _stage(box, "side.txt", "k = " + TOKEN + "\n")
+    box.git(box.repo, "commit", "-q", "-m", "side")
+    if published:
+        box.git(box.repo, "update-ref", "refs/remotes/origin/side", "HEAD")
+    box.git(box.repo, "switch", "-q", main)
+    _stage(box, "main.txt", "main\n")
+    box.git(box.repo, "commit", "-q", "-m", "main")
+    done = box.hook("install")
+    assert done.returncode == 0, done.stderr
+    return main
+
+
+def test_a_merge_that_brings_in_an_unpublished_secret_is_refused_and_can_be_finished(box: Box) -> None:
+    """Git runs no pre-commit for it. The merge stays open, and goes through once the secret is out of the file."""
+    _two_branches(box, published=False)
+    before = box.commits()
+    refused = box.git(box.repo, "merge", "--no-edit", "side", check=False)
+    assert refused.returncode != 0 and "side.txt:1  [github-token]" in _out(refused), _out(refused)
+    assert TOKEN not in _out(refused)
+    assert "prepare-commit-msg in repository" in _out(refused) and "the merge is still open" in _out(refused)
+    assert box.commits() == before
+    _stage(box, "side.txt", "nothing secret\n")
+    done = box.commit("merge side")
+    assert done.returncode == 0, _out(done)
+    assert len(box.git(box.repo, "rev-list", "--parents", "-1", "HEAD").stdout.split()) == 3  # a real merge commit
+
+
+@pytest.mark.parametrize("command", [("merge", "--no-edit", "side"), ("cherry-pick", "side")], ids=["merge", "cherry-pick"])
+def test_a_line_that_a_published_commit_already_holds_goes_through(box: Box, command: tuple[str, ...]) -> None:
+    """Refusing it would hide nothing (janitor#430): the line is public already."""
+    _two_branches(box, published=True)
+    done = box.git(box.repo, *command, check=False)
+    assert done.returncode == 0, _out(done)
+    assert (box.repo / "side.txt").exists()
+
+
+def test_a_cherry_pick_and_a_no_verify_commit_with_a_secret_are_refused(box: Box) -> None:
+    """Git runs no pre-commit for either of them."""
+    _two_branches(box, published=False)
+    before = box.commits()
+    picked = box.git(box.repo, "cherry-pick", "side", check=False)
+    assert picked.returncode != 0 and "side.txt:1  [github-token]" in _out(picked), _out(picked)
+    box.git(box.repo, "cherry-pick", "--abort")
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    skipped = box.git(box.repo, "commit", "-q", "--no-verify", "-m", "c", check=False)
+    assert skipped.returncode != 0 and "cfg.txt:1  [github-token]" in _out(skipped), _out(skipped)
+    assert box.commits() == before
+
+
+def test_each_commit_is_scanned_once_and_changed_content_is_scanned_again(box: Box) -> None:
+    """The second hook skips only the exact content the pre-commit of the same commit has seen."""
+    log = _counted_bun(box)
+    box.init()
+    assert box.hook("install").returncode == 0
+    _stage(box, "a.txt", "one\n")
+    assert box.commit().returncode == 0
+    assert _scans(log) == 1
+    _stage(box, "a.txt", "two\n")
+    assert box.git(box.repo, "commit", "-q", "--no-verify", "-m", "c", check=False).returncode == 0
+    assert _scans(log) == 2
+    # A note about other content must not open the gate: same file, same HEAD, a secret staged after the note was written.
+    _stage(box, "b.txt", "fine\n")
+    hook = box.hooks_dir() / "pre-commit"
+    assert subprocess.run([str(hook)], cwd=box.repo, env=box.env(), capture_output=True, text=True, timeout=TIMEOUT_S, check=False).returncode == 0
+    _stage(box, "b.txt", "k = " + TOKEN + "\n")
+    refused = box.git(box.repo, "commit", "-q", "--no-verify", "-m", "c", check=False)
+    assert refused.returncode != 0 and "b.txt:1  [github-token]" in _out(refused)
+
+
+def test_a_deleted_allow_list_is_not_covered_by_the_note_of_the_scan_before(box: Box) -> None:
+    """The allow-list is part of what the scan depends on: content that passed with it is scanned again once it is staged away."""
+    box.init()
+    assert box.hook("install").returncode == 0
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    entry = _allow_entry(box)
+    box.git(box.repo, "reset", "-q")
+    _stage(box, ".janitor-secret-allow", entry)
+    assert box.commit("allow").returncode == 0
+    box.git(box.repo, "add", "cfg.txt")
+    hook = box.hooks_dir() / "pre-commit"
+    passed = subprocess.run([str(hook)], cwd=box.repo, env=box.env(), capture_output=True, text=True, timeout=TIMEOUT_S, check=False)
+    assert passed.returncode == 0, _out(passed)
+    box.git(box.repo, "rm", "-q", "--cached", ".janitor-secret-allow")
+    refused = box.git(box.repo, "commit", "-q", "--no-verify", "-m", "c", check=False)
+    assert refused.returncode != 0 and "cfg.txt:1  [github-token]" in _out(refused), _out(refused)
+
+
+def test_a_prepare_commit_msg_of_the_project_still_runs_with_its_arguments_and_comes_back(box: Box) -> None:
+    """It runs first, gets what git passes, its exit code counts, and uninstall puts it back byte for byte."""
+    box.init()
+    log = box.base / "args.log"
+    original = f'#!/bin/sh\necho "$# $2" >> "{log}"\nexit 0\n'.encode() + b"# odd bytes \xff and no final newline"
+    own = box.hooks_dir() / "prepare-commit-msg"
+    own.write_bytes(original)
+    own.chmod(0o750)
+    assert box.hook("install").returncode == 0
+    _stage(box, "a.txt", "one\n")
+    assert box.commit().returncode == 0
+    assert log.read_text(encoding="utf-8") == "2 message\n"
+    saved = box.hooks_dir() / "prepare-commit-msg.pre-janitor"
+    saved.write_text("#!/bin/sh\necho project-says-no >&2\nexit 7\n", encoding="utf-8")
+    _stage(box, "b.txt", "two\n")
+    refused = box.commit()
+    assert refused.returncode != 0 and "project-says-no" in _out(refused)
+    saved.write_bytes(original)
+    assert box.hook("uninstall").returncode == 0
+    assert own.read_bytes() == original and stat.S_IMODE(own.stat().st_mode) == 0o750
+    assert not saved.exists() and not (box.hooks_dir() / "pre-commit").exists()
+
+
+@needs_ubs
+def test_an_older_installation_is_incomplete_still_protects_and_is_completed_by_ensure(box: Box) -> None:
+    """It has the pre-commit only. Until ensure adds the second hook, plain commits must stay scanned."""
+    box.init()
+    assert box.hook("ensure").returncode == 0
+    second = box.hooks_dir() / "prepare-commit-msg"
+    first_text = (box.hooks_dir() / "pre-commit").read_bytes()
+    second.unlink()
+    status = box.hook("status").stdout
+    assert "gate-state=incomplete" in status and "installed=no" in status, status
+    _stage(box, "cfg.txt", "k = " + TOKEN + "\n")
+    refused = box.commit()
+    assert refused.returncode != 0 and "cfg.txt:1  [github-token]" in _out(refused)
+    done = box.hook("ensure")
+    assert done.returncode == 0 and done.stdout.startswith("installed: "), _out(done)
+    assert "gate-state=managed" in box.hook("status").stdout
+    assert second.exists() and (box.hooks_dir() / "pre-commit").read_bytes() == first_text
+    assert not (box.hooks_dir() / "pre-commit.pre-janitor").exists()
+
+
+def test_a_second_hook_that_cannot_be_chained_leaves_both_untouched(box: Box) -> None:
+    """Both hooks are judged before the first one is written."""
+    box.init()
+    real = box.base / "real-hook"
+    real.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    (box.hooks_dir() / "prepare-commit-msg").symlink_to(real)
+    refused = box.hook("install")
+    assert refused.returncode == 1 and "symlink" in refused.stderr
+    assert not (box.hooks_dir() / "pre-commit").exists()

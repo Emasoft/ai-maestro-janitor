@@ -2,7 +2,7 @@
 name: janitor-keepalive-test-isolation-fsevents
 description: "a unit test wrote to the REAL ~/.claude/janitor-global-state or the real plugin DATA dir / a test polluted production state / MY COMMITTED WORK WAS SILENTLY REVERTED / the repo's scripts/ got overwritten with the released version / files reverted to an old release with the exec bit cleared / PermissionError running scripts/daemon.py in tests / the janitor drove fseventsd to 39GB and crashed the machine / how to isolate janitor global-state + DATA in tests / how to stop a test writing outside its boundary / a module-level Path.home() constant froze the dir at import so monkeypatch(HOME) never reached it / why the L0 keepalive restage churns the filesystem / JANITOR_GLOBAL_STATE_DIR + JANITOR_DATA_DIR isolation levers (NOT CLAUDE_PLUGIN_DATA) / a test wrote the LIVE control plane and JANITOR_GLOBAL_STATE_DIR did not move it / a kill-switch flag appeared from nowhere and disarmed the fleet / how to root-cause an fseventsd or mds RAM/CPU runaway / I found a daemon.py process running from a temp directory / is this the real janitor daemon or a test leftover / an orphaned daemon from the test suite stayed alive for days / a daemon process burning almost no CPU that ignored SIGTERM / ps shows a second daemon but daemon.pid names a different one"
 ocd: 2026-07-03
-lmd: 2026-10-10
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -179,18 +179,17 @@ date before concluding anything.
 ## See also
 
 - [[janitor-daemon-bulk-lane]]
-- [[janitor-architecture]] — the L0–L3 immortality layers this component lives in.
+- [[janitor-architecture]] — the L0–L3 immortality layers this component lives in. Related: the hub's
+  TRDD-KEEPQRTN lesson, "a self-healing gate must be consulted by EVERY respawn path." Both are keepalive
+  restage/respawn bugs that looked correct per-path but broke at the whole-surface seam.
 - [[macos-keychain-incidents]] — the 2026-07-09 keychain-flood RECURRENCE: this keepalive had STAGED the
   pre-fix 0.31.0 flooder into DATA and kept relaunching it, so a published+cached fix never
   reached the running daemon until the staged closure was force-restaged + byte-verified (that
   page's root-cause #5 / lesson `[^2]`).
-- Same keepalive subsystem, related seam: the hub's TRDD-KEEPQRTN lesson (`[^3]`) —
-  "a self-healing gate must be consulted by EVERY respawn path." Both are keepalive
-  restage/respawn bugs that looked correct per-path but broke at the whole-surface
-  seam.
 - [[feedback-a-launcher-is-not-the-process]] — the general rule behind the escapee atom
   above: the suite launches the daemon through `uv run`, so the handle it holds is the
   LAUNCHER; signalling that handle orphans the real child. Kill the process GROUP.
+- [[macos-keychain]]
 
 ## Notes and lessons learned
 

@@ -3,7 +3,7 @@ trdd-id: XI10BA5D
 title: memgrep is the only tool allowed to create or edit wikimem pages
 column: verify_assumptions
 created: 2026-09-23T22:44:31+0200
-updated: 2026-11-15T13:43:28+0100
+updated: 2026-12-26T21:30:47+0100
 current-owner: janitor-main-session
 created-by: Emasoft
 task-type: feature
@@ -66,6 +66,7 @@ CHAIN CLOSE (final-review verdict, HOLDS): same-day STATE entries are chronologi
 - 2026-09-30 — IFILAUV5 RATIFICATION PREMISE PARTLY FALSE: the question the owner answered stated "every command has a documented way to recover"; the check above shows only merge and split emit a recovery message and none is documented. The owner was re-asked 2026-09-30 whether the ratification stands (options: keep and add PARTIAL messages + docs to migrate/reference-*; keep as-is with the record corrected; reopen and build true batch atomicity). No answer after 300 s; the ratification is NOT treated as re-confirmed — owner answer pending, XI10BA5D must not reach complete before it. Also noted (discharge-check on 0863e1db): the verbatim IFILAUV5 quote omits the question prefix "Card IFILAUV5 (blocks XI10BA5D): " and the option descriptions the owner saw; the chosen option read "Per-page commits become the documented contract. The three known limits are named and accepted, and card IFILAUV5 closes. Build full atomicity later only if real corruption ever shows up."
 2026-10-16 eht JFIOO9XO live pass recorded: real update-mem-topic --replace-all repair of a control-byte scratch page exited 0, then memgrep validate and lint clean (memgrep 0.2.0 5497043); JFIOO9XO moved to complete.
 2026-10-16 correction to the line above: JFIOO9XO was NOT moved to complete; trddgrep refused (the card has no acceptance checklist). It stays in testing with the live pass recorded.
+2026-12-26, main-agent@ai-maestro-janitor, note on the duplicate-id limit of 2026-09-30 (Accept batch-only): since v3.13.4 the write gate also refuses an id that a write newly makes when another page of the same scope already has it (refuse_reused_corpus_ids, commit 9eac2966d, janitor#380, TRDD-DZ5YCLSC, under the owner's order of 2026-12-22 to fix every open issue). It goes further than the accepted limit but keeps its reason: only new ids are checked, so a duplicate that already exists can still be repaired with the normal commands.
 
 ## Owner directive 2026-09-23 (verbatim), the write contract
 

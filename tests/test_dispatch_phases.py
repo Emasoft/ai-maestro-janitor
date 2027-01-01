@@ -65,7 +65,8 @@ def env_isolation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
         monkeypatch.delenv(_var, raising=False)
 
     # Force-reload so module-level path resolution picks up the env.
-    for mod in ("dispatch", "global_state", "state"):
+    # pending_agents too: it holds the `state` module it first imported, and the reload phase now reads through it.
+    for mod in ("dispatch", "global_state", "state", "pending_agents"):
         if mod in sys.modules:
             del sys.modules[mod]
 
@@ -443,6 +444,136 @@ def test_phase_plugin_reload_legacy_behavior_without_a_snapshot(
 
     out = _capture_stdout(dispatch._phase_plugin_reload)
     assert out.strip() == "[janitor-reload]", f"no snapshot must fall back to legacy emit, got {out!r}"
+
+
+# ---------- Phase 1.63: the reload waits for running agents (#461) ----------
+
+
+def _agent(tmp_path: Path, name: str, *, age_s: int, silent_s: int | None = None, tool_call: bool = False, nudges: int = 0) -> dict:
+    """One manifest entry; `silent_s` gives it a transcript last written that long ago."""
+    now = int(time.time())
+    entry = {"agentId": name, "description": "", "ts": now - age_s, "nudges": nudges}
+    if silent_s is not None:
+        block = {"type": "tool_use", "id": "t1", "name": "Bash", "input": {}} if tool_call else {"type": "text", "text": "done"}
+        path = tmp_path / f"agent-{name}.jsonl"
+        path.write_text(json.dumps({"type": "assistant", "message": {"content": [block]}}) + "\n")
+        os.utime(path, (now - silent_s, now - silent_s))
+        entry["transcript"] = str(path)
+    return entry
+
+
+def _set_agents(*entries: dict) -> None:
+    import state
+
+    state.init_state()
+    state.atomic_write(state.state_dir() / "pending-agents.json", json.dumps(list(entries)))
+
+
+def _ack() -> int:
+    import state
+
+    return state.read_int_state(state.state_dir() / "reload-acked.ts", 0)
+
+
+def test_phase_plugin_reload_waits_for_working_agents_only(env_isolation: dict, tmp_path: Path) -> None:
+    """An agent 30 minutes into one tool call holds the reload; a silent one does not, and the marker then prints once."""
+    dispatch = _import_dispatch()
+    import global_state as gs
+
+    gs.init_global_state()
+    gs.set_reload_flag("test")
+    stalled = _agent(tmp_path, "stalled", age_s=7200, silent_s=3600, nudges=1)
+    _set_agents(stalled, _agent(tmp_path, "testing", age_s=18000, silent_s=1800, tool_call=True))
+
+    assert _capture_stdout(dispatch._phase_plugin_reload) == ""
+    assert _ack() == 0, "a deferred reload must be asked for again by a later fire"
+
+    _set_agents(stalled)
+    assert _capture_stdout(dispatch._phase_plugin_reload).strip() == "[janitor-reload]"
+    assert _capture_stdout(dispatch._phase_plugin_reload) == ""
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        {"age_s": 600, "silent_s": 60, "nudges": 3},
+        {"age_s": 7200, "silent_s": 60},
+        {"age_s": 60},
+    ],
+    ids=["nudge-budget-spent", "older-than-the-unnudged-limit", "just-spawned"],
+)
+def test_phase_plugin_reload_defers_for_an_agent_the_budgets_would_drop(
+    env_isolation: dict, tmp_path: Path, spec: dict
+) -> None:
+    dispatch = _import_dispatch()
+    import global_state as gs
+
+    gs.init_global_state()
+    gs.set_reload_flag("test")
+    _set_agents(_agent(tmp_path, "a1", **spec))
+
+    assert _capture_stdout(dispatch._phase_plugin_reload) == ""
+    assert _ack() == 0
+
+
+def _tool_use(call_id: str) -> dict:
+    return {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": call_id, "name": "Bash", "input": {}}]}}
+
+
+def _tool_result(call_id: str, text: str = "ok") -> dict:
+    return {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": call_id, "content": text}]}}
+
+
+@pytest.mark.parametrize("result_chars", [2, 100_000], ids=["small-sibling-result", "sibling-result-over-64KiB"])
+def test_phase_plugin_reload_defers_while_a_parallel_tool_call_runs(
+    env_isolation: dict, tmp_path: Path, result_chars: int
+) -> None:
+    """Call A has returned, so the last record is its result, while call B still runs (#461). Once B returns the reload
+    goes through, also when a non-conversation record repeats a past `tool_use` block."""
+    dispatch = _import_dispatch()
+    import global_state as gs
+    import pending_agents
+
+    gs.init_global_state()
+    gs.set_reload_flag("test")
+    path = tmp_path / "agent-a1.jsonl"
+    now = int(time.time())
+
+    def write(*records: dict) -> None:
+        path.write_text("".join(json.dumps(r) + "\n" for r in records))
+        os.utime(path, (now - 1800, now - 1800))
+
+    write(_tool_use("A"), _tool_use("B"), _tool_result("A", "x" * result_chars))
+    _set_agents({"agentId": "a1", "description": "", "ts": now - 7200, "nudges": 3, "transcript": str(path)})
+
+    assert _capture_stdout(dispatch._phase_plugin_reload) == ""
+    assert _ack() == 0
+    assert [e["agentId"] for e in pending_agents.pending()] == ["a1"], "a spent budget must not sweep it"
+
+    repeat = {**_tool_use("A"), "type": "api-request-blob"}
+    write(_tool_use("A"), _tool_use("B"), _tool_result("A"), _tool_result("B"), repeat)
+    assert _capture_stdout(dispatch._phase_plugin_reload).strip() == "[janitor-reload]"
+
+
+def test_phase_plugin_reload_says_once_a_day_that_an_update_waits(env_isolation: dict, tmp_path: Path) -> None:
+    dispatch = _import_dispatch()
+    import global_state as gs
+    import state
+
+    gs.init_global_state()
+    gs.set_reload_flag("test")
+    _set_agents(_agent(tmp_path, "a1", age_s=7200, silent_s=60))
+    since = state.state_dir() / "reload-deferred-since.ts"
+
+    assert _capture_stdout(dispatch._phase_plugin_reload) == "", "no notice in the first hour"
+    state.atomic_write(since, str(int(time.time()) - 3601))
+    notice = _capture_stdout(dispatch._phase_plugin_reload)
+    assert notice.startswith("[reload-deferred]") and notice.count("\n") == 1, notice
+    assert _capture_stdout(dispatch._phase_plugin_reload) == "", "one notice a day"
+
+    _set_agents()
+    assert _capture_stdout(dispatch._phase_plugin_reload).strip() == "[janitor-reload]"
+    assert not since.exists(), "the next wait must start its own hour"
 
 
 # ---------- Phase 1.62: standalone-skills reload (TRDD-LQU7OXXV) ------------
@@ -1088,6 +1219,23 @@ def test_keep_going_live_agents_do_not_mute_a_board_with_work(env_isolation: dic
     monkeypatch.setattr(dispatch, "_board_workable_ids", lambda: frozenset({"ABCD1234:dev"}))
     assert _capture_stdout(dispatch._phase_keep_going_nudge).splitlines()[0] == "[janitor-resume]"
     # The board did not move: the same nudge is not repeated at the next fire.
+    assert "[janitor-resume]" not in _capture_stdout(dispatch._phase_keep_going_nudge)
+
+
+def test_keep_going_stays_quiet_for_a_spent_agent_still_in_a_tool_call(
+    env_isolation: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#461 keeps such an agent for the reload gate only: the pulse must not call it stale and skip the empty board."""
+    dispatch = _import_dispatch()
+    import pending_agents
+    import state
+
+    state.init_state()
+    _make_user_idle(state, ago_s=3600)
+    monkeypatch.setattr(dispatch, "_board_workable_ids", lambda: frozenset())
+    _set_agents(_agent(tmp_path, "a1", age_s=7200, silent_s=4200, tool_call=True, nudges=3))
+    assert [e["agentId"] for e in pending_agents.pending()] == ["a1"], "the manifest still holds it"
+
     assert "[janitor-resume]" not in _capture_stdout(dispatch._phase_keep_going_nudge)
 
 
@@ -3661,6 +3809,17 @@ def test_every_self_deduping_detector_is_on_the_roster_and_uses_emit_once() -> N
         assert name in dispatch._SELF_DEDUPING_DETECTORS, (name, reason)
         src = (_PROJECT_ROOT / "scripts" / "detectors" / f"{name}.py").read_text(encoding="utf-8")
         assert "emit_forget" not in src, (name, reason)
+
+
+def test_the_roster_drops_the_claudemd_queue_and_holds_the_two_new_detectors() -> None:
+    """janitor#374: the CLAUDE.md queue never drained and is retired. janitor#460 and #463: a detector that is not on
+    the roster never runs. Every roster name must have its file."""
+    dispatch = _import_dispatch()
+    rows = {name: interval for name, interval, _ in dispatch._DETECTORS}
+    assert "claudemd-migration-queue" not in rows
+    assert "claudemd-migration-queue" not in dispatch._ADVISORY_DETECTORS
+    assert (rows.get("second-autocommit"), rows.get("bloodwork-disk")) == (3600, 3600)
+    assert [n for n in rows if not (_PROJECT_ROOT / "scripts" / "detectors" / f"{n}.py").is_file()] == []
 
 
 def test_keep_going_nudge_payload_carries_the_board(env_isolation: dict) -> None:

@@ -21,7 +21,7 @@ over-limit request, forever.
 
 We cannot observe "this agent died" — the hook payload does not carry it (see
 below). So we bound the blast radius instead: each entry is listed at most
-``MAX_NUDGES`` times and is then dropped. Three unheeded nudges mean the agent
+``MAX_NUDGES`` times and is then dropped — once it also shows no activity (#461: the plugin reload gate must still see a working agent). Three unheeded nudges mean the agent
 either resumed (and its Stop never cleared it) or cannot be resumed; in both
 cases nudging again is waste. Under-listing is still the worse failure, so the
 budget is spent before the entry is retired, never withheld.
@@ -112,6 +112,14 @@ MAX_AGE_S = 7 * 24 * 3600
 # (their payload carries the PARENT session's path), so real agents have "" too.
 UNNUDGED_MAX_AGE_S = 60 * 60
 
+# #461: neither eviction above applies to an agent `agent_may_be_running` still sees working, so the "swept while
+# still alive" cost accepted above now holds only for an agent that shows no activity. Such a kept entry is visible to
+# `pending()`, not to `load_pending()`: every other caller of that one behaves as if it had been swept.
+ACTIVE_WINDOW_S = 15 * 60  # a transcript written this recently belongs to a working agent
+# How long an unanswered tool call is still believed to be running. NOT KEEP_GOING_TOOL_WAIT_S (25 min): that one
+# decides when to nudge, where a wrong "dead" costs one message; here it costs the work (a 30-minute test run).
+TOOL_CALL_CEILING_S = 2 * 3600
+
 # Hard cap — a runaway spawner cannot grow the file unbounded. Newest win.
 MAX_ENTRIES = 50
 
@@ -197,6 +205,12 @@ def _locked() -> Iterator[None]:
             fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+def _budget_spent(nudges: int, ts: int, now: int) -> bool:
+    """True iff an entry has used up its place in the manifest: nudged MAX_NUDGES times (#75), or never nudged and
+    older than UNNUDGED_MAX_AGE_S (janitor#253)."""
+    return nudges >= MAX_NUDGES or (nudges == 0 and now - ts > UNNUDGED_MAX_AGE_S)
+
+
 def _normalize(entry: object, now: int) -> dict | None:
     """One raw manifest record → a clean entry, or None if it must be swept.
 
@@ -204,7 +218,7 @@ def _normalize(entry: object, now: int) -> dict | None:
     cleanup for a Stop that never fired), never-nudged and older than
     UNNUDGED_MAX_AGE_S (janitor#253 — a ghost that no directive path ever
     surfaced, so nudge-based eviction below could never reach it), or its
-    nudge budget is spent (#75).
+    nudge budget is spent (#75). Neither of the last two applies while the agent is still working (#461).
     An absent/corrupt `nudges` restarts the budget — pre-#75 manifests have no
     such key, and a fresh budget over-nudges by at most MAX_NUDGES, which is the
     safe direction (under-listing loses a real agent).
@@ -222,9 +236,10 @@ def _normalize(entry: object, now: int) -> dict | None:
     nudges = entry.get("nudges", 0)
     if not isinstance(nudges, int) or nudges < 0:
         nudges = 0
-    if nudges == 0 and now - ts > UNNUDGED_MAX_AGE_S:
-        return None
-    if nudges >= MAX_NUDGES:
+    spent = _budget_spent(nudges, ts, now)
+    # #461: neither budget may evict an agent that is still working. The reload gate counts this manifest, so an
+    # evicted agent is one a plugin reload can stop. A `stopped` entry and MAX_AGE_S (above) are unaffected.
+    if spent and (entry.get("stopped") or not agent_may_be_running(entry, now)):
         return None
     return {
         "agentId": agent_id,
@@ -319,7 +334,9 @@ def add(
 
 
 def spend_nudges(now: int | None = None, min_interval: int = 0) -> int:
-    """Charge one nudge to every non-`stopped` entry. Returns how many were charged.
+    """Charge one nudge to every entry `load_pending` would count. Returns how many were charged.
+
+    A `stopped` entry and one with a spent budget (#461) are skipped: neither is advertised.
 
     `min_interval` (seconds) is the THROTTLE for high-cadence callers: an entry charged more
     recently than that is skipped, so the nudge budget measures the reader's CHANCES TO ACT
@@ -354,7 +371,7 @@ def spend_nudges(now: int | None = None, min_interval: int = 0) -> int:
             entries = _load_unlocked(t)
             charged = 0
             for e in entries:
-                if e["stopped"]:
+                if e["stopped"] or _budget_spent(e["nudges"], e["ts"], t):  # #461: kept but not advertised, so not charged
                     continue
                 last = e.get("lastNudge", 0)
                 if not isinstance(last, int) or last < 0:
@@ -498,12 +515,52 @@ def _last_transcript_entry_has_tool_use(path: str) -> bool:
         return False
 
 
+# Wider than the last-record probe: a sibling call's result (a large file read) is written AFTER the call still open.
+_OPEN_CALL_TAIL_BYTES = 1024 * 1024
+
+
+def _transcript_has_open_tool_call(path: str) -> bool:
+    """True iff a `tool_use` in the last 1 MiB of the transcript has no `tool_result` yet (#461). Looking at the last
+    record only is not enough: parallel calls are one record each, so once one returns the last record is its result
+    while a sibling still runs. Only `assistant` and `user` records count: other record types repeat past `tool_use`
+    blocks without their results, which would make a finished agent read as running. A call pushed out of the window
+    by more than 1 MiB of later results is missed. False on any read or format fault."""
+    try:
+        open_ids: set[object] = set()
+        for rec in jsonl_walk.read_jsonl_tail(Path(path), _OPEN_CALL_TAIL_BYTES, malformed_lines=[]):
+            message = rec.get("message")
+            if rec.get("type") not in ("assistant", "user") or not isinstance(message, dict):
+                continue
+            content = message.get("content")
+            if not isinstance(content, list):
+                continue
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "tool_use":
+                    open_ids.add(block.get("id"))
+                elif block.get("type") == "tool_result":
+                    open_ids.discard(block.get("tool_use_id"))
+        return bool(open_ids)
+    except Exception:  # noqa: BLE001 - a transcript-format change must never crash a heartbeat
+        return False
+
+
 def load_pending(now: int | None = None, *, state_dir: Path | None = None) -> list[dict]:
     """Non-`stopped` live entries — the set every liveness/staleness check reasons about.
     Lifted out of dispatch.py (H-a, TRDD-2MLFZ7DL sub-step 1): the same
     `[e for e in pending(...) if not e.get("stopped")]` filter used to be duplicated at
-    each call site; this is the one place it lives now."""
-    return [e for e in pending(now, state_dir=state_dir) if not e.get("stopped")]
+    each call site; this is the one place it lives now.
+
+    An entry whose budget is spent is left out (#461). `pending()` still holds it while the agent may be running, for
+    the plugin reload gate only: counted here, one 25 minutes into a tool call reads as stale and the keep-going pulse
+    asks for its resume with no board gate."""
+    t = int(now if now is not None else time.time())
+    return [
+        e
+        for e in pending(t, state_dir=state_dir)
+        if not e.get("stopped") and not _budget_spent(e["nudges"], e["ts"], t)
+    ]
 
 
 def agent_is_finished(entry: dict) -> bool:
@@ -542,6 +599,19 @@ def agent_is_live(entry: dict, now: int, stale_s: int) -> bool:
     return False
 
 
+def agent_may_be_running(entry: dict, now: int) -> bool:
+    """True iff dropping or interrupting this agent could destroy work (#461): its transcript moved within
+    ACTIVE_WINDOW_S, or it moved within TOOL_CALL_CEILING_S and holds an unanswered tool call."""
+    path = resolve_transcript(entry)
+    if not path:
+        return False
+    try:
+        age = now - int(Path(path).stat().st_mtime)
+    except OSError:
+        return False
+    return age < ACTIVE_WINDOW_S or (age < TOOL_CALL_CEILING_S and _transcript_has_open_tool_call(path))
+
+
 def stale_agents(entries: list[dict], now: int, stale_s: int) -> list[dict]:
     """The subset of `entries` that is neither finished nor visibly live — the "resume this"
     set every caller (the keep-going gate, the resume-directive listing) actually wants."""
@@ -574,7 +644,10 @@ def directive_lines(now: int | None = None, *, entries: list[dict] | None = None
             all_entries = _load_unlocked(t)
             # TRDD-PGN5XSHA: a `stopped` entry was a deliberate decision, not something to
             # nudge a resume of — excluded from BOTH the listing and the nudge spend below.
-            candidates = [e for e in all_entries if not e["stopped"]]
+            # `nudges < MAX_NUDGES` here too (#461): a working agent now stays in the manifest after its
+            # budget is spent, and must still be listed at most MAX_NUDGES times (#75: a died agent
+            # that is resumed writes its transcript again and would otherwise be listed for ever).
+            candidates = [e for e in all_entries if not e["stopped"] and e["nudges"] < MAX_NUDGES]
             if entries is not None:
                 allowed = {e["agentId"] for e in entries}
                 candidates = [e for e in candidates if e["agentId"] in allowed]

@@ -59,3 +59,34 @@ def test_all_targets_failed_exits_nonzero_and_moves_nothing(tmp_path: Path) -> N
     assert proc.returncode == 1
     trash = tmp_path / ".trashcan"
     assert not trash.exists() or not any(p.is_dir() for p in trash.iterdir())
+
+
+def test_protected_folders_are_refused_at_any_depth(tmp_path: Path) -> None:
+    """janitor#462: a nested .git/.claude/.claude-plugin stays in place; the folder around it, and look-alike names, still move."""
+    inner = tmp_path / "inner"
+    (inner / ".git").mkdir(parents=True)
+    (inner / ".git" / "HEAD").write_text("ref")
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    (worktree / ".git").write_text("gitdir: elsewhere")
+    (tmp_path / "sub" / ".claude").mkdir(parents=True)
+    (tmp_path / "sub" / ".claude-plugin").mkdir()
+    (tmp_path / "upper" / ".GIT").mkdir(parents=True)
+    for target in (
+        inner / ".git",
+        inner / ".git" / "HEAD",
+        worktree / ".git",
+        tmp_path / "sub" / ".claude",
+        tmp_path / "sub" / ".claude-plugin",
+        tmp_path / "upper" / ".GIT",
+    ):
+        proc = _run(tmp_path, str(target))
+        assert proc.returncode == 1, f"{target} must be refused\n{proc.stdout}{proc.stderr}"
+        assert "refuse:" in proc.stderr
+        assert target.exists(), f"{target} must stay in place"
+
+    lookalike = tmp_path / "inner" / ".gitignore"
+    lookalike.write_text("x")
+    proc = _run(tmp_path, str(lookalike), str(inner))
+    assert proc.returncode == 0, proc.stderr
+    assert not inner.exists()

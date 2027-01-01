@@ -1,9 +1,9 @@
 ---
 spec: wikimem-memgrep
-spec-version: 4.0.0
+spec-version: 5.0.0
 status: normative
 created: 2026-07-23T15:03:35+0200
-updated: 2026-11-15T20:38:58+0100
+updated: 2026-12-27T14:48:47+0100
 maintainer: ai-maestro-janitor
 project-id: ai-maestro-janitor
 requested-by: Emasoft (owner request, 2026-07-23)
@@ -1651,8 +1651,8 @@ it changed.
 the ten flags below and behaves exactly as stated.
 
 - **Label.** A finding whose code is registered prints ` (FAMILY-NNN)` — or ` (FAMILY-NNN · safe-fix)`
-  when the registered fixer would clear every finding of that rule on that page (never for a finding the per-page lint does not itself produce) — AFTER the message and BEFORE the
-  trailing `⟦anchor:…⟧`. `safe-fix` `MUST NOT` be printed for a fix the engine will not make. A
+  when the registered fixer would clear every finding of that rule on that page (never for a finding the per-page lint does not itself produce, such as `unused-noqa`) — AFTER the message and BEFORE the
+  trailing `⟦anchor:…⟧`. `safe-fix` `MUST NOT` be printed when the fixer leaves a finding of that rule on the page. The label says what the fixer can do, not that the change will be written: under `--apply-fixes` the write gate `MAY` still refuse the page, which then stays unchanged and is recorded in the unfixed ledger. A
   finding outside the registry prints no label. The `SEV path:line [name] — msg` prefix is unchanged.
 - **Selection.** A selector is `ALL`, a full code (`WMPAGE-010`), a family (`WMPAGE`), any code
   prefix (`WM`) or a kebab name (`page-no-notes-section`). `--select a,b` replaces the config

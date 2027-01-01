@@ -23,7 +23,6 @@ from exe_path import exe
 
 MARKER = "# janitor-shield-hook: installed by /janitor-secrets-shield-scan --install-hook, remove with --uninstall-hook"
 HOOK = "pre-commit"
-CHAINED = "pre-commit.pre-janitor"
 STUB_NAME = "shield-hook-stub.py"
 ENGINE_NAME = "staged_secret_scan.py"  # scripts/lib: the janitor commit-time secret engine (TRDD-FNPDFZWU)
 ENGINE_REL = "scripts/lib/" + ENGINE_NAME  # the engine the repo-owned launcher runs, at the repository top
@@ -31,7 +30,15 @@ REPO_OWNER_DECLARATION = "janitor-gate: provided-by-repo"  # git-hooks/pre-commi
 LAUNCHER = "prepare-commit-msg"  # the repo-owned fail-closed secret-scan launcher (contract: git-hooks/prepare-commit-msg)
 GATE_MANAGED = "managed"
 GATE_REPO_OWNED = "repo-owned"
+GATE_INCOMPLETE = "incomplete"  # the pre-commit is managed, the second hook is not there (an installation from before janitor#470)
 GATE_UNVERIFIED = "unverified"
+# WHY a second hook (janitor#470, TRDD-DZCFY7X3): git runs no pre-commit for a merge without conflicts, a cherry-pick, a rebase pick or a
+# commit --no-verify; it runs prepare-commit-msg for all of them. WHY not pre-merge-commit: MERGE_HEAD does not exist yet there, so the
+# scan could not tell which lines a published parent already holds and would refuse normal merges.
+SECOND_HOOK = LAUNCHER
+# Set by the second hook alone. WHY an environment variable and not an argument: the stub in the DATA dir and an older cached plugin
+# version refuse an argument they do not know, which would refuse every commit; they ignore this and run the full scan.
+STAGE_ENV = "JANITOR_SHIELD_STAGE"
 PATH_PREFIX_ENV = "JANITOR_SHIELD_PATH_PREFIX"
 # "~" is $HOME: the hook text keeps it as $HOME (resolved when the hook runs), scan-staged expands it.
 PATH_PREFIX = ("/opt/homebrew/bin", "/usr/local/bin", "~/.bun/bin", "~/.local/bin")
@@ -49,11 +56,20 @@ _LAUNCHER_STATEMENTS = (
 )
 
 
-def hook_text(stub: Path, plugin_root: Path | None) -> str:
-    """The sh text of the installed pre-commit. The stub path is baked in (absolute, quoted)."""
+def chained_name(hook: str) -> str:
+    """The name an existing hook of the project is saved under."""
+    return hook + ".pre-janitor"
+
+
+def hook_text(stub: Path, plugin_root: Path | None, hook: str = HOOK) -> str:
+    """The sh text of an installed hook. The stub path is baked in (absolute, quoted).
+
+    The pre-commit text must not change by a byte: every installed hook is recognized by its whole text.
+    """
     pin = f" --plugin-root {shlex.quote(str(plugin_root))}" if plugin_root else ""
     stub_q = shlex.quote(str(stub))
-    chained = "$hook_dir/" + CHAINED
+    chained = "$hook_dir/" + chained_name(hook)
+    stage = "" if hook == HOOK else f"{STAGE_ENV}={hook}; export {STAGE_ENV}\n"
     default_prefix = ":".join("$HOME" + p[1:] if p.startswith("~") else p for p in PATH_PREFIX)
     # WHY the PATH export comes first: git runs the hook with the PATH of whoever committed, and a minimal one
     # (an agent harness, a GUI client, cron) has neither python3, bun nor ubs. Every later line, the chained original
@@ -82,7 +98,7 @@ def hook_text(stub: Path, plugin_root: Path | None) -> str:
         "  echo \"  then proceed: run the same git commit again.\" >&2\n"
         "  exit 1\n"
         "fi\n"
-        f"exec {stub_q}{pin}\n"
+        f"{stage}exec {stub_q}{pin}\n"
     )
 
 
@@ -99,13 +115,13 @@ def executable(path: Path) -> bool:
     return path.is_file() and not path.is_symlink() and os.access(path, os.X_OK)
 
 
-def is_managed_text(text: str, stub: Path, plugin_root: Path | None) -> bool:
+def is_managed_text(text: str, stub: Path, plugin_root: Path | None, hook: str = HOOK) -> bool:
     """True when the hook text is EXACTLY the generated hook, unpinned or pinned to a plugin folder.
 
     WHY the whole text and not the marker: a wrapper someone edited still carries the marker, and overwriting it
     would silently drop their change. The generated text is the only shape this tool may repair or replace.
     """
-    if text == hook_text(stub, None) or (plugin_root is not None and text == hook_text(stub, plugin_root)):
+    if text == hook_text(stub, None, hook) or (plugin_root is not None and text == hook_text(stub, plugin_root, hook)):
         return True
     # A pinned hook read without knowing its pin (status, the prompt hook): the pin is recovered from the last line and
     # the WHOLE text must still equal the generated one for that pin, so any other edit stays unverified.
@@ -114,7 +130,7 @@ def is_managed_text(text: str, stub: Path, plugin_root: Path | None) -> bool:
     last = lines[-1] if lines else ""
     if last.startswith(head):
         try:
-            return text == hook_text(stub, Path(shlex.split(last[len(head):])[0]))
+            return text == hook_text(stub, Path(shlex.split(last[len(head):])[0]), hook)
         except (ValueError, IndexError):
             return False
     return False
@@ -139,7 +155,9 @@ def declares_repo_owner(text: str) -> bool:
 
 
 def gate_state(target: Path, repo: Path, stubs: Path | Iterable[Path], plugin_root: Path | None) -> str:
-    """managed, repo-owned or unverified, from the hook wiring alone; read-only, never runs a hook program.
+    """managed, incomplete, repo-owned or unverified, from the hook wiring alone; read-only, never runs a hook program.
+
+    incomplete: the pre-commit is the generated one and the second hook is not (janitor#470). It protects plain commits only.
 
     `target` is the EFFECTIVE hooks folder, `repo` the repository top (the launcher engine is looked up there),
     `stubs` the expected stub path (or several candidate spellings of the same DATA dir).
@@ -153,7 +171,10 @@ def gate_state(target: Path, repo: Path, stubs: Path | Iterable[Path], plugin_ro
     if text is not None and executable(hook):
         for stub in candidates:
             if executable(stub) and is_managed_text(text, stub, plugin_root):
-                return GATE_MANAGED
+                second = target / SECOND_HOOK
+                second_text = read_text(second)
+                both = second_text is not None and executable(second) and is_managed_text(second_text, stub, plugin_root, SECOND_HOOK)
+                return GATE_MANAGED if both else GATE_INCOMPLETE
     launcher = target / LAUNCHER
     launcher_text = read_text(launcher)
     if (

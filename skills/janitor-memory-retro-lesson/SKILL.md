@@ -101,8 +101,9 @@ already in lesson form; only body ATOM markers count.
       the verb's own stamp is the only path.) If the atom still matches the signature
       after 2b, the installed memgrep is stale or the guard missed a shape — ABSTAIN and
       report the gap; never hand-edit the marker.
-3. **Validate.** `memgrep validate <page> && memgrep lint <page>` — a conversion that
-   breaks parsing is a defect, not a completion.
+3. **Lint, read-only.** `memgrep lint <page> --no-fix`, then `memgrep lint <LOCAL root>
+   <PROJECT root> <USER root> --no-fix --select link-downward-cross-scope` — a conversion that
+   breaks parsing or publishes a downward link is a defect, not a completion.
 4. **Report.** Write the detailed report (converted atoms, lesson ids, WHY sources,
    FLAGGED atoms with what a human must supply) to
    `$MAIN_ROOT/reports_dev/memory-subconscious-agent/<YYYYMMDD_HHMMSS±HHMM>-retro-lesson-<slug>.md`,
@@ -127,7 +128,7 @@ already in lesson form; only body ATOM markers count.
   form, the verbatim `SUPERSEDED BODY:`, and symptom keywords.
 - The atom's marker now carries BOTH `status:superseded` AND `superseded-by:<lesson-id>`
   — i.e. it no longer matches the precheck's candidate signature.
-- `memgrep validate` + `lint` are clean on the page.
+- `memgrep lint <page> --no-fix` is clean, and the step-3 three-root check names no link of this page.
 - No WHY in the corpus that the provenance chain cannot corroborate.
 
 ## Disable / cadence

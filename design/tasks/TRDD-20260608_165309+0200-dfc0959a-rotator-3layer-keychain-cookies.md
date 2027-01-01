@@ -189,11 +189,11 @@ user-scope shell scripts INTO the repo + an installer so these fixes ship to eve
   136 oauth+cascade tests green, ruff clean.
 
 **LIVE DIAGNOSIS (2026-06-08, why the USER had to manually rotate):** the daemon rotator.log
-showed `auto: live <account-emanuele> exhausted (5h=28% 7d=100%) but no alternate is
+showed `auto: live <account-A> exhausted (5h=28% 7d=100%) but no alternate is
 healthy + below safe threshold — all paid accounts maxed`. ROTATE worked correctly — it had
 NOWHERE to switch to because BOTH paid accounts were at/near their weekly wall simultaneously.
 No software fix for "all accounts maxed"; only a window reset, a fresh login, or a 3rd account
-helps. After the USER's `/login`, fmuaddib is live + healthy (7d=58%). The Phase-0/1 fixes are
+helps. After the USER's `/login`, account B is live + healthy (7d=58%). The Phase-0/1 fixes are
 NOT live on the daemon yet (it runs cached 0.6.1) — needs republish + restart to take effect.
 
 **PHASE 2 MECHANICS — DONE (2026-06-08), verified with REAL keychain + real sqlite.** The

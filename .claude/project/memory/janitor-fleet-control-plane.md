@@ -2,7 +2,7 @@
 name: janitor-fleet-control-plane
 description: "a chore ran twice / two daemons / the ai-maestro server ignored maintenance mode and kept running chores / a flag I set had no effect on the other daemon / where do the kill-switch and maintenance flags actually live / why is there a ~/.claude/janitor-control folder when the rule says use the DATA dir / a lock stopped excluding anything after I moved it / a chore skips forever but the logs only say contended / what is the audience scope rule for the control plane / why does JANITOR_CONTROL_DIR only apply to tests / flock conflicts across independent open file descriptions even in one process / dual flock new-then-old order deadlock free / external consumer hardcoded one rung of the resolution ladder and silently missed the flag / does moving a lock differ from moving a flag / integration test caught coincident JANITOR_CONTROL_DIR and JANITOR_GLOBAL_STATE_DIR paths"
 ocd: 2026-07-22
-lmd: 2026-09-02
+lmd: 2026-12-27
 metadata:
   node_type: memory
   type: project
@@ -95,6 +95,7 @@ both halves on partial failure.
   (`hard_restart_enabled`, `fleet_stop_enabled`, `issues-watch`) that live in this
   control plane and ARM extra capability rather than disable existing work.
 - [[janitor-daemon-process-identity]] — which interpreter the daemon runs under (the TCC-grantable identity), the restart gate that evicted our own version-less daemons, and the breaker that quarantined a healthy version for it.
+- [[janitor-architecture-state-and-conventions]]
 
 ## Notes and lessons learned
 

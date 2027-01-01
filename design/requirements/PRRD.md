@@ -1,6 +1,6 @@
 ---
-prrd-version: 4.1
-updated: "2026-12-06T14:25:51+0100"
+prrd-version: 4.2
+updated: "2026-12-27T10:50:29+0100"
 project: ai-maestro-janitor
 project-id: ai-maestro-janitor
 canonical-source: design/requirements/PRRD.md
@@ -72,4 +72,5 @@ spec: `~/.claude/rules/prrd-design-rules.md`.
 - **S4.1** — Persistent state lives in `${CLAUDE_PLUGIN_DATA}`, never in a new `~/.claude/<custom>/` folder: only the data dir is guaranteed to survive plugin/version updates, be picked up by backups, and be cleanly purged on uninstall.
 - **S5.1** — The publish pipeline invokes ONLY the CPV plugin for validation (no local validator-script copies); a CPV finding is cleared by devitalizing or removing the offending code, NEVER by exempting/suppressing a rule or relaxing `--strict` (the exempt-list mechanism was dropped fleet-wide as trivially exploitable).
 - **S6.1** — Every detector is fail-soft: a detector that raises, or whose optional dependency is missing, degrades to zero findings and logs once — it MUST NOT crash the heartbeat or block the other detectors.
+- **S43.1** — `PROJECT_MAP.md` is generated on each clone where the map is switched on, and is never committed. The generator excludes it in the file that `git rev-parse --git-path info/exclude` names, and the tracked `.gitignore` lists it too for tools that read only that file, so adding or renaming a file never dirties the tracked tree (#328), and the map never ships to installers. A fresh clone or worktree has no map until the switch runs there. {created:2026-12-27T10:50:29+0100, updated:2026-12-27T10:50:29+0100}
 

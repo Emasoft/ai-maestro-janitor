@@ -148,8 +148,7 @@ _KEY_PREFIXES = ("blindspot@", "blindspot-content@")
 
 _MIN_WORD_LEN = 5  # below this, words are too generic to be specific evidence
 _MIN_SHARED_CONTENT_WORDS = 2  # a single coincidental rare word is not enough
-_RARITY_ABS_FLOOR = 2  # always allow a word seen on up to this many cards
-_RARITY_FRACTION = 0.03  # ...or this fraction of the open board, whichever is larger
+_RARITY_MAX_CARDS = 3  # a "rare" word is on at most this many open cards, at any board size
 
 _WORD_RE = re.compile(r"[a-z][a-z0-9']*")
 
@@ -208,12 +207,11 @@ def _similarity_text(card: _Card) -> str:
 def _rarity_threshold(total_cards: int) -> int:
     """A word counts as "rare" iff it appears on at most this many open cards.
 
-    `_RARITY_ABS_FLOOR` keeps small boards usable (df-based rarity alone has
-    no power below a few dozen cards); `_RARITY_FRACTION` is what makes the
-    gate SCALE — on a 274-card board a word appearing on 3% of cards (≈8)
-    is still common house vocabulary, not a specific shared term.
+    janitor#456: fixed, deliberately NOT a fraction of the board. 3% of a 577-card
+    board let a word on 17 cards count as rare and reported 13,297 pairs. It is 3
+    and not 2 so that a cluster of three duplicate cards is still found.
     """
-    return max(_RARITY_ABS_FLOOR, int(total_cards * _RARITY_FRACTION))
+    return _RARITY_MAX_CARDS
 
 
 def _find_content_similarity_pairs(

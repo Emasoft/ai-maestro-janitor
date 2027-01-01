@@ -1015,6 +1015,7 @@ mod tests {
     fn gate_verdict_tracks_the_proposed_bytes_not_the_disk_state() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_gate_dest-purity-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let page = dir.join("p.md");
@@ -1236,6 +1237,7 @@ mod tests {
     fn unreadable_page_refuses_retryable_and_missing_page_inventories_empty() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_cure1_inventory-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -1299,6 +1301,7 @@ mod tests {
     fn surviving_id_with_changed_body_refuses_under_default_and_passes_with_allow_body_rewrite() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_cure3_reuse-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let page = dir.join("p.md");
@@ -1349,6 +1352,7 @@ mod tests {
     fn id_on_two_pages_of_one_batch_refuses_naming_both_pages() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_gd24il7o_dup-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("dup-a.md");
@@ -1400,6 +1404,7 @@ mod tests {
     fn id_moved_between_pages_of_one_batch_passes() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_gd24il7o_move-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("mv-a.md");
@@ -1424,6 +1429,7 @@ mod tests {
     fn spread_from_one_page_to_two_refuses() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_gd24il7o_spread-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("spread-a.md");
@@ -1458,6 +1464,7 @@ mod tests {
     fn spread_from_two_pages_to_three_refuses() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_gd24il7o_spread23-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("spread23-a.md");
@@ -1498,6 +1505,7 @@ mod tests {
     fn inherited_two_page_dup_kept_at_two_passes() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_gd24il7o_keep22-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let a = dir.join("keep22-a.md");
@@ -1523,6 +1531,7 @@ mod tests {
     fn introduced_one_sided_link_refuses_naming_both_pages_and_the_verb() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_step6_one-sided-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let page = dir.join("editor.md");
@@ -1639,6 +1648,7 @@ mod tests {
     fn reciprocal_preexisting_and_cross_scope_links_pass_the_link_arm() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_step6_legal-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -1751,6 +1761,7 @@ mod tests {
     fn gated_write_prints_the_new_sha256_matching_the_landed_bytes() {
         let dir = std::env::temp_dir()
             .join(format!("memgrep_step6_sha-{}", std::process::id()));
+        crate::test_tmp::remove_after_test(&dir);
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let page = dir.join("hashed.md");

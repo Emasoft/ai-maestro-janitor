@@ -24,6 +24,7 @@ Stdlib only, Python 3.9 compatible: it runs under whatever `python3` the git hoo
 from __future__ import annotations
 
 import importlib.util
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -127,7 +128,16 @@ def main(argv: list[str]) -> int:
     if not script.is_file():
         return _refuse(f"the plugin folder has no scripts/shield_hook.py ({root})", UPDATE_JANITOR)
     # subprocess, not execv: bandit B606 flags execv, and the exit code is passed on unchanged.
-    return subprocess.run([sys.executable, str(script), "scan-staged", "--plugin-root", str(root)], check=False).returncode
+    proc = subprocess.Popen([sys.executable, str(script), "scan-staged", "--plugin-root", str(root)])
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        # WHY wait and not kill (janitor#438): the script runs UBS in a session of its own, so only the script can stop it.
+        # subprocess.run SIGKILLed the script 0.25 s after Ctrl-C and left UBS running. The signal is passed on for a sender
+        # that hit only this process, and an interrupted hook never passes.
+        proc.send_signal(signal.SIGINT)
+        proc.wait()
+        return 130
 
 
 if __name__ == "__main__":

@@ -1,10 +1,10 @@
 ---
 trdd-id: WOI8GO1S
 title: A janitor detector that walks the project tree was not ruled out for a project with a very large ignored folder
-column: blocked
+column: todo
 status: tasked
 created: 2026-10-05T22:11:20+0200
-updated: 2026-10-18T04:37:10+0200
+updated: 2026-12-26T19:32:52+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: spike
@@ -17,10 +17,10 @@ approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-10-05T22:11:20+0200
 eht: [XRT9LOQL]
 implementation-commits: [0d42c65f]
-blocked-by: [XDH7KPK2]
+blocked-by: []
 blocker-probe: trddgrep --porcelain show XDH7KPK2 | cut -f3
 blocker-holds-if: not-match:^(complete|completed|cancelled|superseded|published|live|failed|live_auditing)$
-pre-block-column: testing
+pre-block-column: 
 ---
 
 # A janitor detector that walks the project tree was not ruled out for a project with a very large ignored folder
@@ -34,6 +34,7 @@ In a project holding a folder of more than 100 GB, heartbeat fires were cleared 
 - 2026-10-05T22:11:20+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-18T04:35:51+0200 — column → blocked by main-agent@ai-maestro-janitor. its only remaining check reads another project's dispatch.log, which waits on the owner's answer in TRDD-XDH7KPK2 (human_review); it also needs a release (0d42c65f is not in v3.8.11)
 2026-10-18 note on the block: the probe uses the board's usual terminal set, so XDH7KPK2 ending cancelled, failed or superseded reads as cleared. If the owner's answer there is NO (no cross-project reads), this card does not unblock to testing: re-plan its DETECT so it runs in the big project's own session instead.
+- 2026-12-26T19:32:52+0100 — column → todo by main-agent@ai-maestro-janitor. its question can be answered with a made-up project Cleared blocked-by (--clear-blocker override).
 
 ## Findings
 
@@ -42,3 +43,7 @@ In a project holding a folder of more than 100 GB, heartbeat fires were cleared 
 2026-10-10 19:43. BUILT, one lean-worker (0.17 million tokens), diff read whole by the main session. scripts/lib/git_utils.py own_files lists the project's own files with ONE git ls-files -z --cached --others --exclude-standard (30 s timeout, memoized for the process), returning None silently when git is missing or the folder is not a repository, and None after a log line on a timeout or any other failure; typosquat-watcher (_lockfile_paths), repo-trust-score (_tree_paths, _has_test_files) and supply-chain-fingerprints (_find_named) select from that list by file name and keep the old rglob walk when it is None. PINNING TEST: tests/test_typosquat_watcher.py::test_ignored_folder_is_never_walked_when_git_lists_the_files (rglob raises if called while the listing answers); the worker wrote code before tests and showed red afterwards against an archive of HEAD (4 failed, 20 passed); the three still-fires tests pass before and after by design and pin nothing new. The five test files were re-run by the main session (75 passed); ruff, mypy, pyright exit 0 in the worker's run. LIMITS, including those owed from the review of 902b0472: the timing in the worst project (0.01 s for 2030 entries on this session's run) is warm-cache only, a cold heartbeat run is untimed; that listing holds no entry ending in a slash and no gitlink, and 35 entries under .claude, so no nested repository or submodule hides lockfiles there today, but the narrowing stands in general; a file name that is not valid UTF-8 would raise in the listing (the same exposure drop_gitignored already has); with a listing, repo-trust-score no longer counts test files inside ignored folders as tests; a git failure falls back to the full walk after a log line, so a project where git itself hangs keeps the slow path; blank-line spacing around the four new helpers and new tests is uneven (the edit tool could not fix it; ruff passes). FIELD CASE UNOBSERVED until a release: DETECT is grep -c 'typosquat-watcher.*timed out' on that project's dispatch.log, expected to stop growing.
 2026-10-10 19:44. Review of 0d42c65f (0.29 million tokens): no blocker. ACCEPTED as limits and corrections: the change trades a visible failure (a timeout line) for a silent one, since nothing reports that files inside a nested repository or a submodule were skipped; 'git never enters an ignored directory' in the commit message is false for folder/* rules, as the docstring says; ls-files --others still walks a large folder that is NOT ignored, so the fix is unproven for such a tree and for a cold heartbeat fire; the non-entry test covers _lockfile_paths only, not _tree_paths, _has_test_files or _find_named; no test covers the timeout branch, the missing-git branch or a tracked file deleted from disk (the callers were read to tolerate a missing file, not tested); 'kept unchanged' on fallback is untested for _has_test_files, which was rewritten; with a listing repo-trust-score can add a 'no test files' point where the only tests sat in ignored folders; _find_named results are now sorted where rglob order was used; binary-magic-scanner still walks (no field timeout, left alone by decision); '175 timeouts across 8 projects' is the previous session's count, not re-counted here; 'no nested repository hides lockfiles' rests on one listing of one project.
 2026-10-10 20:12. The DETECT written above reads another project's dispatch.log. Since TRDD-XDH7KPK2 (human_review) the main session does not read other projects' logs until the owner answers, so this card's field check waits on that answer as well as on a release.
+
+## Decision 2026-12-26
+
+TRDD-XDH7KPK2 was answered with NO, so this card is worked without reading another project's data: build a throwaway project with a very large ignored folder and time each detector that walks the tree.

@@ -1,9 +1,9 @@
 ---
 trdd-id: ZXS3SZO9
 title: TRDD-PROSE-BLOCKED from trdd-state-reconciliation keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-27T00:46:57+0100
-updated: 2026-11-27T07:14:33+0100
+updated: 2026-12-26T22:11:45+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [TRDD-PROSE-BLOCKED, trdd-state-reconciliation]
 ticket-dedupe-key: LEDGER:TRDD-PROSE-BLOCKED:trdd-state-reconciliation
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # TRDD-PROSE-BLOCKED from trdd-state-reconciliation keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -60,3 +61,7 @@ path, and closes the ticket with an explicit status.
 ## Main-agent triage 2026-11-27
 
 Do not approve. STATE prose that says blocked while the column does not is reconciled card by card by the main agent under TRDD-S6GX1DHN.
+
+## Approval log
+
+- 2026-12-26T22:11:45+0100 — REFUSED by main-agent@ai-maestro-janitor. Text that disagrees with the column is corrected card by card, and a local card with the same key is open and still tracks it. The finding stays in the ledger; the card stays in proposals/, so that it is not filed again..

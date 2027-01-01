@@ -1,9 +1,9 @@
 ---
 trdd-id: HOA31CUR
 title: ADVISORY-DIRTY-TREE from dirty-tree keeps recurring in the findings ledger and no ticket or TRDD tracks it
-column: proposal
+column: refused
 created: 2026-11-28T04:58:34+0100
-updated: 2026-11-28T04:58:34+0100
+updated: 2026-12-26T22:11:49+0100
 current-owner: janitor
 task-type: bugfix
 severity: low
@@ -12,6 +12,7 @@ ticket-severity: low
 ticket-evidence: [ADVISORY-DIRTY-TREE, dirty-tree]
 ticket-dedupe-key: LEDGER:ADVISORY-DIRTY-TREE:dirty-tree
 ticket-origin: ledger-to-card
+status: proposed
 ---
 
 # ADVISORY-DIRTY-TREE from dirty-tree keeps recurring in the findings ledger and no ticket or TRDD tracks it
@@ -56,3 +57,7 @@ rotates credentials, never force-pushes, never pushes to `main`). It returns one
 path, and closes the ticket with an explicit status.
 
 ## Notes and lessons learned
+
+## Approval log
+
+- 2026-12-26T22:11:49+0100 — REFUSED by main-agent@ai-maestro-janitor. Uncommitted files during work are expected, and the notice already asks for a commit. The finding stays in the ledger; the card stays in proposals/, so that it is not filed again..

@@ -112,8 +112,8 @@ lesson field grammar: the FULL REFERENCE above (`## The note format`, `## THE LE
 **Authorship confers NO ownership** — UPDATE another agent's page (safe: verbs SUPERSEDE, never
 overwrite), never hand-author markdown (write verbs: `new-mem-atom`, `update-mem-atom --lesson`
 adds a lesson, `update-mem-atom --lesson --supersedes` fixes a fact, SAME id). After EVERY edit run
-`memgrep lint <LOCAL root> <PROJECT root> <USER root>` — a page or ONE root alone misses a downward
-link, and `validate <page>` does not check links. Only memgrep verbs may create
+`memgrep lint <page> --no-fix`, then `memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix
+--select link-downward-cross-scope` (one root alone misses a downward link). Only memgrep verbs may create
 or edit a wikimem page. On a "changed since enqueued" refusal: re-read, recompute,
 retry. Full verb list + concurrent-editing mechanics (TRDD-7YHT3FNK):
 the FULL REFERENCE above.
