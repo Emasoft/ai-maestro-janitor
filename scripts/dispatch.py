@@ -67,6 +67,7 @@ import findings_ledger  # noqa: E402  -- the quiet heartbeat's pull-model sink
 import global_state as gs  # noqa: E402
 import issue_codes_gen  # noqa: E402  -- registered issue codes + severities (.janitor.toml ignore gate)
 import memory_scopes  # noqa: E402  -- shared project_slug rule (TRDD-6P0KUSO9 transcript resolution)
+import run_safety  # noqa: E402  -- one run per project, run time limit, --json result
 import session_liveness  # noqa: E402  -- SSOT for the `FIRED rearm → iterm` evidence parse
 import state  # noqa: E402
 import tickets  # noqa: E402  -- janitor#326 open-ticket lookup for the quiet filter
@@ -1296,7 +1297,7 @@ def _dedupe_drift_text(name: str, text: str) -> str:
         out_line = _dedupe_drift_line(name, line)
         if out_line is not None:
             kept.append(out_line)
-            # TRDD-0RTDZL56: both detector-output writes (the two sys.stdout.write calls) go through here; the dispatcher's own printed lines do not and are not recorded.
+            # TRDD-0RTDZL56: both detector-output writes (the two _write_drift calls of a detector run) go through here; the dispatcher's own printed lines do not and are not recorded.
             _log_drift_printed(name, out_line)
         else:
             suppressed += 1
@@ -1337,6 +1338,20 @@ def _dedupe_drift_text(name: str, text: str) -> str:
 # tests call main()/phases repeatedly in-process, so the reset is load-bearing).
 _decision_fired = False
 _fire_degraded: list[str] = []  # detector names that failed this fire (TZBTDF56)
+# The run safety of one fire (TRDD-OM29HYP7). main() sets and clears the first three.
+_run_deadline: float | None = None  # time.monotonic() at which the run must stop; None = no limit
+_detectors_run = 0
+_json_result: run_safety.JsonResult | None = None  # set in --json mode only
+_detector_cut = False  # the run time limit ended the detector that just ran
+
+
+def _write_drift(name: str, text: str) -> None:
+    """Detector output, already filtered: to stdout, or to the --json result."""
+    if _json_result is None:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    else:
+        _json_result.add_drift(name, text)
 
 
 def _emit_decision(marker: str, payload_lines: Iterable[str] = ()) -> None:
@@ -1363,11 +1378,16 @@ def _emit_decision(marker: str, payload_lines: Iterable[str] = ()) -> None:
       `_run_detector` output, never main()'s payload).
     """
     global _decision_fired
-    print(marker)
-    for line in payload_lines:
-        # "dispatch" owns no reserved marker → every reserved token in the payload is
-        # defanged to ⟦janitor-…⟧. Non-marker prose is returned unchanged (fidelity).
-        print(_defang_foreign_markers("dispatch", line))
+    if _json_result is None:
+        print(marker)
+        for line in payload_lines:
+            # "dispatch" owns no reserved marker → every reserved token in the payload is
+            # defanged to ⟦janitor-…⟧. Non-marker prose is returned unchanged (fidelity).
+            print(_defang_foreign_markers("dispatch", line))
+    else:
+        # The only source of the result's actions: a detector's token is never one.
+        defanged = [_defang_foreign_markers("dispatch", line) for line in payload_lines]
+        _json_result.add_action(marker, [part for line in defanged for part in line.splitlines()])
     _decision_fired = True
 
 
@@ -1468,7 +1488,7 @@ def _track_detector_streak(name: str, outcome: str) -> None:
                 msg=f"detector '{name}' failed {_DETECTOR_FAIL_STREAK} passes in a row ({outcome}); not completing",
             )
             if line:
-                sys.stdout.write(line + "\n")
+                _write_drift(name, line + "\n")
     except (OSError, ValueError):
         # #342 fail-open: a state error must not hide the failure itself. Two cases reach here:
         # state_dir() raised before the append, or the stamp write raised after an unchanged
@@ -1531,7 +1551,11 @@ def _run_detector(name: str, interval: int) -> None:
             return
     if not _detector_is_due(name, interval):
         return
-    timeout = state.coerce_int(os.environ.get("CLAUDE_PLUGIN_OPTION_DETECTOR_TIMEOUT"), 120)
+    timeout: float = state.coerce_int(os.environ.get("CLAUDE_PLUGIN_OPTION_DETECTOR_TIMEOUT"), 120)
+    ended_by_run_limit = False
+    if _run_deadline is not None and _run_deadline - time.monotonic() < timeout:
+        timeout = round(max(_run_deadline - time.monotonic(), 0.1), 1)
+        ended_by_run_limit = True
     started = int(time.time())
     try:
         proc = subprocess.run(
@@ -1558,17 +1582,24 @@ def _run_detector(name: str, interval: int) -> None:
             partial = partial_raw
         if partial:
             partial = _exclude_control_plane_output(name, partial)
-            sys.stdout.write(
+            _write_drift(
+                name,
                 _dedupe_drift_text(
                     name,
                     _quiet_filter(
                         name,
                         _drop_suppressed_lines(_defang_foreign_markers(name, partial)),
                     ),
-                )
+                ),
             )
-            sys.stdout.flush()
         _reemit_stderr(name, exc.stderr)
+        if ended_by_run_limit and _detectors_run > 0:
+            # TRDD-X3SULDUH: it lost its time to the detectors before it, so this is no
+            # failure of its own: no stamp (it stays due) and no failure count. The first
+            # detector of a run had all the time a run can give, so that one does count.
+            global _detector_cut
+            _detector_cut = True
+            return
         _record_default_outcome(name, "error:timeout", started)
         _mark_detector_ran(name)
         return
@@ -1578,16 +1609,16 @@ def _run_detector(name: str, interval: int) -> None:
         return
     if proc.stdout:
         out = _exclude_control_plane_output(name, proc.stdout)
-        sys.stdout.write(
+        _write_drift(
+            name,
             _dedupe_drift_text(
                 name,
                 _quiet_filter(
                     name,
                     _drop_suppressed_lines(_defang_foreign_markers(name, out)),
                 ),
-            )
+            ),
         )
-        sys.stdout.flush()
     _reemit_stderr(name, proc.stderr)
     if proc.returncode != 0:
         state.log_line("dispatch", f"detector {name!r} exited non-zero")
@@ -3017,8 +3048,7 @@ def _phase_guard_branch_protection() -> None:
         partial_raw = exc.stdout
         partial = partial_raw.decode("utf-8", "replace") if isinstance(partial_raw, bytes) else partial_raw
         if partial:
-            sys.stdout.write(_defang_foreign_markers("guard-branch-protection", partial))
-            sys.stdout.flush()
+            _write_drift("guard-branch-protection", _defang_foreign_markers("guard-branch-protection", partial))
         _reemit_stderr("guard-branch-protection", exc.stderr)
         state.record_outcome("guard-branch-protection", "error:timeout")
         _track_detector_streak("guard-branch-protection", "error:timeout")
@@ -3028,8 +3058,7 @@ def _phase_guard_branch_protection() -> None:
         _track_detector_streak("guard-branch-protection", "error:spawn-failed")
     else:
         if proc.stdout:
-            sys.stdout.write(_defang_foreign_markers("guard-branch-protection", proc.stdout))
-            sys.stdout.flush()
+            _write_drift("guard-branch-protection", _defang_foreign_markers("guard-branch-protection", proc.stdout))
         _reemit_stderr("guard-branch-protection", proc.stderr)
         # WHY: a completed run with rc 0 is a pass; a non-zero rc is a crash, counted like
         # _run_detector's error:rc=N. The guard exits 0 on every decline path
@@ -4355,6 +4384,8 @@ _VERDICT_RUN = "run"
 _VERDICT_DEFERRED = "deferred"
 _VERDICT_NOT_DUE = "not-due"
 _VERDICT_SKIPPED = "skipped"
+_VERDICT_PUT_OFF = "put-off"  # the run time limit was used up before its turn
+_VERDICT_CUT = "cut"  # the run time limit ended it
 
 
 def _fire_pressure_reading(
@@ -4431,8 +4462,19 @@ def _run_one_detector(
         # and runs at the next calm beat instead of being skipped for its
         # whole interval.
         return _VERDICT_DEFERRED
+    # TRDD-X3SULDUH: the run time limit is checked here and nowhere else, so no phase before
+    # the roster (rate-limit resume, self-disarm) can be put off by it. No stamp is written:
+    # the detector stays due.
+    if _run_deadline is not None and _run_deadline - time.monotonic() < run_safety.MIN_DETECTOR_SECONDS:
+        return _VERDICT_PUT_OFF
+    global _detectors_run, _detector_cut
+    _detector_cut = False
+    began = time.monotonic()
     _run_detector(name, interval)
-    return _VERDICT_RUN
+    _detectors_run += 1
+    with contextlib.suppress(OSError, RuntimeError, ValueError):  # a log that cannot be written must not end the run
+        state.log_line("dispatch", f"detector {name!r} took {time.monotonic() - began:.1f}s")
+    return _VERDICT_CUT if _detector_cut else _VERDICT_RUN
 
 
 def _pressure_announce_episode(deferred: list[str], pressure: Any) -> None:
@@ -4473,6 +4515,7 @@ def _pressure_announce_episode(deferred: list[str], pressure: Any) -> None:
 
 
 def main() -> int:
+    started = time.monotonic()
     # REMOVED SERVER-LANE ENTRY (TRDD-5AFVXQKS, decision D2): `dispatcher-stub.py
     # --run-cold-cache-clear` used to run the cold-cache-clear beat here. The beat is gone
     # (owner order 2026-11-27), but the ai-maestro server may still shell out to this argv.
@@ -4485,6 +4528,13 @@ def main() -> int:
             "ai-maestro-janitor: --run-cold-cache-clear was removed (TRDD-5AFVXQKS); "
             "the janitor no longer clears or compacts a cold-cache session\n"
         )
+        return 2
+
+    # A bad `--json` is refused here for the same reason: before anything heartbeat-shaped.
+    try:
+        json_path = run_safety.json_path(sys.argv[1:])
+    except ValueError as exc:
+        sys.stderr.write(f"ai-maestro-janitor: {exc}\n")
         return 2
 
     # A janitor-launched background session (`claude --bg`, JANITOR_BG_SESSION=1) must
@@ -4521,9 +4571,33 @@ def main() -> int:
     # D5 (TRDD-82JRK0CY): reset the per-fire decision sentinel. A production fire is one
     # process so this is a no-op there, but tests call main()/phases repeatedly in-process,
     # and _emit_quiet_if_idle keys on it — so the reset is load-bearing for correctness.
-    global _decision_fired, _fire_degraded
+    global _decision_fired, _fire_degraded, _run_deadline, _detectors_run, _json_result
     _decision_fired = False
     _fire_degraded.clear()
+    # The clock started when main() did: the phases before the roster spend the same time.
+    _run_deadline = started + run_safety.run_limit()
+    _detectors_run = 0
+    try:
+        if json_path is None:
+            _fire()
+            return 0
+        _json_result = run_safety.JsonResult(json_path, state.project_root())
+        other = run_safety.OtherLines(_json_result)
+        with contextlib.redirect_stdout(other):
+            ran = _fire()
+        other.end()
+        if ran:
+            _json_result.finish()
+        else:
+            _json_result.refuse("another heartbeat run of this project is active")
+        return 1 if _json_result.failed else 0
+    finally:
+        _run_deadline = None
+        _json_result = None
+
+
+def _fire() -> bool:
+    """One fire. False when another run holds this project's lock and this one did nothing."""
 
     # Phase 0: resolve this fire's MODE — full | stop. A fired turn re-reads the whole
     # session context (~618k cached tokens at the 0.1x cache-READ rate — NOT free, but 1/10
@@ -4545,7 +4619,21 @@ def main() -> int:
         # prompt is baked at arm-time — re-arm rollout lag). D5: emitted via the funnel
         # (byte-identical bare token); no _emit_quiet_if_idle on this terminal action path.
         _emit_decision("[janitor-self-disarm]")
-        return 0
+        return True
+    # One run per project (TRDD-OM29HYP7): taken before any phase that spends a stamp, and after
+    # the self-disarm, which spends none and which every session must receive for itself.
+    lock = run_safety.run_lock()
+    if lock is None:
+        with contextlib.suppress(OSError, RuntimeError, ValueError):  # all that log_line raises
+            state.log_line("dispatch", "another run holds this project's lock; this run does nothing")
+        return False
+    with lock:
+        _fire_phases()
+    return True
+
+
+def _fire_phases() -> None:
+    """Every phase after the mode check, run while the project's lock is held."""
     # Phase 0.05: sweep the RETIRED per-project sentinels (pause, maintenance mode, the
     # self-budget's maintenance flag). They used to gate this fire; now they are only litter
     # to remove, so the fire proceeds unconditionally.
@@ -4578,7 +4666,7 @@ def main() -> int:
         # [janitor-resume] for a pending rate-limit recovery — give it the same clean,
         # detector-free attention every other resume phase gets, exactly as before this
         # phase was narrowed.
-        return 0
+        return
 
     if not cooldown_active:
         # Phase 1: rate-limit recovery — if a [janitor-resume] was emitted,
@@ -4587,7 +4675,7 @@ def main() -> int:
         # this same flag-gated function above and it answered False (else `_decision_fired`
         # would have returned this fire already), so re-checking here would be a no-op.
         if _phase_rate_limit_recovery():
-            return 0
+            return
 
     # Phase 1.5: heartbeat auto-renew (silent on v0.5.2+ crons). Still runs during the
     # cooldown — a silent cron-expiry renewal is not "work restarting", it is keeping the
@@ -4697,19 +4785,7 @@ def main() -> int:
     # The reading is taken ONCE for this fire, and only when a heavy detector
     # that WOULD ACTUALLY RUN in it exists (finding 19).
     fire_pressure = _fire_pressure_reading(_DETECTORS, in_harness)
-    deferred_this_fire: list[str] = []
-    for name, default_interval, env_var in _DETECTORS:
-        if (
-            _run_one_detector(
-                name,
-                default_interval,
-                env_var,
-                in_harness=in_harness,
-                fire_pressure=fire_pressure,
-            )
-            == _VERDICT_DEFERRED
-        ):
-            deferred_this_fire.append(name)
+    deferred_this_fire, put_off = _run_roster(in_harness, fire_pressure)
     # THE ONCE-PER-EPISODE LINE (finding 11b) — and the episode's close.
     _pressure_announce_episode(deferred_this_fire, fire_pressure)
 
@@ -4719,8 +4795,62 @@ def main() -> int:
     # coexist with drift). Placed AFTER the detector roster so a fire that only surfaced
     # drift still gets the explicit quiet token.
     _emit_quiet_if_idle()
+    if put_off:
+        # TRDD-X3SULDUH: a run that stopped early must say so. Printed only then, so the
+        # output of a run that finished its roster is unchanged.
+        limit = run_safety.run_limit()
+        print(
+            f"run time limit of {limit} s reached: {len(put_off)} detector(s) put off "
+            "to the next run (informational; not a task)"
+        )
+        names = ", ".join(put_off)
+        with contextlib.suppress(OSError, RuntimeError, ValueError):  # all that log_line raises
+            state.log_line("dispatch", f"run time limit of {limit} s: put off {names}")
     state.rotate_log_if_big("dispatch")
-    return 0
+
+
+def _run_roster(in_harness: bool, fire_pressure: Any) -> tuple[list[str], list[str]]:
+    """Run the due detectors: (deferred by host pressure, put off by the run time limit).
+
+    WHY those an earlier run put off go first, the longest waiting one ahead: a run that
+    stops at its time limit would otherwise stop at the same place every time, and the tail
+    of the roster would wait for ever. One that the limit cut short goes behind those that
+    never got their turn, so a slow one cannot hold the front.
+    """
+    waiting = run_safety.read_put_off()
+    first = [entry for name in waiting for entry in _DETECTORS if entry[0] == name]
+    deferred: list[str] = []
+    not_started: list[str] = []
+    cut: list[str] = []
+
+    def turn(name: str, default_interval: int, env_var: str) -> None:
+        verdict = _run_one_detector(
+            name,
+            default_interval,
+            env_var,
+            in_harness=in_harness,
+            fire_pressure=fire_pressure,
+        )
+        if verdict == _VERDICT_DEFERRED:
+            deferred.append(name)
+            if name in waiting:
+                not_started.append(name)  # the pressure gate must not cost it its place
+        elif verdict == _VERDICT_PUT_OFF:
+            not_started.append(name)
+        elif verdict == _VERDICT_CUT:
+            cut.append(name)
+
+    for name, default_interval, env_var in first:
+        turn(name, default_interval, env_var)
+    for name, default_interval, env_var in _DETECTORS:
+        if name not in waiting:
+            turn(name, default_interval, env_var)
+
+    queue = not_started + cut
+    if queue != waiting:
+        run_safety.write_put_off(queue)
+    put_off = [name for name in queue if name not in deferred]
+    return deferred, put_off
 
 
 if __name__ == "__main__":

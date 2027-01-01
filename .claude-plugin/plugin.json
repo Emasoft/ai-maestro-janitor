@@ -240,6 +240,13 @@
       "default": 6,
       "sensitive": false
     },
+    "heartbeat_run_timeout": {
+      "title": "Time limit of one heartbeat run (s)",
+      "description": "Seconds one whole heartbeat run may take. When the time is used up no further detector starts and a running one is ended at the limit; the detectors left over stay due and run first on the next fire. The rate-limit resume and self-disarm signals are never put off. Default 240; 0 means the default. A caller may cut a run from outside after about 280 s, so keep it below that. No detector starts with less than 1 s left, so a limit of only a few seconds puts the whole roster off on every run.",
+      "type": "number",
+      "default": 240,
+      "sensitive": false
+    },
     "heartbeat_cost_command": {
       "title": "Heartbeat Cost Command (opt-in)",
       "description": "Full shell command of a CLI that prints ONE line with the exact token+dollar cost of the PREVIOUS heartbeat fire (e.g. AgentLens: 'node ~/Code/agentlens/scripts/agentlens-heartbeat-cost.js --oneline'). Default: empty (disabled). When set, dispatch.py runs it on every fire and appends its first stdout line to .janitor/logs/heartbeat-cost.log, building a greppable per-fire cost series. It never prints to the fire's stdout (a per-fire stdout line would cost output tokens on every fire, taxing the thing it measures). Fail-open: a non-zero exit, timeout (20s), or missing binary means no line this fire; the fire is never blocked. The command is config (not a hard-coded path) because such CLIs are typically machine-local.",
