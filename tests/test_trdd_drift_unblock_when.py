@@ -454,8 +454,8 @@ def test_try_unblock_holds_when_blocked_by_is_unresolvable(drift, tmp_path):
 
 @pytest.mark.parametrize(
     ("depends_on", "restored"),
-    [("[some-other-project]", False), ("[TRDD-ZZZZZZZZ]", False), ("[]", True)],
-    ids=["whole-project", "completed-trdd", "empty"],
+    [("[some-other-project]", False), ("[TRDD-ZZZZZZZZ]", False), ("[]", True), ("null", True), ("~", True)],
+    ids=["whole-project", "completed-trdd", "empty", "null", "tilde"],
 )
 def test_try_unblock_leaves_a_card_with_depends_on_to_the_3_pillars_tool(drift, tmp_path, depends_on, restored):
     """janitor#471: that tool releases such a card itself, and a whole project in `depends-on:` has no completed state.
