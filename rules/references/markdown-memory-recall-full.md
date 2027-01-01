@@ -609,7 +609,7 @@ lost — only superseded**: sometimes with a lesson explaining the error, someti
 previous revision. Overwriting another agent's work is therefore not a failure this rule has to
 guard against — it cannot happen. The failure it DOES guard against is **a known-false fact left
 standing because whoever measured the truth assumed the page belonged to someone else.** What
-protects a page is `memgrep validate` + `lint`, never authorship.
+protects a page is the read-only lint below, never authorship.
 
 **Correcting a wrong fact is a SUPERSESSION, never a delete or an overwrite.** Run
 `memgrep update-mem-atom --lesson --supersedes --atom <id>` FIRST (was: `add-lesson --supersedes`) —
@@ -619,10 +619,11 @@ keeping the SAME id (a `-v2` duplicate is the anti-pattern). An atom's dated sup
 ARE its changelog and TRAVEL with it on a `migrate-mem-atom`. Only a pure typo / formatting slip
 is edited in place.
 
-**After EVERY edit, prove it:** `memgrep lint <LOCAL root> <PROJECT root> <USER root>` (the three memory
+**After EVERY edit, prove it:** `memgrep lint <page> --no-fix` for the page, then
+`memgrep lint <LOCAL root> <PROJECT root> <USER root> --no-fix --select link-downward-cross-scope` (the three memory
 folders of the scope table; a missing one is ignored). Linting the page or its own root alone does NOT see a
-downward link (a PROJECT or USER page naming a LOCAL one): both ends must be among the roots. `memgrep validate
-<page>` does not check links: it reports the SQLite index state (`NONE` = no index at that path, not "no
+downward link (a PROJECT or USER page naming a LOCAL one): both ends must be among the roots. Without
+`--no-fix`, lint writes to pages. `memgrep validate` does not check links: it reports the SQLite index state (`NONE` = no index at that path, not "no
 findings") and duplicated sections. `lint` is
 deterministic + FP-free — it catches an unquoted desc, a body-less lesson, an oversized atom, a
 supersession missing its `SUPERSEDED BODY:`, a dangling footnote, and a one-sided `[[link]]`. A

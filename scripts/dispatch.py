@@ -205,12 +205,6 @@ _DETECTORS: list[tuple[str, int, str]] = [
     ("settings-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_SETTINGS_SCOPE_DRIFT_INTERVAL"),
     ("subagent-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_SUBAGENT_SCOPE_DRIFT_INTERVAL"),
     ("claude-md-scope-drift", 3600, "CLAUDE_PLUGIN_OPTION_CLAUDE_MD_SCOPE_DRIFT_INTERVAL"),
-    # claudemd-migration-queue (TRDD-LFSWY0C6): READ-ONLY. Detects CLAUDE.md wikimem-index
-    # drift and QUEUES the write (a marker file) — never writes CLAUDE.md itself, because
-    # any write invalidates the prompt-cache prefix for every session on the machine. The
-    # queued write drains in scripts/hooks/post-compact-resume.py, a moment that already
-    # pays the invalidation.
-    ("claudemd-migration-queue", 3600, "CLAUDE_PLUGIN_OPTION_CLAUDEMD_MIGRATION_QUEUE_INTERVAL"),
     ("cross-scope-reference-drift", 3600, "CLAUDE_PLUGIN_OPTION_CROSS_SCOPE_REFERENCE_DRIFT_INTERVAL"),
     # v0.5.1 additions — security monitoring (CI/CD + repo hardening). Both
     # are READ-ONLY: they surface findings, they never mutate the repo.
@@ -524,6 +518,13 @@ _DETECTORS: list[tuple[str, int, str]] = [
     # few `ps`/`statvfs` reads. Default ON — a host-crashing runaway is a safety concern,
     # not a hygiene nag; opt-out CLAUDE_PLUGIN_OPTION_SYSTEM_DAEMON_RUNAWAY_ENABLED=false.
     ("system-daemon-runaway", 600, "CLAUDE_PLUGIN_OPTION_SYSTEM_DAEMON_RUNAWAY_INTERVAL"),
+    # second-autocommit (janitor#460): another autocommit plugin commits with the repository hooks off,
+    # so the secret and UBS gate never see its commits. Read-only; prints once a day while it is enabled.
+    ("second-autocommit", 3600, "CLAUDE_PLUGIN_OPTION_SECOND_AUTOCOMMIT_INTERVAL"),
+    # bloodwork-disk (janitor#463): disk report from the Bloodwork CLI, macOS only. Hourly for the session part; the
+    # detector itself holds the disk part to once a day. Silent unless the CLI exists and a threshold is crossed;
+    # it reports and never deletes.
+    ("bloodwork-disk", 3600, "CLAUDE_PLUGIN_OPTION_BLOODWORK_SESSION_INTERVAL"),
 ]
 
 # #J THIN MODE (TRDD-PZLVT2RN): detectors that must NOT run inside an ai-maestro
@@ -799,11 +800,6 @@ _ADVISORY_DETECTORS = frozenset({
     # line carrying the word HIGH, which `_URGENT_LINE_RE` keeps on stdout, and the entry is exempt from
     # the once-a-day dedupe (`_REPEAT_EVERY_FIRE_DETECTORS`).
     "gitignore-coverage",
-    # Deferred by construction: `queue_if_stale` only records that a CLAUDE.md write is owed and
-    # the marker is drained by the next compaction, so the detector reports the SAME stale index
-    # on every hourly fire until then — a line no reader can act on, repeating for as long as the
-    # deferral lasts. That is the janitor#276 shape exactly, and this list is where it is cured.
-    "claudemd-migration-queue",
     "runaway-file-growth",
     # repo-state (TRDD-DG2V7D5P) is informational: ahead/behind counts and unreleased-commit
     # tallies are "consider pushing / consider publishing", never an incident.
@@ -1218,6 +1214,8 @@ _SELF_DEDUPING_DETECTORS = frozenset({
     "stale-index-lock",
     "system-daemon-runaway",
     "trdd-cross-card-blindspot",
+    # janitor#460: its key carries the day, and it forgets the key when the other plugin is disabled.
+    "second-autocommit",
 })
 
 # TRDD-V4DQJ1NV: detectors whose urgent line must reach the agent on EVERY fire until the cause is

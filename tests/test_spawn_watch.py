@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import collections
+import hashlib
 import itertools
 import json
 import os
@@ -159,7 +160,7 @@ class Searches:
         self.texts.append(text[0])
         self.deadlines.add(kw["deadline"])
         self.clock += self.costs.get(text[0], 0.0)
-        owner = sw.Culprit("plugin", "p@m", "plugin p", version="2") if text[0] == "found" else None
+        owner = sw.Culprit("plugin", "p@m", "plugin p", version="2", text=text[:1]) if text[0] == "found" else None
         return owner, text[0] not in self.costs
 
     def beat(self) -> dict[str, tuple[int, str]]:
@@ -181,7 +182,36 @@ def test_a_remembered_answer_is_not_searched_again(monkeypatch: pytest.MonkeyPat
     first = searches.beat()
     assert searches.beat() == first == {"plugin:p@m": (200, "2"), "inline:nobody": (200, "")}
     assert searches.texts == ["found", "nobody"]
-    assert searches.cache["owners"] == {"found": ["p@m", "plugin p", "2", "plugin"], "nobody": None}
+    proof = [len("found"), hashlib.sha256(b"found").hexdigest()]
+    nobody = f"nobody {hashlib.sha256(b'').hexdigest()}"  # too short a command to hold a searched piece
+    assert searches.cache["owners"] == {"found": ["p@m", "plugin p", "2", "plugin", proof], nobody: None}
+
+
+def test_a_remembered_owner_is_not_lent_to_another_command_with_the_same_identity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Quoted text takes no part in a command's identity, so the proving piece has to be in it too (TRDD-JA7BSWQK)."""
+    first, second = (f'run-it "{word}"' for word in ("collect-the-branch-refs-of-one", "collect-the-nightly-report-of-two"))
+    root = tmp_path / "plugins/cache/mkt.test/one/1.0"
+    root.mkdir(parents=True)
+    (root / "a.js").write_text(f"run(`{first}`)")
+    monkeypatch.setattr(sw, "installed_roots", lambda: [root])
+    assert sw._inline(["sh", "-c", first], first).name == sw._inline(["sh", "-c", second], second).name
+    cache: dict[str, Any] = {}
+
+    def beat(text: str) -> list[str]:
+        culprit = sw._inline(["sh", "-c", text], text)
+        return list(sw.name_inline({culprit.key: sw.Tally(culprit, 200)}, 20.0, cache))
+
+    assert beat(first) == ["plugin:one@mkt.test"]
+    assert beat(first) == ["plugin:one@mkt.test"]
+    assert [len(answer) for answer in cache["owners"].values()] == [5], "the proving piece is remembered with the owner"
+    assert "collect-the" not in json.dumps(cache), "the state file holds the proving piece as a hash only"
+    assert beat(second) == [sw._inline(["sh", "-c", second], second).key]
+    assert beat(first) == ["plugin:one@mkt.test"], "a nobody answer for another command never replaces the owner"
+    cache.clear()
+    assert beat(second) == [sw._inline(["sh", "-c", second], second).key]
+    assert beat(first) == ["plugin:one@mkt.test"], "a nobody answer counts only for its own command"
 
 
 def test_all_commands_of_one_beat_share_one_budget(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -202,6 +232,22 @@ def test_a_command_that_got_only_the_rest_of_the_budget_goes_first_next(monkeypa
     for _ in range(2):
         searches.beat()
     assert searches.texts == ["first", "second", "second", "first"]
+
+
+def test_a_command_that_changes_at_every_beat_does_not_starve_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its new numbers make a "nobody" answer useless, so it is searched at every beat, each time with the whole budget."""
+    searches = slow(monkeypatch)
+
+    def search(text: tuple[str, ...], _roots: object, **_kw: object) -> tuple[None, bool]:
+        searches.texts.append(text[0].split()[0])
+        searches.clock += 15.0
+        return None, True
+
+    monkeypatch.setattr(sw, "_search_inline_owner", search)
+    for beat in range(2):
+        texts = {"changing": f"changing report number {beat} of the nightly run", "second": "second"}
+        sw.name_inline({n: sw.Tally(sw.Culprit("inline", n, "x", text=(t,)), 200) for n, t in texts.items()}, 20.0, searches.cache)
+    assert searches.texts == ["changing", "second"]
 
 
 def test_a_finished_search_is_no_longer_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -225,7 +271,8 @@ def test_the_memory_keeps_at_most_200_owners(monkeypatch: pytest.MonkeyPatch) ->
     searches = Searches(monkeypatch, *(f"c{i}" for i in range(201)))
     searches.beat()
     assert len(searches.cache["owners"]) == 200
-    assert "c0" not in searches.cache["owners"] and "c200" in searches.cache["owners"]
+    kept = {key.split()[0] for key in searches.cache["owners"]}  # a "nobody" key also names the searched pieces
+    assert "c0" not in kept and "c200" in kept
 
 
 def test_the_memory_keeps_at_most_200_waiting_searches(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -423,9 +470,25 @@ def test_the_repository_comes_from_the_marketplace_when_the_manifest_names_none(
         assert sw.repo_of(culprit) == slug
 
 
-def test_the_janitor_gets_a_high_finding_only(told: list[Any]) -> None:
+def test_the_janitor_gets_a_high_finding_in_its_own_project_only(told: list[Any], tmp_path: Path) -> None:
+    """The daemon's own project is whichever one spawned it, so the finding has to name the janitor's (TRDD-JA7BSWQK)."""
+    repo, linked = tmp_path / "repo", tmp_path / "linked"
+    for root in (repo, linked):
+        for sub in (".janitor", ".claude-plugin"):
+            (root / sub).mkdir(parents=True)
+        (root / ".claude-plugin/plugin.json").write_text(json.dumps({"name": sw.JANITOR}))
+    (repo / ".git").mkdir()
+    (linked / ".git").write_text("gitdir: elsewhere")  # a linked checkout, listed first: it must be passed over
+    (tmp_path / "cfg").mkdir()
+    (tmp_path / "cfg/.claude.json").write_text(json.dumps({"projects": {str(linked): {}, str(repo): {}}}))
     sw.tell(sw.Culprit("plugin", sw.JANITOR, sw.JANITOR, version="3.1.0"), "text")
-    assert [(k, v["sev"], v["src"]) for k, v in told] == [("finding", "HIGH", "daemon")]
+    assert [(k, v["sev"], v["src"], v["project_dir"]) for k, v in told] == [("finding", "HIGH", "daemon", str(repo))]
+
+
+def test_the_janitor_finding_is_also_pushed_when_its_project_is_not_known(told: list[Any]) -> None:
+    sw.tell(sw.Culprit("plugin", sw.JANITOR, sw.JANITOR, version="3.1.0"), "text")
+    assert [k for k, _ in told] == ["finding", "push"]
+    assert told[0][1]["project_dir"] is None
 
 
 def test_a_session_gets_a_finding_in_its_own_project(told: list[Any], tmp_path: Path) -> None:

@@ -1458,3 +1458,40 @@ def test_a_countdown_logging_fault_never_breaks_the_beat(tmp_path, monkeypatch) 
     daemon.task_session_liveness()
     assert "user typing" in _log(tmp_path)
     assert _countdown_lines(tmp_path) == []
+
+
+def _cut_fleet(monkeypatch, tmp_path: Path) -> None:
+    """Two frozen instances and a deadline already passed: a pass serves one of them."""
+    fleet = [
+        _inst("frozen", "/p/proj-a", {"tmux_pane": "%5"}),
+        _inst("frozen", "/p/proj-b", {"tmux_pane": "%6"}),
+    ]
+    _setup(monkeypatch, tmp_path, fleet, fire="0")
+    monkeypatch.setattr(daemon, "_LIVENESS_LOOP_DEADLINE_S", 0)
+    monkeypatch.setattr(daemon, "_liveness_resume_at", None)  # restored, so no later test starts mid-fleet
+
+
+def test_a_pass_past_its_deadline_leaves_the_rest_for_the_next_beat(tmp_path, monkeypatch) -> None:
+    """TRDD-6CF3L7IJ: the first instance is always served, the next ones only inside the deadline."""
+    _cut_fleet(monkeypatch, tmp_path)
+    daemon.task_session_liveness()
+    assert len(list((tmp_path / "recovery").glob("*.json"))) == 1
+    assert "last on proj-a pid 1; 1 instance(s) wait for the next beat" in _log(tmp_path)
+
+
+def test_a_cut_pass_still_runs_the_passes_after_the_loop(tmp_path, monkeypatch) -> None:
+    """TRDD-6CF3L7IJ: a `resume` that never landed is retried even when every beat hits the deadline."""
+    _cut_fleet(monkeypatch, tmp_path)
+    ran: list[str] = []
+    monkeypatch.setattr(daemon, "_resume_pending_pass", lambda *_a, **_k: ran.append("pending"))
+    monkeypatch.setattr(daemon, "_resume_wake_pass", lambda *_a, **_k: ran.append("wake"))
+    daemon.task_session_liveness()
+    assert ran == ["pending", "wake"]
+
+
+def test_the_next_beat_starts_with_what_a_cut_pass_left(tmp_path, monkeypatch) -> None:
+    """TRDD-6CF3L7IJ: a slow leading instance must not keep the ones behind it unserved on every beat."""
+    _cut_fleet(monkeypatch, tmp_path)
+    daemon.task_session_liveness()
+    daemon.task_session_liveness()
+    assert len(list((tmp_path / "recovery").glob("*.json"))) == 2

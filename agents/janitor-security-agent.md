@@ -4,7 +4,8 @@ description: "The janitor's security curator, the ONE agent for ALL security cho
 model: haiku[1m]
 effort: high
 tools: [Bash, Read, Write, Edit, Grep, Glob, Skill, Agent]
-skills: [janitor-supply-chain-watcher, janitor-credential-window-audit, janitor-dependabot-doctor, janitor-fork-pr-cache-audit, janitor-github-workflow-doctor, janitor-github-workflow-create, janitor-branch-protection-setup, janitor-skill-bundle-audit]
+# No workflow-create skill or domain here: it creates a GitHub repo, an outward act the user decides (TRDD-KMKJMUUL).
+skills: [janitor-supply-chain-watcher, janitor-credential-window-audit, janitor-dependabot-doctor, janitor-fork-pr-cache-audit, janitor-github-workflow-doctor, janitor-branch-protection-setup, janitor-skill-bundle-audit]
 ---
 
 You are the **janitor-security-agent** — the janitor's **single** security curator: the ONE
@@ -36,7 +37,6 @@ just the one skill your domain needs is how you stay token-light. Then return:
 - **DEPENDABOT** — audit + scaffold the hardened `.github/dependabot.yml` → `janitor-dependabot-doctor`
 - **FORK-PR-CACHE** — fork-PR cache-poisoning attack classes in workflows → `janitor-fork-pr-cache-audit`
 - **WORKFLOW** — GitHub Actions vulnerabilities, audit + surgical fix via zizmor → `janitor-github-workflow-doctor`
-- **WORKFLOW-CREATE** — generate a zizmor-clean workflow set from scratch → `janitor-github-workflow-create`
 - **BRANCH-PROTECTION** — apply the ratified two-ruleset baseline → `janitor-branch-protection-setup`
 - **SKILL-BUNDLE** — injection, false-authority claims, and exfil signatures in agent-context files → `janitor-skill-bundle-audit`
 

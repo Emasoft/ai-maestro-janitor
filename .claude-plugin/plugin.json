@@ -297,8 +297,8 @@
       "sensitive": false
     },
     "leanctx_autoallow": {
-      "title": "Auto-allow janitor commands in the lean-ctx shell allowlist",
-      "description": "When true (DEFAULT), the SessionStart hook additively runs `lean-ctx allow <cmd>` for each command the janitor heartbeat needs (dispatcher-stub.py, uv, python3, git, memgrep, -d) on machines that run the lean-ctx Bash-allowlist wrapper. This self-heals the block that otherwise stops the cron's bare `dispatcher-stub.py` invocation and tempts dangerous bypasses. It is ADDITIVE and idempotent and NEVER disables shell security or redefines the allowlist; it is a silent no-op when lean-ctx is not installed. Set to false to manage the lean-ctx allowlist yourself.",
+      "title": "Auto-allow the janitor heartbeat command in the lean-ctx shell allowlist",
+      "description": "When true (DEFAULT), the SessionStart hook additively runs `lean-ctx allow dispatcher-stub.py`, the one command the janitor heartbeat runs by its bare name, on machines that run the lean-ctx Bash-allowlist wrapper. Commands granted by earlier versions (uv, python3, git, memgrep, -d) stay on the allowlist until you remove them. This self-heals the block that otherwise stops the cron's bare `dispatcher-stub.py` invocation and tempts dangerous bypasses. It is ADDITIVE and idempotent and NEVER disables shell security or redefines the allowlist; it is a silent no-op when lean-ctx is not installed. Set to false to manage the lean-ctx allowlist yourself.",
       "type": "boolean",
       "default": true,
       "sensitive": false
@@ -546,6 +546,27 @@
       "description": "When true (default, macOS only), the keychain-health detector verifies that THIS shell's macOS security session can actually reach the keychain, and surfaces a CRITICAL drift line when it cannot. It catches the 2026-07-12 fleet outage: a long-lived tmux/terminal server that survives a securityd recycle hands every pane it forks a DEAD security session, in which the Keychain Services API fails outright \u2014 so Claude Code there cannot read its OAuth item and EVERY agent reports 'Not logged in' while the credential is perfectly fine (re-running /login does NOT help). It also flags a DANGLING keychain search-list entry (a registered keychain whose file is gone \u2014 typically left by a custom-keychain tool such as `dotenclave unlock` calling `security list-keychains -s`), which is the root cause that poisons every lookup in the session. STRICTLY read-only and prompt-safe: it checks FINDABILITY only and NEVER reads a secret (no `-w`), because the secret read is what triggers the macOS ACL prompt flood; every call is routed through the mandated safe-keychain choke point (hard timeout + one-shot denied-latch). Set false to disable.",
       "type": "boolean",
       "default": true,
+      "sensitive": false
+    },
+    "second_autocommit_interval": {
+      "title": "Second Auto-Commit Plugin Check Cadence (seconds)",
+      "description": "Minimum seconds between second-autocommit passes. Default: 3600 (1 h). The detector says, once a day, that another enabled autocommit plugin commits beside the janitor, and for autocommit@claude-autocommit that the repository git hooks do not run on its commits.",
+      "type": "number",
+      "default": 3600,
+      "sensitive": false
+    },
+    "bloodwork_disk_interval": {
+      "title": "Bloodwork Disk Report Cadence (seconds)",
+      "description": "Minimum seconds between two runs of the disk part of bloodwork-disk. Default: 86400 (1 day). macOS only: when the Bloodwork CLI is installed, the detector reports low disk space, with sizes and paths. It only reads and never deletes.",
+      "type": "number",
+      "default": 86400,
+      "sensitive": false
+    },
+    "bloodwork_session_interval": {
+      "title": "Bloodwork Session Check Cadence (seconds)",
+      "description": "Minimum seconds between bloodwork-disk passes. Default: 3600 (1 h). macOS only: when the Bloodwork CLI is installed, a pass reports more than 1 GiB left by this session, at most once a day per session. The disk part keeps its own, longer cadence.",
+      "type": "number",
+      "default": 3600,
       "sensitive": false
     },
     "keychain_health_interval": {
@@ -1026,14 +1047,14 @@
     },
     "janitor_agent_max_permission": {
       "title": "janitor-agent: highest permission mode a launch may ask for",
-      "description": "The most permissive permissionMode a janitor-agent launch may set: plan, dontAsk, default, acceptEdits, auto or bypassPermissions. A launch asking for more is refused. Default default, so no launch can raise a subagent above a default-mode parent until you raise this; the model writes the launch and cannot raise it. A launch that sets hooks or an inline MCP server (both run commands with no permission check) is refused unless this is bypassPermissions. Not active yet. Set with /plugin configure (pluginConfigs).",
+      "description": "The most permissive permissionMode a janitor-agent launch may set: plan, dontAsk, default, acceptEdits, auto or bypassPermissions. A launch asking for more is refused. Default default, so no launch can raise a subagent above a default-mode parent until you raise this; the model writes the launch and cannot raise it. A launch that sets hooks or an inline MCP server (both run commands with no permission check) is refused unless this is bypassPermissions, and only bypassPermissions lets a launch set a cwd outside the session root. Not active yet. Set with /plugin configure (pluginConfigs).",
       "type": "string",
       "default": "default",
       "sensitive": false
     },
     "subagent_permission_policy": {
       "title": "Permission policy for every subagent",
-      "description": "off (default): subagents get Claude Code's own permission decisions. bypassPermissions: a subagent's call that would ask for permission is allowed instead, so subagents stop waiting on prompts; deny rules, explicit ask rules, option checks such as blockReadsOutsideWorkingDirectories, hooks and plugins that ask, and organisation limits still hold. dontAsk: every such ask is refused instead, so nothing waits. A janitor-agent launch that sets its own permissionMode keeps it. Not active yet. Set with /plugin configure (pluginConfigs).",
+      "description": "off (default): subagents get Claude Code's own permission decisions. bypassPermissions: a subagent's call that would ask for permission is allowed instead, so subagents stop waiting on prompts; deny rules, explicit ask rules, option checks such as blockReadsOutsideWorkingDirectories, hooks and plugins that ask, and organisation limits still hold. dontAsk: every such ask is refused instead, so nothing waits. A janitor-agent launch that sets its own permissionMode keeps it, except under dontAsk, where a launch cannot set a looser mode. Not active yet. Set with /plugin configure (pluginConfigs).",
       "type": "string",
       "default": "off",
       "sensitive": false

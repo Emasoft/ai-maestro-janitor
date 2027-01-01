@@ -155,11 +155,10 @@ verb's write changes the page's bytes, so a sha computed once up front is alread
 for the second verb: on a page needing both fixes, that stale sha makes the second call
 refuse every time."
 
-Why a `to gains a link` dry-run result is skipped and reported rather than auto-fixed:
-"(the librarian/another pass owns the target-side write). **This is the common outcome,
-not an edge case** — most one-sided-link defects are THIS page having the only copy of
-the link, so expect most of them to end up reported, not auto-fixed, here. That is IRON
-RULE 3 (single-page) working as intended, not a malfunction."
+Why a `to gains a link` dry-run result is left to the link script (janitor#362): a plain call with
+this page as `--page` guards this page's bytes, not the target's, and nothing stops it writing a
+harness note or a tombstone. The script passes the TARGET as `--page` and filters both. It is the
+one sanctioned second-page write of this pass (IRON RULE 3 covers the pass's own edits).
 
 ## Execution context and what this is
 

@@ -3811,6 +3811,17 @@ def test_every_self_deduping_detector_is_on_the_roster_and_uses_emit_once() -> N
         assert "emit_forget" not in src, (name, reason)
 
 
+def test_the_roster_drops_the_claudemd_queue_and_holds_the_two_new_detectors() -> None:
+    """janitor#374: the CLAUDE.md queue never drained and is retired. janitor#460 and #463: a detector that is not on
+    the roster never runs. Every roster name must have its file."""
+    dispatch = _import_dispatch()
+    rows = {name: interval for name, interval, _ in dispatch._DETECTORS}
+    assert "claudemd-migration-queue" not in rows
+    assert "claudemd-migration-queue" not in dispatch._ADVISORY_DETECTORS
+    assert (rows.get("second-autocommit"), rows.get("bloodwork-disk")) == (3600, 3600)
+    assert [n for n in rows if not (_PROJECT_ROOT / "scripts" / "detectors" / f"{n}.py").is_file()] == []
+
+
 def test_keep_going_nudge_payload_carries_the_board(env_isolation: dict) -> None:
     """End-to-end: the emitted [janitor-resume] payload names the open cards."""
     dispatch = _import_dispatch()

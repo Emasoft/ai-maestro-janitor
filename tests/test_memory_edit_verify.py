@@ -19,6 +19,7 @@ _PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts" / "lib"))
 
 import memory_edit_verify as v  # noqa: E402
+import memory_settings  # noqa: E402
 
 sys.path.insert(0, str(_PROJECT_ROOT / "scripts"))
 import memory_md_redirect_cli as redirect_cli  # noqa: E402
@@ -715,6 +716,123 @@ def test_mirror_preservation_ok_when_the_mirror_wraps_the_paragraph():
     wiki = "## Rotator\nThe OAuth rotator retries three times\nthen fails after a long\nbackoff window.\n"
     ok, missing = v.mirror_preservation_ok(buffer, wiki)
     assert ok and missing == []
+
+
+def test_mirror_preservation_ok_when_the_mirror_code_spans_a_link():
+    """janitor#362: the write gate accepts a link to a harness note only as `[[x]]`; dropping it still fails."""
+    bare = "The OAuth rotator backoff is described in [[other-note]] today."
+    spanned = "The OAuth rotator backoff is described in `[[other-note]]` today."
+    for note, page in ((bare, spanned), (spanned, bare)):
+        ok, missing = v.mirror_preservation_ok([("rotator.md", note)], page + "\n")
+        assert ok and missing == []
+
+    ok, _ = v.mirror_preservation_ok([("rotator.md", bare)], "The OAuth rotator backoff is described in today.\n")
+    assert not ok
+
+
+def _harvest_root(tmp_path, monkeypatch) -> tuple[Path, str]:
+    """One curated page mirroring `good.md`, plus `bad.md` that no page mirrors."""
+    monkeypatch.setenv("JANITOR_MEMORY_SETTINGS_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("JANITOR_GLOBAL_STATE_DIR", str(tmp_path / "gstate"))
+    fact = "The retry cap is three attempts then a hard fail."
+    root = tmp_path / "memory"
+    root.mkdir()
+    (root / "retry-topic.md").write_text(_note(name="retry-topic", body=fact), encoding="utf-8")
+    (root / "good.md").write_text(f"---\nname: good\n---\n{fact}\n", encoding="utf-8")
+    (root / "bad.md").write_text("---\nname: bad\n---\nThis fact was never mirrored into any page.\n", encoding="utf-8")
+    return root, fact
+
+
+def test_harvest_gate_stamps_a_mirrored_note_despite_an_unmirrorable_one(tmp_path, monkeypatch):
+    """janitor#403: one note that cannot be mirrored must not keep the others unstamped."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+    assert len(missing) == 1 and missing[0].startswith("bad.md:")
+    assert memory_settings.harvest_note_is_mirrored("LOCAL", str(root), "good.md", (root / "good.md").read_text(encoding="utf-8"))
+
+
+def test_harvest_gate_does_not_recheck_a_watermarked_note(tmp_path, monkeypatch):
+    """janitor#403: a mirror reworded after the stamp must not block later runs."""
+    root, fact = _harvest_root(tmp_path, monkeypatch)
+    v.harvest_verify_and_stamp("LOCAL", root)
+    (root / "retry-topic.md").write_text(_note(name="retry-topic", body="Reworded since."), encoding="utf-8")
+
+    _, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert [m.split(":")[0] for m in missing] == ["bad.md"]
+
+
+@pytest.mark.parametrize(
+    ("note", "gap", "closest"),
+    [
+        ("---\nname: s\n---\n- retry twice\n- port 80\n", "port 80", "one-topic.md"),
+        ("---\nname: s\ndescription: \"port 80\"\n---\n", "port 80", "every page"),
+        ("---\nname: s\n---\nsee [[ports]]\n", "see [[ports]]", "every page"),
+        ("---\nname: s\n---\n## Notes and lessons learned\n\nport 80\n", "port 80", "every page"),
+        ("---\nname: s\n---\n# Port 80\n", "port 80", "every page"),
+        ("---\nname: s\ndescription: \"retry twice\"\n---\n# Port 80\n", "port 80", "one-topic.md"),
+        ("---\nname: s\n---\n#42 on port 80\n", "#42 on port 80", "every page"),
+        ("---\nname: s\ndescription: >-\n  retry twice\n  port 80\n---\n", "port 80", "one-topic.md"),
+        ("---\nname: s\n---\n1. port 80\n", "port 80", "every page"),
+    ],
+    ids=["short lines", "description only", "a link", "under the lessons heading", "heading only", "title and description", "a number sign", "block description", "numbered"],
+)
+def test_harvest_gate_stamps_a_short_note_only_when_one_page_holds_it_all(tmp_path, monkeypatch, note, gap, closest):
+    """janitor#403: unchecked it would be stamped for nothing, never stamped it would call the agent for ever."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "short.md").write_text(note, encoding="utf-8")
+    (root / "one-topic.md").write_text(_note(name="one-topic", body="We retry twice, not on port 8080, 80.5 or no-port 80: port 80.5."), encoding="utf-8")
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+    assert "short.md" not in stamped
+    assert f"short.md: its short text must stand on one page; {closest} still lacks: {gap}" in missing
+
+    (root / "two-topic.md").write_text(_note(name="two-topic", body="We retry twice (#42 on port 80), see `[[ports]]`."), encoding="utf-8")
+    assert v.harvest_verify_and_stamp("LOCAL", root)[0] == ["short.md"]
+
+
+def test_harvest_gate_stamps_a_note_without_words(tmp_path, monkeypatch):
+    """janitor#403: there is nothing to mirror, so it must not call the agent again."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "blank.md").write_text("---\nname: blank\n---\n\n---\n", encoding="utf-8")
+    assert "blank.md" in v.harvest_verify_and_stamp("LOCAL", root)[0]
+
+
+def test_harvest_gate_goes_on_past_an_unreadable_note(tmp_path, monkeypatch):
+    """janitor#403: a note sorted first must not abort the notes after it."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "a_binary.md").write_bytes(b"\xff\xfe not utf-8")
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+    assert "a_binary.md: not verified (unreadable)" in missing
+
+
+def test_harvest_gate_goes_on_past_a_note_with_two_lessons_headings(tmp_path, monkeypatch):
+    """janitor#403: the body extractor raises on such a note; only that note is reported."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    heading = "## Notes and lessons learned\n"
+    (root / "a_twice.md").write_text(f"---\nname: a_twice\n---\n{heading}{heading}", encoding="utf-8")
+
+    stamped, missing = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
+    assert "a_twice.md: not verified (more than one lessons heading)" in missing
+
+
+def test_harvest_gate_goes_on_past_an_unreadable_legacy_page(tmp_path, monkeypatch):
+    """janitor#403: a bad page under wikimem/ only leaves the corpus; the notes are still checked."""
+    root, _ = _harvest_root(tmp_path, monkeypatch)
+    (root / "wikimem").mkdir()
+    (root / "wikimem" / "old.md").write_bytes(b"\xff\xfe not utf-8")
+
+    stamped, _ = v.harvest_verify_and_stamp("LOCAL", root)
+
+    assert stamped == ["good.md"]
 
 
 def test_memory_md_redirect_cli_rewrites_only_the_target(tmp_path):

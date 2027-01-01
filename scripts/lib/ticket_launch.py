@@ -58,6 +58,11 @@ def run() -> None:
     # A beat that finds no project asks for no launch and used to leave no trace: 145 of the 148 beats after 2026-12-22 12:46,
     # with tickets and chores due in most projects (TRDD-UUAS4BOM).
     gaps = fleet_scan.last_scan_gaps
+    if gaps.get("ps_failed"):
+        # Raised, not only logged: an unread process list gives the same empty result as a host with no project. 221 of 240
+        # beats saw no project, and this is the suspected cause (TRDD-UUAS4BOM). From the third failure in a row the daemon
+        # waits longer between beats, one hour more at most, and opens a ticket about it.
+        raise RuntimeError("beat: the process list could not be read, so no project was looked at")
     unlisted: list[str] = []
     for root in sorted(roots):
         try:

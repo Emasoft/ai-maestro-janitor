@@ -261,6 +261,14 @@ def test_a_beat_that_sees_no_project_says_why(env: Env, monkeypatch: pytest.Monk
     assert "0 project(s) from 3 claude process(es); folder unknown for 1; not allowed to see: ['/x/p']; state not listed: none" in log
 
 
+def test_a_beat_without_a_process_list_fails_instead_of_passing_for_idle(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    """TRDD-UUAS4BOM: `ps` gave nothing in time, which looked exactly like a host with no project."""
+    monkeypatch.setattr(ticket_launch.fleet_scan, "gather_fleet", lambda *, now: [])
+    monkeypatch.setattr(ticket_launch.fleet_scan, "last_scan_gaps", {"processes": 0, "no_folder": 0, "refused": [], "ps_failed": True})
+    with pytest.raises(RuntimeError, match="process list could not be read"):
+        ticket_launch.run()
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root may list every folder")
 def test_a_beat_names_a_project_it_sees_but_may_not_list(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
     root = env.project("p")

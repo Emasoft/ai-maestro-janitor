@@ -1279,6 +1279,15 @@ def test_harvest_has_work_true_for_unmirrored_raw_note(tmp_path, monkeypatch):
     assert mcp.harvest_has_work("LOCAL", tmp_path) is True
 
 
+def test_harvest_has_work_skips_a_note_that_is_not_utf8(tmp_path, monkeypatch):
+    """janitor#403: such a note used to raise; as work it would call the agent for ever, since nothing can mirror it."""
+    _isolate_gstate(monkeypatch, tmp_path)
+    (tmp_path / "a_binary.md").write_bytes(b"\xff\xfe not utf-8")
+    assert mcp.harvest_has_work("LOCAL", tmp_path) is False
+    _curated(tmp_path, "raw.md", tier=None, type_="reference")
+    assert mcp.harvest_has_work("LOCAL", tmp_path) is True, "the notes after it still count"
+
+
 def test_harvest_has_work_false_when_all_pages_curated(tmp_path, monkeypatch):
     """Every top-level page already curated -> nothing to mirror (the exact
     corpus shape of the two live 2026-07-08 no-op passes this gate kills)."""

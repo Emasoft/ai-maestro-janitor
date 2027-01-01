@@ -3,9 +3,9 @@
 #
 # `lean-ctx` is a machine-global shell-allowlist wrapper that gates the Bash
 # tool. On a machine that runs it, the heartbeat cron's bare
-# `dispatcher-stub.py` invocation (and a handful of dash-flags the dispatcher
-# passes) are BLOCKED until the allowlist explicitly permits them. The ONLY
-# correct, safe fix is the ADDITIVE `lean-ctx allow <cmd>` — it merges the token
+# `dispatcher-stub.py` invocation is BLOCKED until the allowlist explicitly
+# permits it. The ONLY correct, safe fix is the ADDITIVE `lean-ctx allow <cmd>`
+# — it merges the token
 # into the user's allowlist over the built-in defaults and is idempotent (prints
 # "already allowed" on a repeat). It is NEVER correct to disable shell security
 # (`shell_security=off`) or to redefine `shell_allowlist` wholesale: both open
@@ -34,21 +34,14 @@ try:
 except ImportError:
     from exe_path import exe  # type: ignore[no-redef]  # detector / test context: scripts/lib on sys.path
 
-# The exact tokens the janitor heartbeat needs on the lean-ctx allowlist:
-#   - dispatcher-stub.py — the cron's bare-script invocation (the primary block)
-#   - uv / python3       — the interpreters the stub + dispatch.py run under
-#   - git / memgrep      — invoked by detectors and the memory-recall path
-#   - -d                 — a dash-flag the dispatcher passes that lean-ctx gates
-# Held as a module-level tuple so the pure accessor below is the SINGLE source
-# of truth and tests can assert the list without any I/O.
-_REQUIRED_TOKENS: tuple[str, ...] = (
-    "dispatcher-stub.py",
-    "uv",
-    "python3",
-    "git",
-    "memgrep",
-    "-d",
-)
+# The ONE token the janitor puts on the lean-ctx allowlist: the stub the cron
+# prompt runs by its bare path. The allowlist is machine-wide and serves every
+# Bash call in every project, so a token added here is granted far beyond the
+# heartbeat: `uv` and `python3` run arbitrary code, and `git`, `memgrep`, `-d`
+# are the user's own choice. Do NOT add one back (TRDD-B625D6E9). Tokens an
+# earlier version already granted are left alone: removing them would edit the
+# user's own permission settings.
+_REQUIRED_TOKENS: tuple[str, ...] = ("dispatcher-stub.py",)
 
 # Per-call cap. `lean-ctx allow` is a fast local config edit; 10 s is generous
 # headroom so a wedged wrapper can never park session start.

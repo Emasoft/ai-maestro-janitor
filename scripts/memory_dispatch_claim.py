@@ -219,25 +219,6 @@ def exhausted_records(state_dir: Path, now: int) -> set[Path]:
     return {state_dir / f"{PENDING_PREFIX}{i}.json" for i, mark in launched.items() if omm.is_exhausted(mark, now=now)}
 
 
-def _matching_records(
-    state_dir: Path, prefix: str, chore: str | None, scope: str | None
-) -> list[tuple[str, dict]]:
-    """`(dispatch_id, payload)` pairs for every well-formed record under `prefix` whose
-    `intervention`/`scope` match the given filters — `None` accepts anything. Shared by
-    `_resolve_claim` (over `CLAIMED_PREFIX`) and `complete`'s already-expired fallback
-    (over `EXPIRED_PREFIX`), so the two never apply the filter differently."""
-    out: list[tuple[str, dict]] = []
-    for path in sorted(state_dir.glob(f"{prefix}*.json")):
-        payload, malformed = omm.read_record(path)
-        if malformed or payload is None:
-            continue
-        if chore is not None and str(payload.get("intervention") or "") != chore:
-            continue
-        if scope is not None and str(payload.get("scope") or "") != scope:
-            continue
-        out.append((path.name[len(prefix):-len(".json")], payload))
-    return out
-
 def _reports_dir_candidates(state_dir: Path) -> list[Path]:
     """Ordered, de-duplicated report-dir candidates for `state_dir`'s project — the
     MAIN checkout's reports dir first (when `git worktree list` resolves it), then the
@@ -453,9 +434,7 @@ def claims_blocking_marker(state_dir: Path, chore: str, scope: str, root: str) -
     pending target is (`scope`, `root`).
 
     Dispatch path only (janitor#366 / TRDD-7RVC9T6V). An empty `scope` matches every scope, and
-    an empty `root` on either side matches any root, so a root-less claim still blocks. The
-    strict `_matching_records` is untouched: `_resolve_claim` and `complete` never see this
-    wildcard."""
+    an empty `root` on either side matches any root, so a root-less claim still blocks."""
     out: list[tuple[str, dict]] = []
     for path in sorted(state_dir.glob(f"{CLAIMED_PREFIX}*.json")):
         payload = _read_claim_record(path)
@@ -470,37 +449,6 @@ def claims_blocking_marker(state_dir: Path, chore: str, scope: str, root: str) -
             continue
         out.append((path.name[len(CLAIMED_PREFIX):-len(".json")], payload))
     return out
-
-
-def _resolve_claim(
-    state_dir: Path, cmd: str, chore: str | None, scope: str | None
-) -> tuple[str, dict] | int:
-    """Resolve the one in-flight CLAIMED dispatch matching (chore, scope) — both given, or
-    neither. Replaces the retired `current-claim` marker file (2026-09-15 review of
-    `4a5d3434`): the `memory-maint-claimed-<id>.json` record already carries
-    `intervention`/`scope`, so a second file duplicating that state was pure risk — it
-    could point at a claim that had since completed or expired — with no information the
-    record itself did not already hold. Returns `(dispatch_id, payload)` on exactly one
-    match; on zero or multiple matches, prints a diagnostic and returns the exit code 2
-    the caller should return."""
-    matches = _matching_records(state_dir, CLAIMED_PREFIX, chore, scope)
-    if not matches:
-        where = f" for {chore}/{scope}" if chore and scope else ""
-        print(
-            f"memory_dispatch_claim: {cmd}: no claim in flight{where} in {state_dir}",
-            file=sys.stderr,
-        )
-        return 2
-    if len(matches) > 1:
-        listing = ", ".join(m[0] for m in matches)
-        pick = "--claim-id"
-        print(
-            f"memory_dispatch_claim: {cmd}: multiple claims in flight ({listing}) — "
-            f"pass {pick} to pick one",
-            file=sys.stderr,
-        )
-        return 2
-    return matches[0]
 
 
 class StateDirMismatch(Exception):
@@ -958,48 +906,41 @@ def _run_complete(argv: list[str]) -> int:
     return 2
 
 def _run_report_path(argv: list[str]) -> int:
-    """`report-path --state-dir <dir> [--claim-id <id>] [--chore <chore>] [--scope <scope>]` —
-    prints a claim's recorded `report` field, so a curator READS BACK the path `claim` (or
-    `set-report`) already wrote instead of retyping it (janitor#242 follow-up, 2026-09-16):
-    a mistyped path used to abort the pass with the claim left open, since a missing/garbled
-    header match makes the claim indistinguishable from an orphaned one.
+    """`report-path --state-dir <dir> --claim-id <id>` — prints a claim's recorded `report`
+    field, so a curator READS BACK the path `claim` (or `set-report`) already wrote instead
+    of retyping it (janitor#242 follow-up, 2026-09-16): a mistyped path used to abort the
+    pass with the claim left open, since a missing/garbled header match makes the claim
+    indistinguishable from an orphaned one.
 
-    A curator passes `--claim-id` (janitor#385): it reads that record, claimed or expired,
-    and no other; `--chore`/`--scope` are then ignored. Without it, `--chore` and `--scope`
-    are OPTIONAL and INDEPENDENT and `_resolve_claim` picks the single matching CLAIMED
-    record, which may belong to another pass. An empty `--scope` is always an error.
+    The id is REQUIRED (janitor#385): "the one claim in flight" gave a pass the report path of
+    another one, and it wrote into that report. The record may be CLAIMED or already EXPIRED.
+    `--chore`/`--scope` are still parsed, and unused, so a command written for the older form
+    gets the message below instead of an argparse usage error.
 
     Prints ONLY the bare path on stdout, nothing else — a caller does
     `REPORT_FILE="$(... report-path ...)"`, so a second line would corrupt the captured
-    value. Exit 1 (not `_resolve_claim`'s own 2) on zero/multiple claims or an
-    empty/missing `report` field — this verb's one job is "give me the path", and any
-    of those is simply "no path to give"."""
+    value. Exit 2 without an id, 1 when there is no such claim or it has no `report` field."""
     ap = argparse.ArgumentParser(
         prog="memory_dispatch_claim.py report-path",
         description="Print a claim's recorded report path.",
     )
     ap.add_argument("--state-dir", required=True)
-    ap.add_argument("--claim-id", default=None, help="the CLAIM_ID your claim step printed")
+    ap.add_argument("--claim-id", default="", help="the CLAIM_ID your claim step printed")
     ap.add_argument("--chore", default=None, choices=CHORES)
     ap.add_argument("--scope", default=None)
     args = ap.parse_args(argv)
-    state_dir = Path(args.state_dir)
 
-    if args.scope is not None and args.scope == "":
-        print("memory_dispatch_claim: report-path: empty --scope", file=sys.stderr)
+    if not args.claim_id:
+        print(
+            "memory_dispatch_claim: report-path: refused without a claim id — add "
+            "`--claim-id <CLAIM_ID>` with the CLAIM_ID=<id> your claim step printed",
+            file=sys.stderr,
+        )
+        return 2
+    payload = _record_by_id(Path(args.state_dir), args.claim_id)
+    if payload is None:
+        print(f"memory_dispatch_claim: report-path: no claim {args.claim_id!r}", file=sys.stderr)
         return 1
-
-    if args.claim_id is not None:
-        found = _record_by_id(state_dir, args.claim_id)
-        if found is None:
-            print(f"memory_dispatch_claim: report-path: no claim {args.claim_id!r}", file=sys.stderr)
-            return 1
-        payload = found
-    else:
-        resolved = _resolve_claim(state_dir, "report-path", args.chore, args.scope)
-        if isinstance(resolved, int):
-            return 1
-        _dispatch_id, payload = resolved
     report = str(payload.get("report") or "")
     if not report:
         print("memory_dispatch_claim: report-path: claim has no report field", file=sys.stderr)

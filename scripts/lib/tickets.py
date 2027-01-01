@@ -101,7 +101,13 @@ KIND_REGISTRY: dict[str, Kind] = {
 # (janitor#424); wikimem-syntax already files one MEMCORP record per finding, so a LEDGER ticket on top was a
 # second ticket for the same thing (janitor#422). findings_ledger cuts a code to 24 characters, hence
 # MEMORY-LIBRARIA. Only the ADVISORY codes are exempt: a detector that keeps failing is still carded.
-UNFIXABLE_LEDGER_CODES = frozenset({"ITERM-AUTOMATION-TCC", "ADVISORY-MEMORY-LIBRARIA", "ADVISORY-WIKIMEM-SYNTAX"})
+# WHY the CLAUDEMD-MIGRAT and PROJECT-MAP-DRI codes (janitor#374): their rows are about rewriting CLAUDE.md, and
+# the proposal made from them would dispatch that rewrite. The queue detector is retired, but its old rows stay in
+# the ledger for the 7-day window, and project-map-drift still nudges a person about a stale index or map.
+UNFIXABLE_LEDGER_CODES = frozenset({
+    "ITERM-AUTOMATION-TCC", "ADVISORY-MEMORY-LIBRARIA", "ADVISORY-WIKIMEM-SYNTAX",
+    "ADVISORY-CLAUDEMD-MIGRAT", "ADVISORY-PROJECT-MAP-DRI",
+})
 
 SEVERITY_RANK = {"critical": 3, "high": 2, "medium": 1, "low": 0}
 

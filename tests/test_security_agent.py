@@ -28,7 +28,6 @@ _EXPECTED_SKILLS = {
     "janitor-dependabot-doctor",
     "janitor-fork-pr-cache-audit",
     "janitor-github-workflow-doctor",
-    "janitor-github-workflow-create",
     "janitor-branch-protection-setup",
     "janitor-skill-bundle-audit",
 }
@@ -58,8 +57,38 @@ def test_agent_identity_and_model() -> None:
 
 
 def test_agent_declares_exactly_the_security_skills() -> None:
-    """Its skills list is EXACTLY the 8 security skills — no more, no less."""
+    """Its skills list is EXACTLY the 7 security skills — no more, no less."""
     assert set(_frontmatter()["skills"]) == _EXPECTED_SKILLS
+
+
+def test_security_agent_has_no_workflow_create_domain() -> None:
+    """The agent offers no domain that creates a GitHub repo (TRDD-KMKJMUUL)."""
+    assert "WORKFLOW-CREATE" not in _body()
+    assert "janitor-github-workflow-create" not in _body()
+
+
+def test_workflow_create_skill_never_pushes_or_defaults_public() -> None:
+    """The create skill asks first, makes a repo private by default and pushes only on confirmation (TRDD-KMKJMUUL)."""
+    root = _PROJECT_ROOT / "skills" / "janitor-github-workflow-create"
+    for doc in (root / "SKILL.md", root / "references" / "workflow-set-generation.md"):
+        text = doc.read_text(encoding="utf-8")
+        assert "--push" not in text, doc.name
+        commands = [ln for ln in text.splitlines() if "gh repo create" in ln and "--source" in ln]
+        assert commands, doc.name
+        assert all("--private --source" in ln for ln in commands), doc.name
+        assert "explicitly confirms" in text, doc.name
+        assert "Create only on an explicit yes" in text, doc.name
+        assert "nobody to ask" in text, doc.name
+
+
+def test_workflow_create_skips_protection_without_a_remote_main() -> None:
+    """Nothing is pushed, so a new repo has no main to protect; the skill says when to do it (TRDD-KMKJMUUL)."""
+    root = _PROJECT_ROOT / "skills" / "janitor-github-workflow-create"
+    ref = (root / "references" / "workflow-set-generation.md").read_text(encoding="utf-8")
+    assert ref.index('branches/main" >/dev/null') < ref.index("branches/main/protection")
+    skill = (root / "SKILL.md").read_text(encoding="utf-8")
+    assert "run `/janitor-branch-protection-setup`" in skill
+    assert "leave out the `Next:` line" in skill
 
 
 def test_every_declared_skill_dir_exists() -> None:
