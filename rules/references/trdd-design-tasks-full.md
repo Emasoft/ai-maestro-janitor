@@ -272,6 +272,13 @@ tokens (fails safe: stays blocked, never unblocks on the typo — but not what t
 Write comma-free forms (`\{2,3\}` has no bare comma to split on either — escape doesn't help;
 avoid the quantifier shape, or use a character class `[,]`/`a[,]b` instead of a literal comma).
 
+**Where 3-pillars-tasks-management is installed, its rule wins for `blocked`** (janitor#471): its
+tools move a card to `blocked` only when `depends-on:` names another TRDD, and its validator
+reports any other blocked card as an error, whatever `unblock-when:` holds. Write a wait for a date,
+a log line or a decision the way that plugin's rule says. Do not put `unblock-when:` on a card that
+uses `depends-on:`: `trdd-drift` reads `blocked-by:` only, so it would restore the card while the
+TRDD in `depends-on:` is still open.
+
 ### Minimal TRDD (most fields use defaults)
 
 ```yaml

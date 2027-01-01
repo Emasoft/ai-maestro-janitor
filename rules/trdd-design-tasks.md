@@ -127,6 +127,8 @@ Implementation: `scripts/detectors/trdd-drift.py::review_after_epoch`.
 the only human-only kind, never auto-clears) lets `trdd-drift` auto-restore a `blocked` card
 once ALL predicates hold; malformed MUST fail OPEN (stay blocked). Full grammar + migration:
 the reference. Implementation: `scripts/detectors/trdd-drift.py::evaluate_unblock_when`.
+Where 3-pillars-tasks-management is installed, ITS rule decides what may be `blocked`: its tools
+refuse a blocked card that depends on no TRDD (janitor#471).
 
 ## Cross-project scope discriminators
 

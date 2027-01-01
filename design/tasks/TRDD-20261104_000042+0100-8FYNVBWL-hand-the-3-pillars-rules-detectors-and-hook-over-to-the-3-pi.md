@@ -4,7 +4,7 @@ title: Hand the 3-pillars rules, detectors and hook over to the 3-pillars plugin
 column: todo
 status: tasked
 created: 2026-11-04T00:00:42+0100
-updated: 2026-11-04T20:32:40+0100
+updated: 2027-01-01T17:55:33+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -93,3 +93,7 @@ approval-datetime: 2026-11-04T00:00:42+0100
 - 2026-11-04, from the 3-pillars session's reviewer (part of the joint proposal, pending the owner): never open installed_plugins.json or settings.json with encoding="utf-8-sig", and never pass bytes to json.loads, which detects UTF-16 and UTF-32, strips a BOM and decodes with surrogatepass. 3.9.0 must test that each of these gives CANNOT TELL: a file starting with the bytes EF BB BF, and a JSON string holding the raw bytes ED A0 80 (an encoded surrogate). Reported equal on both sides (not checked here): escaped lone surrogates such as \ud800 are accepted; 2e0, 20e-1 and 0.2e1 count as 2 and 1e400 does not; on duplicate keys the last one wins; raw control characters inside strings are rejected. Accepted known divergence: nesting deeper than about 1000 levels, which Python refuses and Node accepts; Claude Code never writes such a file.
 - 2026-11-04, from the review of 1b70eb9f: the presence-test reader must catch Exception, not a list of exception types; RecursionError from nesting deeper than about 1000 levels is a RuntimeError, not a JSONDecodeError, and must give CANNOT TELL instead of crashing the SessionStart hook. An optional third parity test: a UTF-16LE file with no BOM gives CANNOT TELL.
 - 2026-11-04, from the 3-pillars session (peer-reported, not checked here): TRDD-A56JNREB landed as 12deecd on the 3-pillars main branch, local and not pushed. set, append, check-box, move, archive and fix now refuse a card whose frontmatter does not parse, exit 2, write nothing, and print a first stderr line starting 'trddgrep: could not run — <verb> refused, nothing written:' followed by a repair hint; trddgrep edit is not guarded and stays the repair route; move complete on a parent whose npt or eht child does not parse is refused with exit 2 naming the child. Suite reported passing on Node 22 and Node 26 (518 tests). The shared presence-parity fixture is the 3-pillars side's next step.
+
+## Open points
+
+- 2027-01-01T17:55:32+0100 by main-agent@ai-maestro-janitor, from janitor#471: scripts/detectors/trdd-drift.py reads blocked-by only. A card of the 3-pillars plugin with depends-on and a satisfied unblock-when is restored from blocked while the TRDD it depends on is still open. Until the detector is handed over, it has to hold such a card (test: depends-on names an open card, all unblock-when conditions true, the card stays blocked).
