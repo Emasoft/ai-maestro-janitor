@@ -23,13 +23,14 @@ paid on every turn; see [[janitor-architecture]] for the architecture hub.
   `scripts/lib/` sibling-import class mypy structurally cannot (TRDD-BMDZK4RA), and CI's Lint
   job rejected 3.4.14 on 7 of them. Pyright joined the gate 2026-09-04 (TRDD-MYQGMAQZ) and
   FAILS CLOSED — a pyright that cannot be launched blocks the publish rather than warning.
-- Release pipeline: `uv run scripts/publish.py`
+- Release: `uv run scripts/release_guarded.py --patch` (or `--minor`/`--major`; `--dry-run` runs the checks only). It checks branch, clean tree,
+  commit identities and leaks, waits until at most 70% of the CPU is in use, then runs `scripts/publish.py`. Do not start publish.py by hand.
 - Bundled wiki-search crate (memgrep): `cargo install --path scripts/memgrep`
 
 ## Working rules (USER, 2026-08-14 — not optional)
 
 - **NEVER `git push`. Publishing and pushing to GitHub go through `scripts/publish.py`
-  ONLY** (`--patch` / `--minor` / `--major`). The pre-push hook is BRANCH-AWARE: a push of
+  ONLY** (`--patch` / `--minor` / `--major`), started by `scripts/release_guarded.py`. The pre-push hook is BRANCH-AWARE: a push of
   the default branch or any tag runs the full release gate, refused by process ancestry
   unless `publish.py` started it — it re-runs lint, tests and CPV `--strict`
   immediately before the push, which is the point. A FEATURE-branch push is allowed without

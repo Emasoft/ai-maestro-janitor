@@ -92,7 +92,7 @@ def test_the_guard_runs_before_publish_py_is_invoked() -> None:
 def test_the_uv_branch_returns_rather_than_falling_through() -> None:
     """`uv run` must not fall through into the fallback, or a uv host would run the gate twice."""
     text = HOOK.read_text(encoding="utf-8")
-    uv_at = text.index("uv run python scripts/publish.py --gate")
+    uv_at = text.index("uv run --extra dev python scripts/publish.py --gate")
     tail = text[uv_at:]
     assert tail.lstrip().splitlines()[1].strip() == "return $?"
 
