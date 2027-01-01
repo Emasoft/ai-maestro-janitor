@@ -4,7 +4,7 @@ title: Hand over the unfinished work of the old machine and sort its saved branc
 column: todo
 status: tasked
 created: 2027-01-01T21:17:28+0100
-updated: 2027-01-01T21:17:28+0100
+updated: 2027-01-01T21:52:42+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -23,7 +23,7 @@ approval-datetime: 2027-01-01T21:17:28+0100
 
 ## ⏵ STATE — READ THIS FIRST ON RESUME (authoritative; supersedes the body) — 2027-01-01
 
-The project moves to the cloud and the development machine's folder is deleted. Nothing below is started. NEXT ACTION: part A, then part B.
+The project moves to the cloud and the development machine's folder is deleted. Part B is DONE (result below). NEXT ACTION: part A.
 
 Owner orders, verbatim:
 
@@ -31,6 +31,10 @@ Owner orders, verbatim:
 - "old branches with important changes and fixes? if any of those is a TRDD completed, it must be merged"
 - "why on the private repo if they are still relevant? you must only discard what is obsolete"
 - "if you still have pending issues write a TRDD, open a PR or an issue"
+- Part B result, 2027-01-01. Of 8,016 lines missing in `feat/issues-next`, 6,291 had been merged at some time and were replaced later. The entries that held never-merged product code were read one by one: superseded, rejected, or already fixed another way. `worktree-agent-ad55b68799d2d9c8c` (8BNV75TV) was rejected on purpose, see commit 445f05be7. No finished card has unmerged work.
+- One thing was worth keeping: the patch for issue 410. It loosens secret patterns, so it waits for the owner's decision. It is `docs_dev/issue-410-numeric-literals.patch` on the branch `dev-files`. The tests for TRDD-ZYX8B2RA are there too, in `tests_dev/`.
+- Branch `dev-files`: the 157 files of the gitignored `*_dev` folders that an open card, a spec, the memory or the code still names, at their original paths, private paths and secrets masked. Everything else in those folders was obsolete. Never merge that branch into a release branch: the plugin validator fails a tracked file that is also gitignored.
+- The bundle is deleted from the private repository. That repository now holds only what may not be public.
 
 ## Where things are
 
@@ -46,7 +50,7 @@ Owner orders, verbatim:
 3. Publish with `uv run scripts/release_guarded.py --patch` from that branch.
 4. Look at the CI run. It failed for 3.13.4 and 3.13.5; the fix for 3.13.5 (f0d7eb592) has not been seen passing on Linux.
 
-## Part B, sort the 134 entries
+## Part B, sort the 134 entries (DONE 2027-01-01, the result is in STATE; kept as the record)
 
 Comparison of 2027-01-01 against `feat/issues-next`: 15 entries have no line that is missing there. They are obsolete. The others have missing lines. A missing line is not proof of missing work: it can be an older wording of something that was merged later. Each needs a look.
 
@@ -91,8 +95,8 @@ Delete the bundle from the private repository when every entry is decided.
 ## Acceptance
 
 - [ ] 3.13.6 is published and its CI run passed
-- [ ] every one of the 134 entries is merged, pushed as a branch, or discarded with a reason here
-- [ ] the bundle is deleted from the private repository
+- [x] every one of the 134 entries is merged, pushed as a branch, or discarded with a reason here
+- [x] the bundle is deleted from the private repository
 
 ## Approval log
 
