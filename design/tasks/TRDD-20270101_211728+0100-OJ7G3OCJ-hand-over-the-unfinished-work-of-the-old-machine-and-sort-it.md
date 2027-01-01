@@ -31,17 +31,17 @@ Owner orders, verbatim:
 - "old branches with important changes and fixes? if any of those is a TRDD completed, it must be merged"
 - "why on the private repo if they are still relevant? you must only discard what is obsolete"
 - "if you still have pending issues write a TRDD, open a PR or an issue"
-- Part B result, 2027-01-01. Of 8,016 lines missing in `feat/issues-next`, 6,291 had been merged at some time and were replaced later. The entries that held never-merged product code were read one by one: superseded, rejected, or already fixed another way. `worktree-agent-ad55b68799d2d9c8c` (8BNV75TV) was rejected on purpose, see commit 445f05be7. No finished card has unmerged work.
-- One thing was worth keeping: the patch for issue 410. It loosens secret patterns, so it waits for the owner's decision. It is `docs_dev/issue-410-numeric-literals.patch` on the branch `dev-files`. The tests for TRDD-ZYX8B2RA are there too, in `tests_dev/`.
-- Branch `dev-files`: the 157 files of the gitignored `*_dev` folders that an open card, a spec, the memory or the code still names, at their original paths, private paths and secrets masked. Everything else in those folders was obsolete. Never merge that branch into a release branch: the plugin validator fails a tracked file that is also gitignored.
-- The bundle is deleted from the private repository. That repository now holds only what may not be public.
+- Part B result, 2027-01-01. Of 8,016 lines missing in `feat/issues-next`, 6,291 had been merged at some time and were replaced later. The never-merged product code and the names of the never-merged tests were read, except for entries with fewer than 3 such lines: superseded, rejected, or already fixed another way. Never-merged card and report text was only looked at for the recent stashes. `worktree-agent-ad55b68799d2d9c8c` (8BNV75TV) was rejected on purpose, see commit 445f05be7. No finished card with unmerged work was found.
+- One thing was worth keeping: the patch for issue 410. It loosens secret patterns, so it waits for the owner's decision. It is `docs_dev/issue-410-numeric-literals.patch` on the branch `dev-files`. WARNING: masking changed three comment lines and four test values in it (`[REDACTED]`, `[REDACTED-BY-SECRET-SHIELD...]`, `[sample-id]`), so its tests must get their sample values back before it is used. The unaltered change is `refs/keep/stash-3` in the old bundle. The tests for TRDD-ZYX8B2RA are there too, in `tests_dev/`.
+- Branch `dev-files`: the 157 files of the gitignored `*_dev` folders that an open card, a spec, the memory or the code still names, at their original paths, private paths and secrets masked. The rest of those folders was judged obsolete by name and by this rule, not read. Left out although an open card names them: raw logs, corpora, caches and folders of copies, and files that hold private text. Five of the private ones are in the private repository under `kept-private/`. Never merge that branch into a release branch: the plugin validator fails a tracked file that is also gitignored.
+- The bundle and the archives of old reports are deleted from the private repository, which now holds only what may not be public. They stay in its git history: `git show 0a9e7c4:git/local-only.bundle`.
 
 ## Where things are
 
 - Everything meant for 3.13.6 is on the branch `feat/issues-next`. It is not merged into `main` and not published. `main` is 3.13.5.
 - The Claude Code mods migration is on `feat/mods-migration`, unfinished (TRDD-WUIN2IGF).
-- Work that was only on the old machine is in the private companion repository, in the file `git/local-only.bundle`: 134 entries (branches, stashes, uncommitted edits). Its README says how to get one back.
-- `handoff/bundle-comparison.json` in the same repository lists, for each entry, the files and the number of added lines that exist nowhere in `feat/issues-next`, and the column of each TRDD the entry names.
+- Work that was only on the old machine was in a bundle of 134 entries (branches, stashes, uncommitted edits). It is sorted, see STATE.
+- The work files of the gitignored `*_dev` folders are on the branch `dev-files`.
 
 ## Part A, publish 3.13.6
 
