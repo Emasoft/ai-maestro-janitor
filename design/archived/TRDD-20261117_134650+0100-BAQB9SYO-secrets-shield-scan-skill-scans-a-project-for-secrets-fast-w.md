@@ -1,10 +1,10 @@
 ---
 trdd-id: BAQB9SYO
 title: secrets-shield-scan skill scans a project for secrets fast, with Rust only where measured hot
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-17T13:46:50+0100
-updated: 2026-11-29T15:53:25+0100
+updated: 2026-12-27T17:32:06+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -146,10 +146,10 @@ implementation-commits: [32cc16f5, e3a058a9, 92eb3472, 08a8e8f2, c06cecd4, a221c
 ## Checklist
 - [x] increment 0 measurement report
 - [x] TRDD-L1I0FP5T increment 5 landed (entry point)
-- [ ] increment 1 scan mode with fixtures
-- [ ] increment 2 accelerator with on/off parity
-- [ ] increment 3 redact mode gated on the vault
-- [ ] released in a janitor version and installed
+- [x] increment 1 scan mode with fixtures, without git history (32cc16f5, a221ceb1; history is TRDD-QWD53NHM, the read timing is TRDD-LJSST2WL)
+- [~] ~~increment 2 accelerator with on/off parity~~ moved to TRDD-LJSST2WL
+- [x] increment 3 redact mode gated on the vault (0c52f0b3, 0f96e75c, c6270b48; acceptance run 3 of 2026-11-18: 6 transcripts redacted and restored byte for byte)
+- [x] released in a janitor version and installed (v3.9.9 and later; 3.13.5 is installed here)
 
 ## Notes and lessons learned
 
@@ -162,7 +162,13 @@ implementation-commits: [32cc16f5, e3a058a9, 92eb3472, 08a8e8f2, c06cecd4, a221c
 - 2026-11-18T10:30:00+0100 — stays in dev across release 3.9.9 (main-agent): 3.9.9 ships increment 1 without the history option (now TRDD-QWD53NHM) and increment 3 (redact mode with the vault); the last box, released and installed, is ticked after the install, and the card then moves to complete. The rest of its scope lives in TRDD-QWD53NHM, TRDD-LJSST2WL, TRDD-VD8UAXGF, TRDD-ANTE5721 and TRDD-JYZAL6HW.
 - 2026-11-20T04:14:10+0100 main-agent: stays in dev across the next patch release (after v3.9.8); its open work spans several releases and is not finished, so no column move is made for the publish.
 - 2026-11-29T15:53:25+0100 — column → todo by main-agent@ai-maestro-janitor. Re-columned before release 3.11.0: no commit in that release cites this card and no worker is on it now (last card update 2026-11-20); work resumes from todo after the release.
+- 2026-12-27T17:31:49+0100 by main-agent@ai-maestro-janitor: closing by its own split line of 2026-11-18: scan mode without history and redact mode are released and installed. Open work lives on TRDD-QWD53NHM (git history), TRDD-LJSST2WL (Rust, and the read timing C4, handed over today), TRDD-VD8UAXGF (large files), TRDD-ANTE5721 (marker kinds). The account home on Linux is covered by vault.test.ts, which runs in the Linux checks on GitHub.
+- 2026-12-27T17:32:06+0100 — COMPLETE by main-agent@ai-maestro-janitor. archived as complete (from column todo).
 
 ## Owner orders
 
 2026-11-18 (verbatim): "you forgot that i told you that the secrets-shield must not only scan and redact the context and the jsonl transcripts in realtime, preventing agents to ever read or send via api a secret (like the installed mod partially does, but it is incomplete) but also to prevent committing secrets with executing the secrets-scanner on the committed files at each commit? before that git cliff will create the changelog (otherwise there is the risk of publishing secrets in the very release logs of github, or metadata of npm, bun or pypi packages!)? What are you doing now? implement those immediately. secrets-shield must be blazing fast (with its performance critical core routines optimized in rust) and always on when the janitor is armed!"
+
+## Acceptance
+
+- [x] Every line of the Checklist section is done or names the card that took it over

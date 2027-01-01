@@ -1,10 +1,10 @@
 ---
 trdd-id: DLU7IZG2
 title: Require Secret Shield on successful tracked pre-commit paths (janitor#400)
-column: todo
-status: tasked
+column: complete
+status: archived
 created: 2026-11-30T17:48:37+0100
-updated: 2026-12-17T17:54:07+0100
+updated: 2026-12-27T17:29:50+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -28,13 +28,16 @@ implementation-commits: [ea405c41e, c027f30f2]
 - This concerns scanner reachability, separate from #394 (portable integration) and #399 (ticketless dispatch). PRRD G28.1 protects effective scanning, PRRD G34.1 requires tracking, and PRRD G35.1 preserves owner authority.
 
 ## Acceptance
-- [ ] Do not modify a tracked hook or report enforcement unless the owner-approved integration establishes that Secret Shield runs before every successful exit.
-- [ ] In isolated tests using mocked check outcomes, verify the normal clean commit path runs both checks and scanner failure blocks the commit. A syntax or marker check alone is insufficient.
-- [ ] Leave existing enforcement and valid ticket flow intact. Verify delivery before closing the issue.
+- [x] Do not modify a tracked hook or report enforcement unless the owner-approved integration establishes that Secret Shield runs before every successful exit.
+- [x] In isolated tests using mocked check outcomes, verify the normal clean commit path runs both checks and scanner failure blocks the commit. A syntax or marker check alone is insufficient.
+- [x] Leave existing enforcement and valid ticket flow intact. Verify delivery before closing the issue.
 
 ## Approval log
 
 - 2026-11-30T17:48:37+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T17:29:06+0100 by main-agent@ai-maestro-janitor: the open triage of the bug scanner hits on c027f30f2 is done, by reading each place at the tip of feat/issues-next. Process calls: on-prompt-submit-precommit-gate.py line 162, precommit_wiring.py line 182 and the calls in shield_hook.py start a program found by its full path with a list of arguments and no shell, so there is no command text to inject into. Comparison hits: lines 147 and 148 of the gate hook compare the time and size mark of a file with a remembered one, not a secret, so a constant-time compare has no use there. All false positives, no change. The other open item, the local-hostname hit on an attribute named home, is TRDD-DEN2PKP5.
+- 2026-12-27T17:29:37+0100 by main-agent@ai-maestro-janitor: evidence for the three boxes, all released in v3.12.0 and read, not run today: (1) test_ensure_on_a_tracked_hooks_folder_exits_3_with_manual_review_and_writes_nothing; (2) test_a_successful_chained_hook_still_reaches_the_shield and test_staged_secret_blocks_even_when_the_working_copy_is_clean; (3) test_repo_owned_wiring_is_recognized_and_left_alone. Issue 400 was closed on 2026-12-23.
+- 2026-12-27T17:29:50+0100 — COMPLETE by main-agent@ai-maestro-janitor. archived as complete (from column todo).
 
 ## STATE
 NEXT ACTION: implement done and committed (1737d5794); move the card to complete after the pre-push suite run.

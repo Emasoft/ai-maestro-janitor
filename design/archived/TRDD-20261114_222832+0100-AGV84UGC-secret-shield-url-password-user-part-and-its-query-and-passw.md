@@ -1,10 +1,10 @@
 ---
 trdd-id: AGV84UGC
 title: Secret shield URL password user part and its query and password loops are flagged as a regex denial of service shape
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-11-14T22:28:32+0100
-updated: 2026-11-15T12:03:02+0100
+updated: 2026-12-27T17:28:13+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -69,3 +69,13 @@ Alternatives (not applied): the CPV audit-consent sentinel comment (turns the fi
 - 2026-11-15T11:50:52+0100 — RELEASED 3.9.1 by PLUGIN_SKIP_GITHUB_INTEGRITY=1 uv run scripts/publish.py --patch (exit 0) on 200aed7f; bump commit b20e3618; tags v3.9.1 and ai-maestro-janitor--v3.9.1 pushed atomically; release https://github.com/Emasoft/ai-maestro-janitor/releases/tag/v3.9.1; post-release install smoke test passed; CI not watched; local plugin update waits for the janitor's CI-pass report; open CI risks: the new pinned sanitize-reports install step never ran on Linux, and the serial daemon-integration step (skipped on 3.9.0) never ran this cycle.
 - 2026-11-15T11:52:14+0100 — Attribution for the RELEASED 3.9.1 line above: its facts (publish exit 0, tags, release URL, smoke test passed) were relayed by the main agent from reports_dev/release/*-publish-3.9.1.log; the worker that wrote the line did not read the log.
 - 2026-11-15T12:03:02+0100 — CI PASSED on 3.9.1 (janitor ci-status, main b20e3618); user-scope plugin updated 3.8.13 to 3.9.1 by the main agent (restart pending to apply). Three older local-scope janitor installs (3.8.13, 3.8.10, 3.2.0) are listed, project paths not yet checked. The field checks named in this card and in 8ZY3JU2H and XVJ30M61 can run once a session runs 3.9.1.
+- 2026-12-27T17:27:37+0100 by main-agent@ai-maestro-janitor: DECISION on the spelling gate left open on 2026-11-15 (commit 9f7c4cef): keep it. The spelling check skips hooks/secret-shield/tests/** (.cspell.json line 35). That folder holds made-up keys and passwords, which are not words, and no text that a user reads. Shipped code and texts are still checked. The owner is told and can reverse it by removing that line.
+- 2026-12-27T17:28:13+0100 — COMPLETE by main-agent@ai-maestro-janitor. archived as complete (from column testing).
+
+## Acceptance
+
+- [x] No regex of the flagged shape is left: patterns.ts reads the password with single-class steps, and 3.9.0 and every later release passed the strict validator gate
+- [x] Same results as before: hooks/secret-shield/tests/url-password-walk.test.ts, run in the release gate
+- [x] Field check on the installed 3.13.4 with made-up values, 2026-12-25, by the report of a reading agent: a plain URL password is hidden, a URL with port and query is unchanged, 2,000 colons take 0.16 s, a password of 200,000 characters takes 0.45 s
+- [x] The spelling gate is decided (Approval log, 2026-12-27)
+- [~] ~~A load campaign on this code~~ stays on TRDD-OD5Z90YL

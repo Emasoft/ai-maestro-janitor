@@ -1,10 +1,10 @@
 ---
 trdd-id: 5Q24T9SO
 title: Claude Code 2.1.248-2.1.284 alignment — BREAK-1 heartbeat survival under auto-mode classifier plus the top ADOPTS
-column: testing
-status: tasked
+column: complete
+status: archived
 created: 2026-09-29T02:22:14+0200
-updated: 2026-10-18T03:49:35+0200
+updated: 2026-12-27T17:29:05+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: infra
@@ -27,6 +27,8 @@ Source triage: reports/changelog-align/20260929_022045+0200-code_task-cc-changel
 
 - 2026-09-29T02:22:14+0200 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2026-10-10T12:04:28+0200 — column → testing. five items resolved; item 6 needs a clear inside a Remote Control session, which this CLI session cannot produce
+- 2026-12-27T17:28:20+0100 by main-agent@ai-maestro-janitor: closing. Item 6 is void: it asked for the timing of the janitor injection after a clear in a Remote Control session, and the janitor clear and its injection were removed in a5bca9843 (TRDD-5AFVXQKS). The leftovers are handed over: the untriaged ADOPT and BREAK items to TRDD-0FM50EAW, the rule for invisible characters in a tool-poisoning tag to TRDD-J3936IN5. CORRECTION to the item 5 record: it calls prompt_injection_patterns the injection scanner of the janitor. Checked today: no program imports that library, so it scans nothing. The parity result stands only for the MCP response hook.
+- 2026-12-27T17:29:05+0100 — COMPLETE by main-agent@ai-maestro-janitor. archived as complete (from column testing).
 
 
 ## Verification ledger
@@ -46,3 +48,12 @@ STANDING CAVEAT (mint review, HOLDS): the source triage ran on a free-tier model
 ## Review follow-ups
 
 2026-09-29 scanner-FP-fix review (HOLDS): (1) CURE RESOLVED 2026-09-29 — doc lookup returned, cited from code.claude.com/docs/en/permissions.md + auto-mode-config.md: a Bash rule's * matches ANY text including spaces and crosses path separators, so all three rules match their absolute-path invocations; the classifier is a SECOND gate AFTER permissions — narrow script-path allow rules resolve BEFORE it and stay in effect in auto mode (only broad rules like Bash(*) are suspended, unless autoMode.classifyAllShell: true). The mitigation is REAL: docs-verified mechanism (the load-bearing leg) + runtime CONSISTENT (not path-attribution): 2 post-rule fires executed, but presence-correlation only — a classifier-approve produces identical log output, so the allow-rule path is implicated, not isolated. Rules landed 02:30:46 (settings.local.json mtime, unversioned file — no settings commit exists; the 02:40 boundary earlier cited one in error). ROBUSTNESS PROBE 2026-09-29 02:51 (review CURE: renamed from "discriminating" — it cannot fail; any hypothesis predicting unprompted success predicts this outcome): an invocation with an unusual flag (--definitely-not-a-real-flag-abcxyz, still rule-matched via the trailing *) ran unprompted, exit 0 — the trailing * admits novel argv and the invocation succeeded; consistent with the rule matching, not logged attribution. Attribution is UNOBSERVABLE with available instrumentation (execution is logged; neither the allow-rule match nor the classifier decision is) — the docs leg carries the confirmation. LOW unexcluded: the probe ran in the interactive session, whose approval history for this exact script prefix may have admitted it without consulting either the rules or the classifier. Caveats that survive: the trailing * admits arbitrary argv to the three scripts and any path ending in the same filename (accepted LOW); a literal DATA-dir path would pin tighter but breaks on the version-segment rollover, so the wildcard stays (rollover applies to the two ARM-SCRIPT rules only — the stub rule's DATA path has no version segment). review-after set 2026-10-02 as belt-and-braces for the ADOPTs still unverified. (2) RECORD: (?!\.\w) narrows the four non-mDNS suffixes too — multi-label internal-DNS leaks (service.internal.company.com) now suppressed here; accepted, comment updated same commit. (3) RECORD: _SELF_TEST_FILES comment updated same commit (was stale 'only this file'). (4) LOW open: allow-rule * over-match — literal DATA-dir path preferred where portability allows.
+
+## Acceptance
+
+- [x] Item 1, auto mode and the heartbeat: allow rules and the headless option documented in skills/janitor-arm/SKILL.md, released
+- [x] Item 2, reload after a plugin update: the changelog line covers the plugin menu only, the reload stays
+- [x] Item 3, native prompt cache field: no part of the janitor decides on it, no change
+- [x] Item 4, agent hooks on permission requests: the plugin has none
+- [x] Item 5, native cleaning of prompts: nothing to retire
+- [~] ~~Item 6, injection timing after a clear in a Remote Control session~~ void, the clear is gone (a5bca9843)

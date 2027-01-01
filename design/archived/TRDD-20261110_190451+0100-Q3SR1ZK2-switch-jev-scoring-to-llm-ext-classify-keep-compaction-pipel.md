@@ -1,10 +1,10 @@
 ---
 trdd-id: Q3SR1ZK2
 title: switch jev scoring to llm-ext classify — keep compaction pipeline shape
-column: todo
-status: tasked
+column: superseded
+status: archived
 created: 2026-11-10T19:04:51+0100
-updated: 2026-11-10T19:04:51+0100
+updated: 2026-12-27T17:32:17+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -17,6 +17,7 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-11-10T19:04:51+0100
+superseded-by: [MJJGPOT4]
 ---
 
 # switch jev scoring to llm-ext classify — keep compaction pipeline shape
@@ -26,3 +27,5 @@ Owner directive 2026-11-10: 'if you use jev directly somewhere, switch to use it
 ## Approval log
 
 - 2026-11-10T19:04:51+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T17:32:07+0100 by main-agent@ai-maestro-janitor: superseded. Its target, scripts/jev_compact.py, was removed in a5bca9843 (TRDD-5AFVXQKS). The same owner order of 2026-11-10 also covers the one direct use that is left, memgrep prose, which TRDD-MJJGPOT4 now carries.
+- 2026-12-27T17:32:17+0100 — SUPERSEDED by main-agent@ai-maestro-janitor. archived as superseded (from column todo).
