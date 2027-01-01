@@ -4,7 +4,7 @@ title: The installed shield gate does not scan merges without conflicts, cherry-
 column: todo
 status: tasked
 created: 2027-01-01T17:55:13+0100
-updated: 2027-01-01T17:55:13+0100
+updated: 2027-01-01T18:01:07+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -53,7 +53,9 @@ The scan lets a line pass when a published merge parent already holds it (janito
 - [ ] An installation with pre-commit only is reported as incomplete by `status` and completed by `ensure`
 - [ ] Each test fails when its part is taken out
 - [ ] Issue 470 is answered after the release
+- [ ] Cherry-pick of a line that a published branch already holds: decided and tested. MERGE_HEAD is absent there, so as designed the scan would refuse it. My choice: read CHERRY_PICK_HEAD and let the line pass when that commit is published
 
 ## Approval log
 
 - 2027-01-01T17:55:13+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2027-01-01T18:01:03+0100 by main-agent@ai-maestro-janitor: that --no-verify stops skipping the secret scan is the agent's choice, not an owner order; the owner may veto it before this is built. That a scan in pre-merge-commit refuses already published flagged lines comes from reading the code and the missing MERGE_HEAD; the real scan was not run from that hook.
