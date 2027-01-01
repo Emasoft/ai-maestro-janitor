@@ -233,10 +233,10 @@ def test_process_job_writes_a_redacted_atom_to_the_local_scope(tmp_path: Path, m
         pytest.skip("needs bun and memgrep")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     token = "ghp_" + "aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789"
-    opener = f"why does pytest hang, my token is {token}"
+    opener = f"why does pytest hang, my token is {token}. {EVIDENCE}"
     end = _write_transcript(tmp_path / "s1.jsonl", _turn_rows(opener, "Found it: " + EVIDENCE + ". " + "More detail follows. " * 12))
     keywords = ["pytest hangs", "killpg", "start_new_session", "grandchild survives", "subprocess cleanup", "process group", "test timeout", "daemon test", "orphan process", "popen", "zombie child", "session leader", "test never exits", "wait bound"]
-    answer = [{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "DO NOT start a test child in the test session, BECAUSE killpg misses it. DO pass start_new_session=True.", "keywords": keywords, "scope": "project", "evidence": EVIDENCE}]
+    answer = [{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "A test child started in the test session is missed by killpg.\nreason: killpg signals only the process group of the session that started it.", "keywords": keywords, "scope": "project", "evidence": EVIDENCE}]
     seen_prompt = tmp_path / "prompt-seen.txt"
     _stub_llm_ext(tmp_path / "bin", answer, seen_prompt)
     monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ.get("PATH", ""))
@@ -246,7 +246,10 @@ def test_process_job_writes_a_redacted_atom_to_the_local_scope(tmp_path: Path, m
     assert token not in seen_prompt.read_text(encoding="utf-8")
     local = tmp_path / "home" / ".claude" / "projects" / mdw.memory_scopes.project_slug(str(tmp_path / "proj")) / "memory"
     page = local / "pytest-subprocess-cleanup.md"
-    assert "pytest hangs when a test starts a subprocess without its own session" in page.read_text(encoding="utf-8")
+    written = page.read_text(encoding="utf-8")
+    assert "pytest hangs when a test starts a subprocess without its own session" in written
+    assert "reason: killpg signals only the process group of the session that started it." in written
+    assert "Origin:" not in written and "Evidence quoted" not in written
     again = mdw.process_job(mdw.parse_job(_job(tmp_path, endSize=end, turnId="t2")), _ready_ctx(tmp_path), time.time())
     assert again["atoms"] == {"LOCAL:duplicate": 1}
 
@@ -318,7 +321,7 @@ def test_write_atom_retries_once_on_the_compare_and_swap_refusal_and_only_on_it(
     """Another writer changed the page: one retry, with the hash of the page as it is now. Any other refusal,
     or a second compare-and-swap refusal, ends as refused; no third attempt."""
     cas = "The content of the wikimem file changed since your command was enqueued. Please reread the file first."
-    atom = mdw.mda.validate([{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "DO pass start_new_session=True.", "keywords": ["k" + str(i) for i in range(10)], "scope": "local", "evidence": EVIDENCE}], EVIDENCE)[0][0]
+    atom = mdw.mda.validate([{"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "A test child in the test session is missed by killpg.\nreason: user requirements", "keywords": ["k" + str(i) for i in range(10)], "scope": "local", "evidence": EVIDENCE}], "OWNER: " + EVIDENCE)[0][0]
     for refusals, outcome, attempts in (([cas], "written", 2), (["description too short"], "refused", 1), ([cas, cas], "refused", 2)):
         case = tmp_path / f"case-{len(refusals)}-{outcome}"
         root = case / "memory"
@@ -326,11 +329,71 @@ def test_write_atom_retries_once_on_the_compare_and_swap_refusal_and_only_on_it(
         page = root / "pytest-subprocess-cleanup.md"
         page.write_text("page", encoding="utf-8")
         memgrep, calls = _fake_memgrep(case, refusals)
-        assert mdw.write_atom(memgrep, atom, "LOCAL", root, "owner", None, "2026-11-29") == outcome
+        assert mdw.write_atom(memgrep, atom, "LOCAL", root, None, case / "queue.jsonl", time.time()) == outcome
         hashes = calls.read_text(encoding="utf-8").split()
         assert len(hashes) == attempts
         if outcome == "written":
             assert hashes[0] != hashes[1] and hashes[1] == hashlib.sha256(page.read_bytes()).hexdigest()
+
+def _dup_memgrep(tmp_path: Path) -> tuple[str, Path]:
+    """A memgrep stand-in whose recall always returns one existing atom with the candidate's own description.
+    It logs the first argument of every call, one per line, so a test can tell that nothing was written."""
+    calls = tmp_path / "dup-calls.txt"
+    page = tmp_path / "memory" / "existing.md"
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text("page", encoding="utf-8")
+    script = (
+        "import pathlib, sys\n"
+        f"calls = pathlib.Path({str(calls)!r})\n"
+        "a = sys.argv[1:]\n"
+        "calls.write_text((calls.read_text() if calls.exists() else '') + a[0] + '\\n')\n"
+        "if a[0] == 'recall':\n"
+        "    print('0\\tATOM-AAAA-BBBB\\t\"pytest hangs when a test starts a subprocess without its own session\"')\n"
+        "elif a[0] == 'atom-page':\n"
+        f"    print({str(page)!r})\n"
+        "elif a[0] == 'new-mem-atom':\n"
+        "    sys.exit(1)\n"
+    )
+    return _stub(tmp_path / "bin" / "memgrep", script), calls
+
+
+def _atom_with(lesson: str) -> Any:
+    candidate = {"topic": "pytest-subprocess-cleanup", "description": "pytest hangs when a test starts a subprocess without its own session", "body": "A test child in the test session is missed by killpg.\nreason: user requirements", "keywords": ["k" + str(i) for i in range(10)], "scope": "local", "evidence": EVIDENCE, "lesson": lesson}
+    return mdw.mda.validate([candidate], "OWNER: " + EVIDENCE)[0][0]
+
+
+def test_write_atom_queues_a_duplicate_that_carries_a_lesson_and_writes_nothing(tmp_path: Path) -> None:
+    """A candidate that restates an existing atom and states a lesson is a possible supersession: it goes to the
+    queue file in the worker folder, with the existing atom's locator, and memgrep is asked to write nothing."""
+    memgrep, calls = _dup_memgrep(tmp_path)
+    root = tmp_path / "memory"
+    queue = tmp_path / "state" / mdw.SUPERSEDE_QUEUE_NAME
+    atom = _atom_with("the new state keeps the child in its own process group, which killpg can reach")
+    assert mdw.write_atom(memgrep, atom, "LOCAL", root, None, queue, 1_700_000_000.0) == "supersede-queued"
+    rows = [json.loads(line) for line in queue.read_text(encoding="utf-8").splitlines()]
+    assert rows == [{
+        "ts": 1_700_000_000, "scope": "LOCAL", "existing": "ATOM-AAAA-BBBB", "topic": atom.topic, "description": atom.description,
+        "body": atom.body, "keywords": list(atom.keywords), "lesson": atom.lesson,
+    }]
+    asked = calls.read_text(encoding="utf-8").split()
+    assert "new-mem-atom" not in asked and "new-mem-topic" not in asked
+    assert not list(root.glob("*.jsonl")) and queue.parent != root
+
+
+def test_write_atom_skips_a_duplicate_without_a_lesson(tmp_path: Path) -> None:
+    """No lesson, no supersession: the duplicate is skipped as before and no queue file appears."""
+    memgrep, calls = _dup_memgrep(tmp_path)
+    queue = tmp_path / "state" / mdw.SUPERSEDE_QUEUE_NAME
+    assert mdw.write_atom(memgrep, _atom_with(""), "LOCAL", tmp_path / "memory", None, queue, time.time()) == "duplicate"
+    assert not queue.exists()
+    assert "new-mem-atom" not in calls.read_text(encoding="utf-8").split()
+
+
+def test_atom_body_is_the_validated_body_with_no_origin_line() -> None:
+    """The written text is the fact paragraph and its reason line, nothing about the turn it came from."""
+    atom = _atom_with("")
+    assert mdw.atom_body(atom) == atom.body
+    assert "Origin" not in mdw.atom_body(atom) and EVIDENCE not in mdw.atom_body(atom)
 
 
 def test_read_window_of_the_worker_job_uses_the_turn_bounds(tmp_path: Path) -> None:

@@ -53,6 +53,8 @@ import transcript_redact  # noqa: E402
 import user_mem_lib  # noqa: E402
 
 JOB_VERSION = 1
+# The candidates that restate an existing atom with a lesson wait here for the owner; it sits in the worker folder, never in a memory folder.
+SUPERSEDE_QUEUE_NAME = "memory-distill-supersede-queue.jsonl"
 SETTLE_S = 3.0            # a spool file younger than this may still be being written ($.fs.write is not atomic)
 BROKEN_AFTER_S = 600.0    # a spool file that still does not parse after this is dropped
 SPOOL_CAP = 64            # the most jobs kept; the oldest beyond it are dropped and counted
@@ -454,14 +456,32 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def atom_body(atom: mda.Atom, opener: str, day: str) -> str:
-    return f"{atom.body}\n\nOrigin: distilled by the janitor memory mod from one {opener} turn on {day}. Evidence quoted from the turn: \"{atom.evidence}\""
+def atom_body(atom: mda.Atom) -> str:
+    # WHY nothing is appended: the body is the validated fact paragraph plus its `reason:` line, and a wikimem
+    # records the current state, never how it was reached (PRRD G37.1); an "Origin ... on <day>" line is turn history.
+    return atom.body
 
 
-def write_atom(memgrep: str, atom: mda.Atom, scope: str, scope_root: Path, opener: str, trdd: str | None, day: str) -> str:
-    """Write one atom; return the outcome word (written, duplicate, no-page, refused)."""
+def queue_supersede(queue: Path, atom: mda.Atom, scope: str, existing: str, now: float) -> None:
+    """Append one JSON line to the supersede queue: a candidate that restates an existing atom AND carries a lesson.
+
+    WHY a queue and not a write: replacing an atom is a correction (memgrep `--lesson --supersedes`), and a small
+    local model must never decide that on its own. The owner or the memory agents read the queue. The queue sits in
+    the worker's own state folder, never in a memory folder, so no recall can surface it.
+    """
+    row = {"ts": int(now), "scope": scope, "existing": existing, "topic": atom.topic, "description": atom.description, "body": atom.body, "keywords": list(atom.keywords), "lesson": atom.lesson}
+    queue.parent.mkdir(parents=True, exist_ok=True)
+    with queue.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def write_atom(memgrep: str, atom: mda.Atom, scope: str, scope_root: Path, trdd: str | None, queue: Path, now: float) -> str:
+    """Write one atom; return the outcome word (written, duplicate, supersede-queued, no-page, refused)."""
     placement = mda.place(atom, recall_rows(memgrep, scope, scope_root, atom.description))
     if placement.duplicate_of is not None:
+        if atom.lesson:
+            queue_supersede(queue, atom, scope, placement.duplicate_of, now)
+            return "supersede-queued"
         return "duplicate"
     # A recalled page that is not a file at the scope root (a legacy wikimem/ page) is not appended to.
     page = Path(placement.page) if placement.page and Path(placement.page).is_file() else scope_root / f"{atom.topic}.md"
@@ -476,7 +496,7 @@ def write_atom(memgrep: str, atom: mda.Atom, scope: str, scope_root: Path, opene
     if trdd is not None:
         args += ["--trdd", trdd]
     for _attempt in range(2):
-        ran = _memgrep(memgrep, [*args, "--base-sha256", _sha256(page)], scope, scope_root, stdin=atom_body(atom, opener, day))
+        ran = _memgrep(memgrep, [*args, "--base-sha256", _sha256(page)], scope, scope_root, stdin=atom_body(atom))
         if ran.returncode == 0:
             _memgrep(memgrep, ["validate", str(page)], scope, scope_root)
             _memgrep(memgrep, ["lint", str(page)], scope, scope_root)
@@ -559,7 +579,7 @@ def process_job(job: Job, ctx: Context, now: float) -> dict[str, Any]:
     roots = {"LOCAL": memory_scopes.resolve_local_dir_for(str(job.root)), "PROJECT": project, "USER": user_root if user_root.is_dir() else None}
     ids = sorted(set(_TRDD_RE.findall(redacted)))
     trdd = ids[0] if len(ids) == 1 else None
-    day = time.strftime("%Y-%m-%d", time.localtime(now))
+    queue = ctx.paths.base / SUPERSEDE_QUEUE_NAME
     results: dict[str, int] = {}
     for atom in atoms:
         scope, _why = mda.route(atom, project_ok=project is not None, user_ok=roots["USER"] is not None, names=ctx.names)
@@ -568,7 +588,7 @@ def process_job(job: Job, ctx: Context, now: float) -> dict[str, Any]:
             outcome = "no-root"
         else:
             scope_root.mkdir(parents=True, exist_ok=True)
-            outcome = write_atom(memgrep, atom, scope, scope_root, turn.opener, trdd, day)
+            outcome = write_atom(memgrep, atom, scope, scope_root, trdd, queue, now)
         key = f"{scope}:{outcome}"
         results[key] = results.get(key, 0) + 1
     if project is None:
