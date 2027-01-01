@@ -4,7 +4,7 @@ title: Hand the 3-pillars rules, detectors and hook over to the 3-pillars plugin
 column: todo
 status: tasked
 created: 2026-11-04T00:00:42+0100
-updated: 2027-01-01T17:55:33+0100
+updated: 2027-01-01T18:08:21+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: refactor
@@ -97,3 +97,4 @@ approval-datetime: 2026-11-04T00:00:42+0100
 ## Open points
 
 - 2027-01-01T17:55:32+0100 by main-agent@ai-maestro-janitor, from janitor#471: scripts/detectors/trdd-drift.py reads blocked-by only. A card of the 3-pillars plugin with depends-on and a satisfied unblock-when is restored from blocked while the TRDD it depends on is still open. Until the detector is handed over, it has to hold such a card (test: depends-on names an open card, all unblock-when conditions true, the card stays blocked).
+- 2027-01-01T18:08:18+0100 by main-agent@ai-maestro-janitor: CORRECTION of the line above. Run with trddgrep 0.5.0 and the real function: a card that depends on another open TRDD was held, because the tool writes blocked-by too; only a card that depends on a whole project was restored too early. Fixed: trdd-drift leaves every card with a depends-on entry to that tool. Open: tests/test_trdd_drift_unblock_when.py has to run, and its new test has to fail without the fix.

@@ -443,6 +443,8 @@ FM_COLUMN_RE = re.compile(r"^column:[ \t]*(.+)$", re.MULTILINE)
 FM_CREATED_RE = re.compile(r"^created:[ \t]*(.+)$", re.MULTILINE)
 FM_UPDATED_RE = re.compile(r"^updated:[ \t]*(.+)$", re.MULTILINE)
 FM_BLOCKED_BY_RE = re.compile(r"^blocked-by:[ \t]*(.+)$", re.MULTILINE)
+# `depends-on:` belongs to the 3-pillars plugin: its tool computes `blocked-by:` and the `blocked` column from it (janitor#471).
+FM_DEPENDS_ON_RE = re.compile(r"^depends-on:[ \t]*(.+)$", re.MULTILINE)
 FM_IMPL_COMMITS_RE = re.compile(r"^implementation-commits:[ \t]*(.+)$", re.MULTILINE)
 # `superseded-by:` — the replacement TRDD(s) a `column: superseded` card names
 # (trdd-approval-tiers.md). Read by `_blocked_reason`'s depth-1 chase: a blocker that was
