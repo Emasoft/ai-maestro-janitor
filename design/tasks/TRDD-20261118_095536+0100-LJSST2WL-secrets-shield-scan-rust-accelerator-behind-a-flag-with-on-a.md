@@ -4,7 +4,7 @@ title: secrets-shield-scan Rust accelerator behind a flag with on and off parity
 column: todo
 status: tasked
 created: 2026-11-18T09:55:36+0100
-updated: 2026-11-18T19:05:24+0100
+updated: 2026-12-27T17:30:54+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: feature
@@ -39,3 +39,7 @@ A literal prefilter on 4 rules (jwt, jwtWide, google refresh token, private key)
 Rust portability, compile test only: of the 96 regexes used by the 52 source rule entries (a few of them scan infrastructure), the regex crate compiles 77 as written and fancy-regex 91; JSON_ESCAPED needs a hand-written scanner. Compiling is not match parity, and no Rust speed was measured.
 2 TB estimate: a scan-rate extrapolation of about 1.8 days (repo-text rate) to 4.5 days (transcript rate), from loaded-machine samples, with the content mix of the 2 TB unknown. It excludes git object history and the time to write redacted files.
 Next measurement: a Rust prototype with 5 to 10 representative rules plus one combined literal prefilter, over the same 50 MiB sample, on a quiet machine, with a match-parity test against the TypeScript core.
+
+## Acceptance
+
+- [ ] Before any Rust is written: time reading the files alone against the whole scan, one process and 8 workers, on a sample of at most 4 GB (the read timing C4 of TRDD-BAQB9SYO, never measured). The profile of 2026-11-18 says that reading, decoding and parsing take under 10% of the time, but it did not time parallel reads

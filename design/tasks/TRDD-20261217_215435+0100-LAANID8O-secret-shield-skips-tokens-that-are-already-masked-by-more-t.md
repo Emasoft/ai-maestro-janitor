@@ -1,10 +1,10 @@
 ---
 trdd-id: LAANID8O
 title: Secret shield skips tokens that are already masked by more than half instead of loosening its patterns
-column: todo
+column: blocked
 status: tasked
 created: 2026-12-17T21:54:35+0100
-updated: 2026-12-17T21:54:35+0100
+updated: 2026-12-27T17:32:49+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: bugfix
@@ -17,6 +17,8 @@ mandated-by: none
 approved: true
 approval-judge: main-agent@ai-maestro-janitor
 approval-datetime: 2026-12-17T21:54:35+0100
+blocked-by: [RYFF7ZZR]
+pre-block-column: todo
 ---
 
 # Secret shield skips tokens that are already masked by more than half instead of loosening its patterns
@@ -37,3 +39,12 @@ Issue 410 and its tests. Worker report path will be added here.
 ## Approval log
 
 - 2026-12-17T21:54:35+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
+- 2026-12-27T17:32:35+0100 by main-agent@ai-maestro-janitor: waits for TRDD-RYFF7ZZR: the owner ordered one shared library, so the rule is not written into the copy of the janitor a second time.
+- 2026-12-27T17:32:49+0100 — column → blocked by main-agent@ai-maestro-janitor. waits for the shared shield library
+
+## Acceptance
+
+- [ ] A provider token or key of which more than half is masked (stars, x runs, bullets, an ellipsis character or three dots) stays as it is, in the copy of the shield that the janitor runs. By the report of a reading agent the library rule covers assignment values only: provider tokens and keys cut with an ellipsis stay hidden there
+- [ ] The owner has said which ruling holds for keys cut with an ellipsis: the order of 2026-12-17 on this card, or the one of 2026-12-22 that the library session reports
+- [ ] A full key, a key with a short mask, and a key with half or more of it visible are still hidden, each with a test that fails when the rule is taken out
+- [ ] The loosening held back for issue 410 is not in any released version. Whether the stash that holds it can go is asked of the owner, never done alone
