@@ -204,7 +204,14 @@ def _merge_parents(root: Path) -> tuple[str, ...]:
     WHY the file and not `rev-parse MERGE_HEAD` alone: an octopus merge lists several parents there and rev-parse names only the first.
     WHY only published ones (`_is_published`): an unpublished parent was never gated, so its lines must not become pre-existing.
     A MERGE_HEAD that cannot be read gives (): nothing becomes pre-existing, so the scan stays strict.
+    The commit of a cherry-pick or a rebase pick in progress (CHERRY_PICK_HEAD) counts the same way, under the same rule (janitor#470).
     """
+    try:
+        picked = _git(root, ["rev-parse", "-q", "--verify", "CHERRY_PICK_HEAD"]).decode("ascii", "replace").strip()
+    except ScannerError:
+        picked = ""
+    if picked:
+        return (picked,) if _is_published(root, picked) else ()
     try:
         _git(root, ["rev-parse", "-q", "--verify", "MERGE_HEAD"])
     except ScannerError:

@@ -30,11 +30,15 @@ is looked up when this script starts, so one killed before then (while the stub 
 4 `missing: <tool> (<install hint>)` per absent tool (bun, ubs), nothing changed: a gate that would refuse every commit is never armed;
 3 `tracked: <folder>` + manual-review guidance (the hooks folder is git-tracked and the hook is not verified as
 managed or repo-owned, so no line is pasted into it); 1 any refusal or error, reason on stderr. Never a silent success.
+Two hooks are installed: pre-commit, and prepare-commit-msg for the commits git runs no pre-commit for (a merge without conflicts, a
+cherry-pick, a rebase pick, `commit --no-verify`). The second one runs the secret scan only, and skips content the pre-commit of the
+same commit already found free of secrets. A fast-forward merge runs neither: only a scan at push time sees those commits (janitor#470).
 `ensure` also prints `repo-owned: <hook>` and exits 0 when the repository owns the wiring (its pre-commit declares
 `janitor-gate: provided-by-repo` and its prepare-commit-msg runs the engine fail-closed): nothing is changed.
-`status` prints `gate-state=managed|repo-owned|unverified`; `installed=yes` only in the managed state.
-Chaining: an existing pre-commit is renamed to pre-commit.pre-janitor (a rename, so byte for byte and
-mode kept) and the new pre-commit runs it first and honours its exit code. Uninstall renames it back.
+`status` prints `gate-state=managed|incomplete|repo-owned|unverified`; `installed=yes` only in the managed state. Incomplete means that
+the second hook is not there (an older installation); `ensure` adds it.
+Chaining: an existing hook is renamed to <hook>.pre-janitor (a rename, so byte for byte and mode kept), and the
+new one runs it first, with the arguments of git, and honours its exit code. Uninstall renames it back.
 
 Tool lookup: the hook (and scan-staged itself) puts /opt/homebrew/bin, /usr/local/bin, ~/.bun/bin and
 ~/.local/bin in front of PATH, so a commit from a minimal-PATH process still finds python3, bun and ubs.
@@ -46,6 +50,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -67,7 +72,6 @@ from exe_path import exe  # noqa: E402
 # WHY imported, not defined here: the prompt hook (scripts/hooks/on-prompt-submit-precommit-gate.py) classifies the same
 # wiring, and one shared definition keeps the two from disagreeing about the gate state (TRDD-DLU7IZG2, janitor#400).
 from precommit_wiring import (  # noqa: E402
-    CHAINED,
     ENGINE_NAME,
     GATE_MANAGED,
     GATE_REPO_OWNED,
@@ -75,7 +79,10 @@ from precommit_wiring import (  # noqa: E402
     MARKER,
     PATH_PREFIX,
     PATH_PREFIX_ENV,
+    SECOND_HOOK,
+    STAGE_ENV,
     STUB_NAME,
+    chained_name,
     hook_text,
 )
 from precommit_wiring import gate_state as _gate_state  # noqa: E402
@@ -94,6 +101,8 @@ ALLOW_FILE = ".janitor-secret-allow"  # the engine's allow-list, at the reposito
 # (janitor issues #405, #412). Bounded on purpose — a timeout still REFUSES the commit (fail closed), it is never treated as a pass.
 UBS_TIMEOUT_S = 900
 LOCK_WAIT_S = 120
+HOOKS = (HOOK, SECOND_HOOK)
+SCANNED_NOTE = "janitor-shield-scanned"  # in the git dir of the work tree: the key of the last staged content the pre-commit found free of secrets
 # The languages UBS analyses (ubs --only); any other staged file is not handed to it.
 UBS_EXTENSIONS = frozenset(
     {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".rs", ".go", ".java", ".kt", ".kts", ".rb", ".swift", ".cs", ".ex", ".exs", ".sh", ".bash", ".php", ".sql"}
@@ -212,30 +221,40 @@ def _prepare_stubs(plugin_root: Path, data_dir: Path, pin: bool) -> Path:
     return stub
 
 
-def _write_hook(target: Path, stub: Path, plugin_root: Path, pin: bool) -> str:
-    """Write the chained hook into the (untracked) hooks folder and return the `installed: ...` line."""
-    hook = target / HOOK
-    chained = target / CHAINED
+def _chain_plan(target: Path, name: str, stub: Path, plugin_root: Path | None) -> tuple[str, bool]:
+    """(the text to write, whether the existing hook has to be saved first) for one hook file; HookError when it cannot be chained."""
+    hook = target / name
+    chained = target / chained_name(name)
     if hook.is_symlink() or (hook.exists() and not hook.is_file()):
         raise HookError(f"refused: {hook} is a symlink or not a regular file, so it cannot be chained safely; nothing was changed.")
     text = _read_text(hook)
     # WHY the exact managed text and not the marker: a wrapper someone edited still carries the marker, and replacing it
     # would drop their change. A modified wrapper is chained as the original instead, byte for byte.
-    ours = text is not None and _is_managed_text(text, stub, plugin_root if pin else None)
+    ours = text is not None and _is_managed_text(text, stub, plugin_root, name)
     if hook.exists() and not ours and chained.exists():
         # WHY refuse: renaming would overwrite the saved original, losing it for good.
         raise HookError(f"refused: {hook} exists and so does {chained}; chaining would overwrite {chained}. Resolve by hand; nothing was changed.")
+    return hook_text(stub, plugin_root, name), hook.exists() and not ours
+
+
+def _write_hook(target: Path, stub: Path, plugin_root: Path, pin: bool) -> str:
+    """Write both chained hooks into the (untracked) hooks folder and return the `installed: ...` line."""
+    # WHY both plans before the first write: a second hook that cannot be chained must leave the first one untouched too.
+    plans = [(name, *_chain_plan(target, name, stub, plugin_root if pin else None)) for name in HOOKS]
     target.mkdir(parents=True, exist_ok=True)
-    tmp = target / f".{HOOK}.janitor-tmp.{os.getpid()}"
-    tmp.write_text(hook_text(stub, plugin_root if pin else None), encoding="utf-8")
-    tmp.chmod(0o755)
-    try:
-        if hook.exists() and not ours:
-            os.rename(hook, chained)  # a rename keeps the original bytes and mode exactly
-        os.replace(tmp, hook)
-    finally:
-        tmp.unlink(missing_ok=True)
-    return f"installed: {hook}" + (f"; chained the existing hook as {chained}" if chained.exists() else "")
+    for name, text, save in plans:
+        hook = target / name
+        tmp = target / f".{name}.janitor-tmp.{os.getpid()}"
+        tmp.write_text(text, encoding="utf-8")
+        tmp.chmod(0o755)
+        try:
+            if save:
+                os.rename(hook, target / chained_name(name))  # a rename keeps the original bytes and mode exactly
+            os.replace(tmp, hook)
+        finally:
+            tmp.unlink(missing_ok=True)
+    saved = [str(target / chained_name(name)) for name in HOOKS if (target / chained_name(name)).exists()]
+    return f"installed: {target / HOOK}" + (f"; chained the existing hook as {', '.join(saved)}" if saved else "")
 
 
 def cmd_install(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
@@ -320,16 +339,17 @@ def cmd_ensure(repo: Path, data_dir: Path, plugin_root: Path, pin: bool) -> int:
 
 
 def cmd_uninstall(repo: Path) -> int:
-    """Remove the janitor hook and put the original back under its own name, byte for byte."""
+    """Remove the janitor hooks and put each original back under its own name, byte for byte."""
     target = hooks_dir(repo)
-    hook = target / HOOK
-    chained = target / CHAINED
-    if not _is_ours(hook):
-        raise HookError(f"refused: {hook} was not installed by the janitor (no marker line); nothing was changed.")
-    hook.unlink()
-    if chained.exists():
-        os.rename(chained, hook)
-    print(f"uninstalled: {hook}" + (" (original hook restored)" if hook.exists() else ""))
+    ours = [target / name for name in HOOKS if _is_ours(target / name)]
+    if not ours:
+        raise HookError(f"refused: {target / HOOK} was not installed by the janitor (no marker line); nothing was changed.")
+    for hook in ours:
+        hook.unlink()
+        chained = target / chained_name(hook.name)
+        if chained.exists():
+            os.rename(chained, hook)
+        print(f"uninstalled: {hook}" + (" (original hook restored)" if hook.exists() else ""))
     return 0
 
 
@@ -339,10 +359,10 @@ def cmd_status(repo: Path, data_dir: Path) -> int:
     yes_no = {True: "yes", False: "no"}
     state = _gate_state(target, _repo_top(repo), data_dir / STUB_NAME, None)
     print(f"hooks-dir={target}")
-    # WHY installed means managed only: a repo-owned or unverified hook is not this tool's install, whatever its marker says.
+    # WHY installed means managed only: an incomplete gate misses merges and cherry-picks; a repo-owned or unverified hook is not this tool's install, whatever its marker says.
     print(f"installed={yes_no[state == GATE_MANAGED]}")
     print(f"gate-state={state}")
-    print(f"chained={yes_no[(target / CHAINED).exists()]}")
+    print(f"chained={yes_no[any((target / chained_name(name)).exists() for name in HOOKS)]}")
     print(f"tracked-hooks-dir={yes_no[_tracked(target)]}")
     print(f"stub={yes_no[(data_dir / STUB_NAME).is_file()]}")
     return 0
@@ -694,17 +714,20 @@ def _stop_on_signals(git_pid: int | None) -> Iterator[None]:
             signal.signal(sig, signal.SIG_DFL if handler is None else handler)
 
 
-def _name_the_hook(repo: Path) -> None:
+def _name_the_hook(repo: Path, name: str) -> None:
     """On a refusal, say which hook file refused and in which repository.
 
     WHY (janitor#395): a global core.hooksPath runs this gate in repositories that never asked for it, such as a test
     fixture in a temp folder, and the refusal must point at the file that did it.
     """
     try:
-        hook = hooks_dir(repo) / HOOK
+        hook = hooks_dir(repo) / name
     except (HookError, OSError, subprocess.SubprocessError):
         return  # the refusal itself is already printed; this line is only a pointer
     sys.stderr.write(f"janitor shield pre-commit: refused by the hook {hook} in repository {repo}\n")
+    if name == SECOND_HOOK and (_git_dir(repo) / "MERGE_HEAD").exists():
+        # WHY: git leaves the merge open and staged, and says only "Not committing merge".
+        sys.stderr.write("  the merge is still open: take the secret out, `git add` the file and run `git commit`, or undo the merge with `git merge --abort`.\n")
 
 
 def _hook_notes(repo: Path) -> None:
@@ -849,9 +872,48 @@ def _ubs_scan(repo: Path, items: list[tuple[str, str]], git_pid: int | None = No
     return 1
 
 
+def _git_dir(repo: Path) -> Path:
+    """The git dir of this work tree (a linked worktree has its own)."""
+    return Path(_git(repo, "rev-parse", "--path-format=absolute", "--git-dir").stdout.strip())
+
+
+def _scan_key(repo: Path, plugin_root: Path) -> str | None:
+    """A digest of everything the secret scan of the staged content depends on, or None when git cannot tell."""
+    # WHY the full raw diff and not _staged(): that one leaves deletions out, and the allow-list can be what was deleted.
+    staged = _git(repo, "diff", "--cached", "--raw", "-z", "--no-renames", "--no-abbrev")
+    if staged.returncode != 0:
+        return None
+    parts = [str(plugin_root), _git(repo, "rev-parse", "-q", "--verify", "HEAD").stdout, staged.stdout]
+    for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD"):  # they decide which lines count as already published
+        parts.append(_read_text(_git_dir(repo) / name) or "")
+    return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def _note_scanned(repo: Path, key: str | None) -> None:
+    """Remember the content the pre-commit found free of secrets, so that the second hook of the same commit does not scan it again."""
+    if key is None:
+        return
+    note = _git_dir(repo) / SCANNED_NOTE
+    tmp = note.with_name(f"{note.name}.{os.getpid()}")
+    try:
+        tmp.write_text(key + "\n", encoding="ascii")
+        os.replace(tmp, note)
+    except OSError:
+        # WHY swallowed: without the note the content is scanned a second time, which is slower and never weaker.
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+
+
 def cmd_scan_staged(plugin_root: Path) -> int:
-    """Scan the staged content: the secret engine first, then UBS; 0 clean, nonzero blocked (a finding, or a scan that could not complete)."""
+    """Scan the staged content: the secret engine first, then UBS; 0 clean, nonzero blocked (a finding, or a scan that could not complete).
+
+    Run by both hooks. The second one (STAGE_ENV) runs the secret engine only, and only on content the pre-commit did not see
+    (janitor#470). WHY no UBS there: the code of a merge was checked when it was committed, and a merge must not be refused for an
+    old finding of the other branch. WHY the pre-commit keeps its secret scan: an installation without the second hook, from an
+    older version, would otherwise lose it on the day of the plugin update.
+    """
     repo = Path.cwd()
+    stage = SECOND_HOOK if os.environ.get(STAGE_ENV) == SECOND_HOOK else HOOK
     # WHY looked up first and not beside UBS (janitor#438): once git is killed the hook's shell is re-parented and no git is found any more.
     # Looked up after the secret scan, a git killed during that scan was missed, and UBS ran unwatched for a commit that no longer existed.
     git_pid = _git_ancestor()
@@ -862,14 +924,17 @@ def cmd_scan_staged(plugin_root: Path) -> int:
     try:
         _require_scanner(plugin_root)
         items = _staged(repo)
-        code = _secret_scan(repo) if items else 0
-        if code == 0 and items:
+        key = _scan_key(repo, plugin_root) if items else None
+        seen = stage == SECOND_HOOK and key is not None and (_read_text(_git_dir(repo) / SCANNED_NOTE) or "").strip() == key
+        code = _secret_scan(repo) if items and not seen else 0
+        if code == 0 and items and stage == HOOK:
+            _note_scanned(repo, key)
             code = _ubs_scan(repo, items, git_pid)
         refused = code != 0
         return code
     finally:
         if refused:
-            _name_the_hook(repo)
+            _name_the_hook(repo, stage)
 
 
 def main() -> int:

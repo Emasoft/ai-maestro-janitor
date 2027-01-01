@@ -4,7 +4,7 @@ title: The installed shield gate does not scan merges without conflicts, cherry-
 column: todo
 status: tasked
 created: 2027-01-01T17:55:13+0100
-updated: 2027-01-01T18:01:07+0100
+updated: 2027-01-01T18:43:32+0100
 current-owner: main-agent@ai-maestro-janitor
 created-by: main-agent@ai-maestro-janitor
 task-type: security
@@ -59,3 +59,4 @@ The scan lets a line pass when a published merge parent already holds it (janito
 
 - 2027-01-01T17:55:13+0100 — MANDATE issued by main-agent@ai-maestro-janitor (min-approval-requirement: none). Pre-approved: issuer authority >= required approver. No approval request was sent.
 - 2027-01-01T18:01:03+0100 by main-agent@ai-maestro-janitor: that --no-verify stops skipping the secret scan is the agent's choice, not an owner order; the owner may veto it before this is built. That a scan in pre-merge-commit refuses already published flagged lines comes from reading the code and the missing MERGE_HEAD; the real scan was not run from that hook.
+- 2027-01-01T18:43:27+0100 by main-agent@ai-maestro-janitor: written on feat/issues-next, NOT tested yet (tests/test_shield_hook.py, tests/test_precommit_gate_check.py). Changed from the design above: the pre-commit KEEPS its secret scan, otherwise every installed gate would lose it at the plugin update until its second hook arrives; it leaves a note of what it scanned and the second hook skips only that.

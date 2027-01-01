@@ -305,10 +305,10 @@ def busy_percent() -> int:
     """
     if sys.platform == "darwin":
         def sysctl(key: str) -> int:
-            return int(subprocess.check_output([tool_path("sysctl"), "-n", key], text=True))
+            return int(subprocess.check_output([tool_path("sysctl"), "-n", key], text=True, timeout=30))
 
         # The second sample: the first one averages since boot.
-        top = subprocess.check_output([tool_path("top"), "-l", "2", "-n", "0", "-s", "1"], text=True)
+        top = subprocess.check_output([tool_path("top"), "-l", "2", "-n", "0", "-s", "1"], text=True, timeout=60)
         idle = float(re.findall(r"([\d.]+)% idle", top)[-1])
         total = sysctl("hw.ncpu")
         usable = bin(sysctl("kern.sched_recommended_cores")).count("1") or total
@@ -328,13 +328,19 @@ def wait_for_cpu(busy_max: int, max_wait_min: int, poll_s: int) -> bool:
     """True once two readings in a row are at or below busy_max, False when the time is up."""
     deadline = time.monotonic() + max_wait_min * 60
     calm = 0
+    failed = 0
     last = ""
     while True:
         try:
             busy = busy_percent()
+            failed = 0
         except (OSError, subprocess.SubprocessError, ValueError, IndexError) as exc:
-            # WHY refuse: an unreadable CPU is not a calm one.
-            raise Refused(EXIT_LOAD, f"the CPU use cannot be read ({type(exc).__name__}); nothing published") from None
+            # WHY: an unreadable CPU is not a calm one. One reading can time out on a full computer, so only five
+            # in a row end the wait.
+            failed += 1
+            if failed == 5:
+                raise Refused(EXIT_LOAD, f"the CPU use cannot be read ({type(exc).__name__}); nothing published") from None
+            busy = 100
         calm = calm + 1 if busy <= busy_max else 0
         state = "calm" if calm else "busy"
         if state != last:  # one line per change: a wait of hours must not fill the log

@@ -244,7 +244,7 @@ def _instruction(repo: Path, root: Path, *, gate: str, ignore_gap: bool, hook: P
     # lacks a credential rule must not be told its gate is missing.
     if gate == GATE_MISSING:
         headline = (
-            "JANITOR PRE-COMMIT GATE MISSING: the pre-commit gate (secret shield plus UBS) is missing in this repository"
+            "JANITOR PRE-COMMIT GATE MISSING: the pre-commit gate (secret shield plus UBS) is missing or incomplete in this repository"
             + (", and its .gitignore does not cover the credential classes. " if ignore_gap else ". ")
         )
     else:

@@ -233,13 +233,25 @@ def test_wait_for_cpu_needs_two_calm_readings_in_a_row(
         assert left == []  # it stopped at the second calm reading, not before
 
 
-def test_an_unreadable_cpu_is_refused_not_taken_as_calm(monkeypatch: pytest.MonkeyPatch) -> None:
-    def broken() -> int:
-        raise ValueError("no idle line")
+@pytest.mark.parametrize(("failures", "calm"), [(4, True), (5, False)], ids=["a-few-failed-readings", "five-in-a-row"])
+def test_an_unreadable_cpu_is_never_taken_as_calm(monkeypatch: pytest.MonkeyPatch, failures: int, calm: bool) -> None:
+    tries: list[int] = []
 
-    monkeypatch.setattr(rg, "busy_percent", broken)
+    def reading() -> int:
+        tries.append(1)
+        if len(tries) <= failures:
+            raise ValueError("no idle line")
+        return 10
+
+    monkeypatch.setattr(rg, "LOG_PATH", None)
+    monkeypatch.setattr(rg.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(rg, "busy_percent", reading)
+    if calm:
+        assert rg.wait_for_cpu(70, 9, 1) is True
+        assert len(tries) == failures + 2  # two calm readings after the failed ones
+        return
     with pytest.raises(rg.Refused) as info:
-        rg.wait_for_cpu(70, 1, 1)
+        rg.wait_for_cpu(70, 9, 1)
     assert info.value.code == rg.EXIT_LOAD
 
 
